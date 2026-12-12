@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { write } from "../src/core/db/core";
 import { neonStore } from "../src/core/db/neon-store";
 import { addUser } from "../src/core/users";
-import { classify } from "../src/core/rules";
+import { classify } from "./helpers/classify";
 import { testDb } from "./helpers/pglite";
 import { tellTally } from "./helpers/know";
 import type { RawRow } from "../src/core/types";

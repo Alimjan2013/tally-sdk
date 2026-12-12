@@ -3,7 +3,7 @@ import { generateKeyPairSync, createVerify } from "node:crypto";
 import { ebJwt, pickBalance, toRawRow, type EbClient, type EbTransaction } from "../src/core/bank/enable-banking";
 import { DEMO_ACCOUNTS as DEFAULT_ACCOUNTS } from "../src/core/demo";
 import { defaultsFor, listConnections, readState, saveSession, setAccountTargets, signState, syncBanks, withoutCsvDuplicates } from "../src/core/bank/sync";
-import { classify } from "../src/core/rules";
+import { classify } from "./helpers/classify";
 import { write } from "../src/core/db/core";
 import { neonStore } from "../src/core/db/neon-store";
 import type { LedgerRow } from "../src/core/types";

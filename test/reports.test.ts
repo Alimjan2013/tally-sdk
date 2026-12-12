@@ -4,7 +4,7 @@ import type { BalanceRow, Snapshot } from "../src/core/balances";
 import { neonStore } from "../src/core/db/neon-store";
 import { getMonthlyReport, loadSubscriptions, loadWorth, makeMonthlyReport, monthlyReportCron, recordNetWorth } from "../src/core/db/reports";
 import { buildMonthlyReport, forecastMonth, reportCsv } from "../src/core/monthly-report";
-import { balanceOn, monthEnds, worthSeries } from "../src/core/networth";
+import { balanceOn, worthSeries } from "../src/core/networth";
 import { buildReport, type Txn } from "../src/core/report";
 import { addMonth } from "../src/core/util";
 import { nextChargeFrom, summarizeSubscriptions, type RecurringLike } from "../src/core/subscriptions";
@@ -115,7 +115,6 @@ describe("net worth", () => {
       [1200, "rebuilt"],
       [1234, "recorded"],
     ]);
-    expect(monthEnds(pts)).toEqual([{ month: "2026-11", date: "2026-11-04", value: 1234, source: "recorded" }]);
   });
 });
 

@@ -60,6 +60,3 @@ const group = defineEntity<Group, GroupInput>({
   fields: { name: f.name(200), date: f.day("date"), notes: f.text("notes") },
 });
 export const validateGroup = group.validate;
-export const createGroup = group.create;
-export const updateGroup = group.update;
-export const listGroupThings = group.list;

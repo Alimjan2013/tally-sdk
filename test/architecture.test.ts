@@ -26,14 +26,43 @@ describe("layers", () => {
   });
 
   it("optional plugins are imported only by worker/api.ts (and by each other)", () => {
-    const hits = sdkSrc.filter((f) => !rel(f).startsWith("src/plugins/") && !rel(f).endsWith("worker/api.ts")).flatMap((f) => lines([f], /from ["'][^"']*\/plugins\//));
-    expect(hits, "the core must not depend on a plugin; wire it in worker/api.ts").toEqual([]);
+    const hits = sdkSrc.filter((f) => !rel(f).startsWith("src/plugins/") && !/^src\/(index|server)\.ts$|worker\/api\.ts$/.test(rel(f))).flatMap((f) => lines([f], /from ["'][^"']*\/plugins\//));
+    expect(hits, "the core must not depend on a plugin; wire it in worker/api.ts (or re-export its types from src/index.ts)").toEqual([]);
   });
 
   it("rootDb (every user's data) is used only by migrations, backup, users, demo reset and the Worker entry", () => {
     const allowed = /worker\/api\.ts|core\/db\/client\.ts|scripts\//;
     const hits = sdkSrc.filter((f) => !allowed.test(rel(f))).flatMap((f) => lines([f], /\brootDb\(/));
     expect(hits, "use dbFor(env) / storeFor(env) / forUser(env, id)").toEqual([]);
+  });
+});
+
+describe("public API", () => {
+  // Value imports only: `import type` and `export type` are erased and load nothing at runtime.
+  const valueImports = (file: string) =>
+    [...read(file).matchAll(/^(?:import|export)\s+(?!type\b)([^;]*?)\s+from\s+["']([^"']+)["']/gm)]
+      .filter((m) => !/^\{[^}]*\}$/.test(m[1].trim()) || m[1].trim().slice(1, -1).split(",").some((x) => x.trim() && !x.trim().startsWith("type ")))
+      .map((m) => m[2]);
+  const resolveTs = (from: string, spec: string) => {
+    const base = join(from, "..", spec);
+    for (const c of [`${base}.ts`, join(base, "index.ts")]) try { if (statSync(c).isFile()) return c; } catch {}
+    return base;
+  };
+  it("the main entry (src/index.ts) loads nothing a browser can't run", () => {
+    const seen = new Set<string>();
+    const bad: string[] = [];
+    const visit = (file: string) => {
+      if (seen.has(file)) return;
+      seen.add(file);
+      for (const spec of valueImports(file)) {
+        if (!spec.startsWith(".")) { bad.push(`${rel(file)} imports ${spec}`); continue; }
+        const target = resolveTs(file, spec);
+        if (/\/(db|worker|bank|plugins)\//.test(rel(target))) bad.push(`${rel(file)} imports ${rel(target)}`);
+        visit(target);
+      }
+    };
+    visit(join(SDK, "src/index.ts"));
+    expect(bad, "export it as a type, or from src/server.ts").toEqual([]);
   });
 });
 
@@ -44,7 +73,7 @@ describe("data rules", () => {
     expect(hits, "add a new judgment, or use undoJudgment / undoBatch").toEqual([]);
   });
 
-  // Ratchet: this number may only go down. Ask through isExpense, isPayback, isSaving, isTransfer, isExchange, isRepayment (core/report.ts).
+  // Ratchet: this number may only go down. Ask through isExpense, isPayback, isSaving, isTransfer, isExchange (core/report.ts).
   const KIND_COMPARES_ALLOWED = 25;
   it("kinds are not compared as strings outside core/report.ts", () => {
     const files = sdkSrc.filter((f) => !rel(f).endsWith("core/report.ts"));

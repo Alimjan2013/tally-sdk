@@ -1,5 +1,6 @@
 import { Hono } from "hono";
-import { ask, askOffline, type AskGroup, type AskTurn } from "./ask";
+import { ask, askOffline, type AskGroup } from "./ask";
+import type { AskTurn } from "./ask-types";
 import { validatePatch } from "../../core/ledger";
 import { type Txn } from "../../core/report";
 import { createTrip, listTrips } from "../../core/trips";

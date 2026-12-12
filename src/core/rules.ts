@@ -9,22 +9,14 @@ export type { Know } from "./rule-engine";
 
 export const categorize = (name: string, know: Pick<Know, "categories">): string | null => categorizeWith(name, know);
 
-/** Classifies a batch of bank rows, leaving out the ones a rule says are not yours (`skip`). */
-export const classifyAll = (rows: RawRow[], know: Know) =>
-  rows.flatMap((r) => {
-    const dec = decideRow(r, know);
-    return dec.skip ? [] : [classified(r, dec, know)];
-  });
-
 /** The decision for a row and the rule behind it: the first of your rules that matches. */
 export function decideRow(r: RawRow, know: Know): Decision {
   // No rule for a row: ask a person rather than guess.
   return decide(r, know, isJoint(r.account, know.accounts)) ?? { kind: "Spend", review: true, note: "No rule matched this line", ruleId: "no-rule" };
 }
 
-export const classify = (r: RawRow, know: Know): LedgerRow => classified(r, decideRow(r, know), know);
-
-function classified(r: RawRow, dec: Decision, know: Know): LedgerRow {
+/** A bank row with a decision applied: kind, category, amount, share, review. */
+export function classified(r: RawRow, dec: Decision, know: Know): LedgerRow {
   const amount = dec.amount ?? r.amount;
   return {
     ...r,

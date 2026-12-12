@@ -59,7 +59,6 @@ export const accountOf = (name: string | null | undefined, defs: AccountDef[]) =
 /** Your share of a row's amount when nothing else says otherwise. */
 export const shareOf = (name: string | null | undefined, defs: AccountDef[]) => accountOf(name, defs)?.share ?? 1;
 export const isJoint = (name: string | null | undefined, defs: AccountDef[]) => !!accountOf(name, defs)?.joint;
-export const ledgerNames = (defs: AccountDef[]) => defs.filter((a) => a.ledger).map((a) => a.name);
 export const balanceAccounts = (defs: AccountDef[]) => defs.filter((a) => a.balance);
 export const cashNames = (defs: AccountDef[]) => defs.filter((a) => a.cash).map((a) => a.name);
 export const ledgerTargets = (defs: AccountDef[]) => defs.filter((a) => a.ledgerTarget).map((a) => a.name);

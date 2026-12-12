@@ -1,0 +1,28 @@
+/**
+ * @is-ali/tally-sdk: what a UI (or any client of the API) needs. Safe in the browser: the values
+ * come only from modules without database, AI or server imports (test/architecture.test.ts checks
+ * this); everything else here is a type. The Worker side is "@is-ali/tally-sdk/server".
+ */
+export { accountOf, isJoint, rowBalanceNames, type AccountDef } from "./core/accounts";
+export { brandDomain } from "./core/brands";
+export { ruleFor, validateRule, type MerchantRule } from "./core/merchant-rules";
+export { daysInMonth, forecastMonth, type MonthlyReport } from "./core/monthly-report";
+export {
+  bankText, categoryParts, isExchange, isExpense, isPayback, isSaving, isTransfer, merchantKey, myAmount, sameMerchantKey,
+  type CategoryPart, type CategoryTags, type MonthReport, type Report, type Txn,
+} from "./core/report";
+export { rowNameFor } from "./core/row-name";
+export { PERSON, type Kind, type LedgerRow, type RawRow } from "./core/types";
+
+// Shapes the API returns.
+export type { Alert } from "./core/alerts";
+export type { BalanceSummary } from "./core/balances";
+export type { Balance, Debt } from "./core/debts";
+export type { Recurring, recentAuto, suggestionsFor } from "./core/engine/engine";
+export type { ScoredRow } from "./core/engine/receipt-match";
+export type { GroupSummary } from "./core/groups";
+export type { RuleItem, RuleList } from "./core/know";
+export type { JointSplit, Person, Relation } from "./core/people";
+export type { Subscription, SubscriptionSummary, UpcomingCharge } from "./core/subscriptions";
+export type { Trip, TripSummary } from "./core/trips";
+export type { AskAnswer, AskRow, Proposal } from "./plugins/ask/ask-types";

@@ -19,7 +19,7 @@ import { peopleRoutes } from "./routes/people";
 import { importsRoutes } from "./routes/imports";
 import { logoRoutes } from "./routes/logo";
 
-export { formPhotos, withLink } from "./routes/receipts";
+export { withLink } from "./routes/receipts";
 
 /**
  * JSON API for the web UI. Every request works on one user's data: the API token is the owner,

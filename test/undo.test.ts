@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { validatePatch } from "../src/core/ledger";
 import { bankText } from "../src/core/report";
 import { rowNameFor } from "../src/core/row-name";
-import { formPhotos, withLink } from "../src/worker/api";
+import { formPhotos, withLink } from "../src/worker/routes/receipts";
 
 describe("undo of row edits", () => {
   it("accepts kind null so an edit on a row without a kind can be taken back", () => {
