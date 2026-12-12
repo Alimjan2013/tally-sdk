@@ -17,19 +17,19 @@ export function rulesStep(core: Core, ctx: Pick<StepContext, "id">) {
   const cats = new Set(core.things.filter((t) => t.type === "category").map((t) => t.name));
   const open = core.facts.filter((f) => f.type === "bank" && !current("fact", f.id, "kind") && !current("fact", f.id, "ignore"));
   const summary = { decided: 0, skipped: 0, byRules: 0, needsReview: 0 };
-  const perRow: Change[][] = [];
+  const changes: Change[][] = [];
   for (const f of open) {
     const d = decideBankRow(rawOf(f, current("fact", f.id, "eur")?.value), know, merchant);
     if ("skip" in d) {
       summary.skipped++;
-      perRow.push([{ op: "judge", judgment: { of: f.id, field: "ignore", value: true, by: "rule", batch: ctx.id(), confidence: 1, reason: d.reason } }]);
+      changes.push([{ op: "judge", judgment: { of: f.id, field: "ignore", value: true, by: "rule", batch: ctx.id(), confidence: 1, reason: d.reason } }]);
       continue;
     }
     const r = d.row;
     summary.decided++;
     if (r.byRule) summary.byRules++;
     if (r.needsReview) summary.needsReview++;
-    perRow.push(decidedRow(f.id, "rule", { ...r, sign: d.sign }, cats, ctx.id));
+    changes.push(decidedRow(f.id, "rule", { ...r, sign: d.sign }, cats, ctx.id));
   }
-  return { perRow, summary };
+  return { summary, changes };
 }

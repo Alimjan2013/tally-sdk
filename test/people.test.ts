@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { dbStore } from "../src/core/db/core";
+import { runStep } from "../src/core/pipeline";
 import { DEMO_ACCOUNTS } from "../src/core/demo";
 import { recentAuto, undoDecision } from "../src/core/engine/engine";
 import { createPerson, jointSplit, updatePerson, type Person } from "../src/core/people";
 import { aliasHit } from "../src/core/names";
 import { createTrip, deleteTrip, listTrips, summarizeTrip, tagRows, validateTrip } from "../src/core/trips";
-import { addManual, assignRow, balances, listDebts, matchMoneyIn, removeDebt, settleRepayments, splitParts, splitTrip, splitRow, type Debt } from "../src/core/debts";
+import { balances, matchMoneyIn, splitParts, type Debt } from "../src/core/debts";
+import { addManual, assignRow, listDebts, removeDebt, splitTrip, splitRow } from "../src/core/db/store-debts";
 import type { Txn } from "../src/core/report";
 import { myAmount } from "../src/core/report";
 import { neonStore } from "../src/core/db/neon-store";
@@ -167,7 +170,7 @@ describe("the ledger on Postgres", () => {
     await splitTrip(db, groupId, { people: [{ personId: a.id, weight: 2 }, { personId: b.id, weight: 1 }, { personId: c.id, weight: 1 }], myWeight: 1 });
     const row = await insertTxn("2026-12-02", 1600, "VIPPS MOBILEPAY AS", { kind: "Spend", category: null, needsReview: true });
     await insertTxn("2026-12-03", 800, "Salary", { kind: "Earn", category: "Salary", account: "S-Pankki" });
-    const res = await settleRepayments(db, "2026-12-05");
+    const res = await runStep(dbStore(db), "settle", { today: "2026-12-05" });
     // The salary is 800, what B owes, but filed income is never taken for a repayment.
     expect(res.settled).toBe(1);
     expect(await rowOf(row)).toMatchObject({ kind: "Move", to: "person", category: null, needsReview: false });
@@ -180,7 +183,7 @@ describe("the ledger on Postgres", () => {
     expect(await rowOf(row)).toMatchObject({ kind: "Spend", category: null, needsReview: true });
     expect(await owes(a)).toBe(1600);
     // An undone settle-up is not made again.
-    await settleRepayments(db, "2026-12-05");
+    await runStep(dbStore(db), "settle", { today: "2026-12-05" });
     expect(await owes(a)).toBe(1600);
   });
 
@@ -188,7 +191,7 @@ describe("the ledger on Postgres", () => {
     await splitTrip(db, groupId, { people: [{ personId: a.id, weight: 1 }, { personId: b.id, weight: 1 }, { personId: c.id, weight: 1 }], myWeight: 1 });
     await insertTxn("2026-11-17", 475, "Transfer from MATTI JUHANI KORHONEN", { kind: "Spend", category: "Trip" });
     await insertTxn("2026-11-27", 540, "Transfer from MATTI JUHANI KORHONEN", { kind: "Spend", category: "Trip" });
-    expect((await settleRepayments(db, "2026-12-01")).settled).toBe(2);
+    expect((await runStep(dbStore(db), "settle", { today: "2026-12-01" })).settled).toBe(2);
     expect(await owes(a)).toBe(-15);
   });
 
@@ -223,14 +226,14 @@ describe("the ledger on Postgres", () => {
     expect(await owes(a)).toBe(25);
     const row = await insertTxn("2026-12-02", 25, "Transfer from MATTI KORHONEN", { kind: "Spend", category: "Other Income", needsReview: true });
     await neonStore(db).updateTxn(row, { kind: "Spend", category: "Other Income" });
-    expect((await settleRepayments(db, "2026-12-05")).settled).toBe(0);
+    expect((await runStep(dbStore(db), "settle", { today: "2026-12-05" })).settled).toBe(0);
   });
 
   it("re-checks when names change", async () => {
     await splitRow(db, hotel, { people: [{ personId: b.id, weight: 1 }], myWeight: 1 });
     await updatePerson(db, b.id, { aliases: ["Maija Virtanen"] });
     const row = await insertTxn("2026-11-16", 420, "Payment from MAIJA VIRTANEN", { kind: "Spend", category: "Trip" });
-    expect((await settleRepayments(db, "2026-12-01")).settled).toBe(1);
+    expect((await runStep(dbStore(db), "settle", { today: "2026-12-01" })).settled).toBe(1);
     expect((await listDebts(db)).find((d) => d.txnId === row && d.kind === "repaid")?.personId).toBe(b.id);
   });
 });

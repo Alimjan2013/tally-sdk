@@ -8,6 +8,7 @@ import { DAY, addDays } from "./util";
 import { FILE_KEY } from "./files";
 import { z } from "zod";
 import { rowNameFor } from "./row-name";
+import { fxRate, GUESSED_DAYS_BEFORE, itemsSum, parseSharedBy, shareFor } from "./steps/receipts";
 import { shareOf, type AccountDef } from "./accounts";
 import { isExchange, isSaving, isTransfer, type Txn } from "./report";
 
@@ -161,8 +162,6 @@ export function tidy(r: Receipt, now = Date.now()): Receipt {
   };
 }
 
-export const itemsSum = (items: { price: number }[]) => round2(items.reduce((s, i) => s + i.price, 0));
-
 // ---------- matching a receipt to its bank row ----------
 
 export interface Candidate {
@@ -225,49 +224,7 @@ export function findCandidates(rows: Txn[], date: string, total: number | null, 
   return scored.slice(0, limit).map((s) => s.c);
 }
 
-/** EUR per 1 unit of `currency` on `date` (ECB rates via frankfurter.app), or null if unknown. */
-export async function fxRate(currency: string, date: string, f: typeof fetch = fetch): Promise<number | null> {
-  if (!currency || currency === "EUR") return 1;
-  if (!/^[A-Z]{3}$/.test(currency)) return null;
-  try {
-    const res = await f(`https://api.frankfurter.app/${date}?from=${currency}&to=EUR`);
-    if (!res.ok) return null;
-    const data: any = await res.json();
-    return typeof data?.rates?.EUR === "number" ? data.rates.EUR : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Scale prices so they add up to `eurTotal` exactly (rounding left on the largest line). */
-export function scaleTo<T extends { price: number }>(items: T[], eurTotal: number): T[] {
-  const sum = items.reduce((s, i) => s + i.price, 0);
-  if (!items.length || !sum) return items;
-  eurTotal = Math.sign(sum) * Math.abs(eurTotal); // money in stays negative
-  const out = items.map((i) => ({ ...i, price: round2((i.price * eurTotal) / sum) }));
-  const diff = round2(eurTotal - itemsSum(out));
-  if (diff) {
-    const big = out.reduce((b, i, n) => (Math.abs(i.price) > Math.abs(out[b].price) ? n : b), 0);
-    out[big] = { ...out[big], price: round2(out[big].price + diff) };
-  }
-  return out;
-}
-
 // ---------- saving items ----------
-
-/** Days a payment may be before an undated document (bookings, emails without a date). */
-export const GUESSED_DAYS_BEFORE = 30;
-
-/** Parse a "shared by" count: a whole number 1..20 (number or numeric string), else undefined. */
-export function parseSharedBy(v: unknown): number | undefined {
-  const n = typeof v === "string" && v.trim() ? Number(v.trim().replace(",", ".")) : v;
-  if (typeof n !== "number" || !Number.isFinite(n)) return undefined;
-  const k = Math.round(n);
-  return k >= 1 && k <= 20 ? k : undefined;
-}
-
-/** Your share of a payment split N ways. */
-export const shareFor = (sharedBy: number) => Math.round((1 / sharedBy) * 10000) / 10000;
 
 export interface SaveItem {
   item: string;

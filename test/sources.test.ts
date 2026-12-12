@@ -2,7 +2,6 @@ import { tellTally } from "./helpers/know";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseStatement } from "../src/core/parsers";
-import { statementBalances } from "../src/core/balances";
 import { detectSource, getSource, SOURCES } from "../src/sources";
 import { mockSource } from "./helpers/sources";
 import { ingest } from "../src/core/ingest";
@@ -24,11 +23,10 @@ describe("sources", () => {
     expect(SOURCES.map((s) => s.id)).toEqual(["revolut", "revolut-joint", "wise", "spankki"]);
   });
 
-  it("parses and reads balances the same as before", () => {
+  it("parses the same as parseStatement", () => {
     for (const [id, file] of [["revolut", "revolut-personal.csv"], ["revolut-joint", "revolut-joint.csv"], ["wise", "wise-eur.csv"], ["spankki", "spankki.csv"]] as const) {
       const text = load(file);
       expect(getSource(id)!.doParse(text)).toEqual(parseStatement(id, text));
-      expect(getSource(id)!.doBalances?.(text) ?? []).toEqual(statementBalances(id, text));
     }
   });
 

@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { dbStore } from "../src/core/db/core";
+import { runStep } from "../src/core/pipeline";
 import { neonStore } from "../src/core/db/neon-store";
 import type { LedgerRow } from "../src/core/types";
 import { testDb } from "./helpers/pglite";
@@ -60,12 +62,12 @@ describe("neon store: transfers", () => {
       row("out", "2026-11-02", -800, { account: "S-Pankki", kind: "Move", category: "Internal Transfer", name: "To joint" }),
       row("in", "2026-11-03", 800, { account: "Revolut Joint", kind: "Move", category: "Internal Transfer", name: "From S-Pankki", share: 0.5 }),
     ]);
-    const res = await store.matchTransfers("2026-11-01", false);
+    const res = await runStep(dbStore(store.db), "transfers", { from: "2026-11-01" });
     expect(res.linkedPairs).toBe(1);
     const list = await store.listTxns("2026-11-01", "2026-11-30");
     expect(list.every((t) => t.matched)).toBe(true);
     // Already linked rows are left alone the next time.
-    expect((await store.matchTransfers("2026-11-01", false)).alreadyLinked).toBe(2);
+    expect((await runStep(dbStore(store.db), "transfers", { from: "2026-11-01" })).alreadyLinked).toBe(2);
   });
 });
 
@@ -154,9 +156,9 @@ describe("neon store: receipts", () => {
 
   it("keeps a receipt waiting and links it after the bank import", async () => {
     const saved = await store.saveReceipt({ date: "2026-11-10", ledgerRow: null, items, replace: false, store: "Lidl", total: 4, note: "Groceries" });
-    expect((await store.linkWaitingReceipts()).waitingIds).toEqual([saved.receiptId]);
+    expect((await runStep(dbStore(store.db), "receipts", { fetch: store.fetch })).waitingIds).toEqual([saved.receiptId]);
     await store.importRows([row("p", "2026-11-11", -4), row("other", "2026-11-11", -9)]);
-    const res = await store.linkWaitingReceipts();
+    const res = await runStep(dbStore(store.db), "receipts", { fetch: store.fetch });
     expect(res.linked).toHaveLength(1);
     const t = (await store.listTxns("2026-11-01", "2026-11-30")).find((x) => x.amountEur === -4)!;
     expect(t.receiptItems).toBe(2);

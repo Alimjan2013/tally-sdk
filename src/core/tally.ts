@@ -16,7 +16,8 @@ import { buildReport, categoryTags, type CategoryAnswer, type MonthReport, type 
 import type { Rule } from "./rule-engine";
 import { stepContext, type StepContext } from "./steps/context";
 import { importStep, type ImportRow } from "./steps/import";
-import { rulesStep } from "./steps/rules";
+import { runPipeline, type StepName } from "./pipeline";
+import type { Asker } from "./steps/model";
 import type { Change, NewThing, Store } from "./store";
 
 /**
@@ -66,6 +67,10 @@ export interface TallyOptions {
   /** Today ("YYYY-MM-DD") and a maker of ids; pass fixed ones in tests. */
   today?: () => string;
   id?: () => string;
+  /** A model for the model step (rows your rules and history leave open), e.g. aiAsker({ apiKey }). */
+  ask?: Asker;
+  /** For exchange rates (receipts in another currency). */
+  fetch?: typeof fetch;
 }
 
 export function createTally(o: TallyOptions) {
@@ -94,14 +99,13 @@ export function createTally(o: TallyOptions) {
     },
 
     /**
-     * Decide what nobody has decided yet. For now the rules step; the other pipeline steps follow. Amounts are
-     * counted in EUR: a line in another currency with no EUR value can't be counted, so it is marked for review
-     * (never left out silently) and listed in `noEurValue`.
+     * Decide what nobody has decided yet: the whole pipeline (core/pipeline.ts; the model step asks a
+     * model only with `ask`). Amounts are counted in EUR: a line in another currency with no EUR value can't be counted, so
+     * it is marked for review (never left out silently) and listed in `noEurValue`.
      */
-    async run() {
+    async run(only?: { steps?: readonly StepName[]; from?: string }) {
       const c = ctx();
-      const { perRow, summary } = rulesStep(await store.load(), c);
-      await store.apply(perRow.flat());
+      const steps = await runPipeline(store, { ...c, ask: o.ask, fetch: o.fetch, ...only });
       const core = await store.load();
       const current = currentOf(core.judgments);
       const open = project(core).rows.filter((r) => r.amountEur === null && !current("fact", r.id, "review")?.value);
@@ -109,7 +113,7 @@ export function createTally(o: TallyOptions) {
         { op: "judge", judgment: { of: r.id, field: "review", value: true, by: "rule", reason: "No EUR value" } },
         { op: "judge", judgment: { of: r.id, field: "notes", value: [r.notes, `No EUR value for this ${r.origCurrency ?? ""} line: give its EUR amount to count it`].filter(Boolean).join(" · "), by: "rule" } },
       ]));
-      return { rules: summary, noEurValue: open.length };
+      return { ...steps, noEurValue: open.length };
     },
 
     /** The rows as tally sees them now, optionally only those from..to ("YYYY-MM-DD", both included). */

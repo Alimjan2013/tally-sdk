@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { categorize, decideRow } from "../src/core/rules";
+import { decideRow } from "../src/core/rules";
+import { categorize } from "../src/core/rule-engine";
 import { classify, classifyAll } from "./helpers/classify";
 import { knowFor, type TestHousehold } from "./helpers/know";
 import type { RawRow } from "../src/core/types";

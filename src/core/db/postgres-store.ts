@@ -5,7 +5,6 @@
  */
 import type { Change, Store } from "../store";
 import type { Db, Statement } from "./client";
-import { judgmentInsert, thingInsert, thingUpdate, undoBatch, undoJudgment } from "./core";
 import { loadCore } from "./core-store";
 
 function setFact(id: string, set: Extract<Change, { op: "setFact" }>["set"]): Statement | null {
@@ -30,16 +29,37 @@ export function changeStatement(ch: Change): Statement | null {
     }
     case "setFact":
       return setFact(ch.id, ch.set);
-    case "judge":
-      return judgmentInsert(ch.judgment);
+    case "judge": {
+      // Each judgment gets its own clock time, so the order inside a transaction is kept.
+      const j = ch.judgment;
+      return {
+        text: `insert into judgments (id, subject_type, subject_id, field, value, by, confidence, reason, proposed, batch, created_at)
+               values (coalesce($1::uuid, gen_random_uuid()), $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10, clock_timestamp())`,
+        params: [
+          j.id ?? null, j.subject ?? "fact", j.of, j.field, JSON.stringify(j.value ?? null), j.by,
+          j.confidence == null ? null : Math.round(j.confidence * 1000) / 1000, (j.reason ?? "").slice(0, 300), !!j.proposed, j.batch ?? null,
+        ],
+      };
+    }
     case "undoBatch":
-      return undoBatch(ch.batch);
+      return { text: "update judgments set undone_at = clock_timestamp() where batch = $1 and undone_at is null", params: [ch.batch] };
     case "undoJudgment":
-      return undoJudgment(ch.id);
-    case "putThing":
-      return thingInsert(ch.thing);
-    case "setThing":
-      return thingUpdate(ch.id, ch.set);
+      return { text: "update judgments set undone_at = clock_timestamp() where id = $1 and undone_at is null", params: [ch.id] };
+    case "putThing": {
+      const t = ch.thing;
+      return {
+        text: `insert into things (id, type, key, name, data, archived) values (coalesce($1::uuid, gen_random_uuid()), $2, $3, $4, $5::jsonb, $6)
+               on conflict (owner_id, type, key) where key is not null do update set name = excluded.name, data = excluded.data, archived = excluded.archived, updated_at = now()`,
+        params: [t.id ?? null, t.type, t.key ?? null, t.name, JSON.stringify(t.data ?? {}), !!t.archived],
+      };
+    }
+    case "setThing": {
+      const s = ch.set;
+      return {
+        text: "update things set name = coalesce($2, name), data = coalesce($3::jsonb, data), archived = coalesce($4, archived), updated_at = now() where id = $1",
+        params: [ch.id, s.name ?? null, s.data ? JSON.stringify(s.data) : null, s.archived ?? null],
+      };
+    }
     case "removeThing":
       return { text: "delete from things where id = $1", params: [ch.id] };
   }

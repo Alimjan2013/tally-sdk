@@ -1,13 +1,11 @@
 import { isJoint, shareOf } from "./accounts";
-import { categorize as categorizeWith, decide, type Decision, type Know } from "./rule-engine";
+import { decide, type Decision, type Know } from "./rule-engine";
 import { isExpense, isPayback, isSaving } from "./report";
 import { ruleFor, type MerchantRule } from "./merchant-rules";
 import type { Fact } from "./project";
 import type { LedgerRow, RawRow } from "./types";
 
 export type { Know } from "./rule-engine";
-
-export const categorize = (name: string, know: Pick<Know, "categories">): string | null => categorizeWith(name, know);
 
 /** The decision for a row and the rule behind it: the first of your rules that matches. */
 export function decideRow(r: RawRow, know: Know): Decision {

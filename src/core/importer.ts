@@ -1,9 +1,8 @@
-import { parseCsv } from "./csv";
 import { parseStatement, type Bank } from "./parsers";
 import { classifyRows } from "./ingest";
-import { detectSource } from "../sources";
+import { detectSource, getSource } from "../sources";
 import { summarize, type Know } from "./rules";
-import { statementBalances, type StatementBalance } from "./balances";
+import type { StatementBalance } from "./balances";
 import type { LedgerRow } from "./types";
 import type { MerchantRule } from "./merchant-rules";
 
@@ -11,13 +10,6 @@ import type { MerchantRule } from "./merchant-rules";
  * Shared bank statement import used by the curl endpoint (POST /import/:bank)
  * and the web Import page (POST /api/import/*).
  */
-
-export const BANK_LABELS: Record<Bank, string> = {
-  revolut: "Revolut",
-  "revolut-joint": "Revolut Joint",
-  wise: "Wise",
-  spankki: "S-Pankki",
-};
 
 /**
  * Which bank (and which Revolut account) a CSV is from, read from its header and
@@ -27,11 +19,10 @@ export function detectBank(fileName: string, text: string, know?: Pick<Know, "pa
   return detectSource(fileName, text, know)?.id ?? null;
 }
 
-/** "Wise EUR", "Revolut Joint", ... */
+/** What the import page calls this file: its source's label, or the source's own name for it ("Wise EUR"). */
 export function statementLabel(bank: Bank, text: string, fileName = ""): string {
-  if (bank !== "wise") return BANK_LABELS[bank];
-  const cur = parseCsv(text).find((r) => r["Currency"])?.["Currency"] ?? fileName.match(/_([A-Z]{3})_/)?.[1];
-  return cur ? `Wise ${cur}` : "Wise";
+  const s = getSource(bank);
+  return s?.doLabel?.(text, fileName) ?? s?.label ?? bank;
 }
 
 export interface PreviewRow {
@@ -79,7 +70,7 @@ export function previewStatement(bank: Bank, csv: string, know: Know, existing: 
     fresh: fresh.length,
     duplicates: rows.length - fresh.length,
     needsReview: fresh.filter((r) => r.needsReview).length,
-    closing: statementBalances(bank, csv),
+    closing: getSource(bank)?.doBalances?.(csv) ?? [],
     summary: summarize(fresh),
     rows: rows
       .map((r) => ({

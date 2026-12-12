@@ -10,7 +10,7 @@ import { r2 } from "./util";
 import type { Db } from "./db/client";
 import { defineEntity, f } from "./db/entity";
 import { load, write } from "./db/core";
-import { setRow, swapEvent } from "./db/row-change";
+import { setRow, swapEvent } from "./row-change";
 import { isExpense, isPayback, myAmount, type Txn } from "./report";
 import { partsFor, type Debt } from "./debts";
 import type { Person } from "./people";
@@ -119,7 +119,7 @@ export async function deleteTrip(db: Db, id: string) {
   const l = await load(db);
   if (!l.things.some((t) => t.id === id && t.type === "event")) throw new Error("No such trip.");
   const rows = l.rows.filter((t) => t.trip === id);
-  await write(db, [...rows.flatMap((t) => setRow(l, t, { events: swapEvent(l, l.current("fact", t.id, "events")?.value ?? [], "trip", null) }, "you")), { text: "delete from things where id = $1", params: [id] }]);
+  await write(db, [...rows.flatMap((t) => setRow(l, t, { events: swapEvent(l, l.current("fact", t.id, "events")?.value ?? [], "trip", null) }, "you")), { op: "removeThing", id }]);
   return { rows: rows.length };
 }
 

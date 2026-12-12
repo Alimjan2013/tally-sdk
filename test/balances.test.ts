@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { expectedAt, movements, statementBalances, summarize, validateCalibrate, makeSnapshot, type BalanceRow, type Snapshot } from "../src/core/balances";
+import { expectedAt, movements, summarize, validateCalibrate, makeSnapshot, type BalanceRow, type Snapshot } from "../src/core/balances";
 import { DEMO_ACCOUNTS as ACC } from "../src/core/demo";
 import { parseRevolut } from "../src/core/parsers/revolut";
 import { parseWise } from "../src/core/parsers/wise";
+import { getSource } from "../src/sources";
 import { classify } from "./helpers/classify";
 import { knowFor } from "./helpers/know";
 import type { LedgerRow } from "../src/core/types";
@@ -83,7 +84,7 @@ describe("reconciles with statement balances", () => {
   it("Revolut Joint: the opening balance plus imported rows gives the closing balance", () => {
     const csv = fx("revolut-joint.csv");
     const rows = parseRevolut(csv, "Revolut Joint").map((r) => classify(r, profile)).map(toRow);
-    const [close] = statementBalances("revolut-joint", csv);
+    const [close] = getSource("revolut-joint")!.doBalances!(csv);
     const first = csv.split("\n")[1].split(",");
     const opening = Number(first.at(-1)) - Number(first.at(-5)) + Number(first.at(-4));
     const exp = expectedAt([snap("Revolut Joint", rows.map((r) => r.date).sort()[0].replace(/\d\d$/, "00"), opening)], rows, "Revolut Joint", close.date, ACC);
@@ -95,7 +96,7 @@ describe("reconciles with statement balances", () => {
     const current = csv.trim().split("\n").slice(1).filter((l) => l.includes(",Current,") && l.includes(",EUR,COMPLETED,"));
     const bal = (l: string) => Number(l.split(",").at(-1));
     const amt = (l: string) => { const f = l.split(","); return Number(f.at(-5)) - Number(f.at(-4)); };
-    const [close] = statementBalances("revolut", csv);
+    const [close] = getSource("revolut")!.doBalances!(csv);
     expect(close).toMatchObject({ account: "Revolut", currency: "EUR" });
     const rows = parseRevolut(csv).map((r) => classify(r, profile)).map(toRow);
     const opening = bal(current[0]) - amt(current[0]);
@@ -107,8 +108,8 @@ describe("reconciles with statement balances", () => {
   });
 
   it("Wise: reads the EUR file's latest Running Balance, ignores other currencies", () => {
-    expect(statementBalances("wise", fx("wise-eur.csv"))).toEqual([{ account: "Wise", date: "2026-11-22", balance: 0.45, currency: "EUR" }]);
-    expect(statementBalances("wise", fx("wise-cny.csv"))).toEqual([]);
+    expect(getSource("wise")!.doBalances!(fx("wise-eur.csv"))).toEqual([{ account: "Wise", date: "2026-11-22", balance: 0.45, currency: "EUR" }]);
+    expect(getSource("wise")!.doBalances!(fx("wise-cny.csv"))).toEqual([]);
     const rows = [...parseWise(fx("wise-eur.csv")), ...parseWise(fx("wise-cny.csv"))].map((r) => classify(r, profile)).map(toRow);
     expect(expectedAt([snap("Wise", "2026-11-21", 0.45)], rows, "Wise", "2026-11-22", ACC)?.expected).toBeCloseTo(0.45, 2);
   });

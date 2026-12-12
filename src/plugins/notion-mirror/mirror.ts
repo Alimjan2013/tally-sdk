@@ -9,7 +9,8 @@
  * Fields are compared the way copy-notion.ts reads them, so an unchanged row costs no write.
  * Writes stop at `maxWrites` (Worker subrequest limit); the next run carries on.
  */
-import type { Db, Statement } from "../../core/db/client";
+import type { Db } from "../../core/db/client";
+import type { Change } from "../../core/store";
 import { load, write as writeCore, type Loaded } from "../../core/db/core";
 
 const API = "https://api.notion.com/v1";
@@ -52,7 +53,7 @@ interface Table {
   /** Neon rows (flat, Notion's field names); `gone` rows only send their page to the trash. */
   rows: (l: Loaded) => any[];
   /** Saves a row's new Notion page id (none: the page is found again by `adoptKey`). */
-  saveId?: (row: any, id: string) => Statement;
+  saveId?: (l: Loaded, row: any, id: string) => Change;
   fields: Field[];
   gone?: (row: any) => boolean;
   /** Notion page to reuse for a row with no notion_id (ledger: same Import ID). */
@@ -214,7 +215,13 @@ function tables(env: MirrorEnv): Table[] {
   ];
 
   // Where a row's Notion page id is kept: in its fact's or thing's data (a mirror detail, not a judgment).
-  const factId = (id: string, notionId: string): Statement => ({ text: "update facts set data = data || jsonb_build_object('notionId', $2::text) where id = $1", params: [id, notionId] });
+  // The loaded copy is changed too, so the next id saved on the same fact or thing keeps this one.
+  const onFact = (l: Loaded, id: string, put: (data: Record<string, any>) => void): Change => {
+    const x = l.core.facts.find((f) => f.id === id)!;
+    put(x.data);
+    return { op: "setFact", id, set: { data: x.data } };
+  };
+  const factId = (l: Loaded, id: string, notionId: string) => onFact(l, id, (d) => (d.notionId = notionId));
   const n = (v: unknown) => (v == null ? null : Number(v));
 
   return [
@@ -223,7 +230,11 @@ function tables(env: MirrorEnv): Table[] {
       databaseId: env.groups,
       rows: (l) =>
         l.things.filter((t) => t.type === "event" && t.data.kind === "group").map((t) => ({ id: t.id, notion_id: t.data.notionId ?? null, name: t.name, date: t.data.date ?? null, notes: t.data.notes ?? "" })),
-      saveId: (row, id) => ({ text: "update things set data = data || jsonb_build_object('notionId', $2::text) where id = $1", params: [row.id, id] }),
+      saveId: (l, row, id) => {
+        const t = l.things.find((x) => x.id === row.id)!;
+        t.data.notionId = id;
+        return { op: "setThing", id: t.id, set: { data: t.data } };
+      },
       // Type and My part were never kept in tally's groups: Notion keeps what it has.
       fields: [title("Name", (r) => str(r.name)), date("Date", "date"), text("Notes", "notes")],
     },
@@ -244,7 +255,7 @@ function tables(env: MirrorEnv): Table[] {
           };
         });
       },
-      saveId: (row, id) => factId(row.id, id),
+      saveId: (l, row, id) => factId(l, row.id, id),
       fields: txnFields,
       adoptKey: { row: (r) => r.import_id || null, page: (pg) => plain(pg.properties["Import ID"]?.rich_text) || null },
     },
@@ -262,7 +273,7 @@ function tables(env: MirrorEnv): Table[] {
           })),
         );
       },
-      saveId: (row, id) => ({ text: "update facts set data = jsonb_set(data, array['items', $2::text, 'notionId'], to_jsonb($3::text)) where id = $1", params: [row.doc, String(row.line), id] }),
+      saveId: (l, row, id) => onFact(l, row.doc, (d) => (d.items[row.line].notionId = id)),
       fields: itemFields,
       gone: (r) => !!r.removed_at,
     },
@@ -273,7 +284,7 @@ function tables(env: MirrorEnv): Table[] {
         l.core.facts
           .filter((x) => x.type === "balance")
           .map((x) => ({ id: x.id, notion_id: x.data.notionId ?? null, account: x.account, date: x.date, balance: x.amount, currency: x.currency, source: x.source, expected: n(x.data.expected), gap: n(x.data.gap), note: x.data.note ?? "", archived: !!l.current("fact", x.id, "ignore")?.value })),
-      saveId: (row, id) => factId(row.id, id),
+      saveId: (l, row, id) => factId(l, row.id, id),
       fields: snapFields,
       gone: (r) => !!r.archived,
     },
@@ -353,7 +364,8 @@ export async function mirrorToNotion(env: MirrorEnv, db: Db, opts: MirrorOptions
     const note = (s: string) => r.examples.length < 15 && r.examples.push(s);
     try {
       const [schema, pages] = await Promise.all([call(`/databases/${t.databaseId}`, "GET"), allPages(t.databaseId)]);
-      const rows = t.rows(await load(db));
+      const l = await load(db);
+      const rows = t.rows(l);
       r.pages = pages.length;
       r.rows = rows.length;
       const known = new Set(Object.keys(schema.properties ?? {}));
@@ -378,7 +390,7 @@ export async function mirrorToNotion(env: MirrorEnv, db: Db, opts: MirrorOptions
         // Counts against the limit too: each Neon query is a Worker subrequest.
         if (dryRun || !t.saveId) return;
         writes++;
-        await writeCore(db, [t.saveId(row, id)]);
+        await writeCore(db, [t.saveId(l, row, id)]);
       };
       // Rows pointing at a page that is gone (deleted in Notion) are made again.
       for (const row of rows) if (row.notion_id && !byId.has(String(row.notion_id).replace(/-/g, "")) && !t.gone?.(row)) {

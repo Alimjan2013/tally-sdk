@@ -5,7 +5,7 @@ import { DEMO_ACCOUNTS as DEFAULT_ACCOUNTS } from "../src/core/demo";
 import { defaultsFor, listConnections, readState, saveSession, setAccountTargets, signState, syncBanks } from "../src/core/bank/sync";
 import { withoutCsvDuplicates } from "../src/core/dedupe";
 import { classify } from "./helpers/classify";
-import { write } from "../src/core/db/core";
+import { load, write } from "../src/core/db/core";
 import { neonStore } from "../src/core/db/neon-store";
 import type { LedgerRow } from "../src/core/types";
 import { knowFor } from "./helpers/know";
@@ -170,7 +170,8 @@ describe("syncBanks", () => {
       csv("revolut|Current|claude", "Revolut", "2026-11-23", "Claude", -22.59),
     ]);
     // The pocket is part of what you told tally about your Revolut account.
-    await write(db, [{ text: `update things set data = data || '{"pockets": ["Savings"]}' where type = 'account' and name = 'Revolut'` }]);
+    const revolut = (await load(db)).things.find((t) => t.type === "account" && t.name === "Revolut")!;
+    await write(db, [{ op: "setThing", id: revolut.id, set: { data: { ...revolut.data, pockets: ["Savings"] } } }]);
     await saveSession(db, { session_id: "s1", aspsp: { name: "Revolut", country: "FI" }, accounts: [{ uid: "p1", currency: "EUR" }] }, null);
     await expect(setAccountTargets(db, "p1", "Family pocket", null)).rejects.toThrow(/Revolut · Savings/);
     await setAccountTargets(db, "p1", "Revolut · Savings", null);

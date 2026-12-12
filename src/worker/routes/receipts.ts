@@ -1,6 +1,9 @@
 import { Hono } from "hono";
+import { dbStore } from "../../core/db/core";
+import { runStep } from "../../core/pipeline";
 import { addDays } from "../../core/util";
-import { MAX_TEXT, parseSharedBy, demoReceipt, findCandidates, fxRate, GUESSED_DAYS_BEFORE, IMAGE_TYPES, itemsSum, MAX_PHOTOS, readReceipt, validateSave, type ImageType, type Photo } from "../../core/receipts";
+import { MAX_TEXT, demoReceipt, findCandidates, IMAGE_TYPES, MAX_PHOTOS, readReceipt, validateSave, type ImageType, type Photo } from "../../core/receipts";
+import { parseSharedBy, fxRate, GUESSED_DAYS_BEFORE, itemsSum } from "../../core/steps/receipts";
 import { FILE_PATH, listFiles, trySaveFiles } from "../../core/files";
 import { HTTPException } from "hono/http-exception";
 import { st, UUID_RE, type AppType } from "../context";
@@ -165,7 +168,7 @@ export function withLink<T extends { status: string; message: string; receiptId?
  * Links receipts saved with "No bank row" to their payment, once it has been imported.
  * Also runs after every bank import.
  */
-route(receiptsRoutes, "post", "/receipts/link", { ids: [] }, (c) => st(c).linkWaitingReceipts(!!c.req.query("dryRun")));
+route(receiptsRoutes, "post", "/receipts/link", { ids: [] }, (c) => runStep(dbStore(st(c).db), "receipts", {}, !!c.req.query("dryRun")));
 
 route(receiptsRoutes, "get", "/transactions/:id/receipt", {}, async (c, _, id) => {
   const r = await st(c).rowReceipt(id);

@@ -42,4 +42,6 @@ export interface Source {
   doParse(text: string): RawRow[];
   /** The closing balance(s) the file states, if the source has any. */
   doBalances?(text: string): StatementBalance[];
+  /** A name for this one file when `label` is not enough (e.g. which currency's file it is). */
+  doLabel?(text: string, fileName: string): string;
 }

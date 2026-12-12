@@ -4,7 +4,8 @@
  */
 import type { Thing } from "../project";
 import type { Db } from "./client";
-import { load, thingInsert, thingUpdate, write } from "./core";
+import { load, write } from "./core";
+import { thingInsert, thingUpdate } from "../view";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 

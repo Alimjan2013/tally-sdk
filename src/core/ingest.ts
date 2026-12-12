@@ -11,13 +11,14 @@ import type { StatementBalance } from "./balances";
 import type { MerchantRule } from "./merchant-rules";
 import { decideBankRow, summarize, type Know } from "./rules";
 import type { NeonStore } from "./db/neon-store";
+import { dbStore } from "./db/core";
 import { runPipeline, type PipelineOptions, type StepName } from "./pipeline";
 import type { LedgerRow, RawRow } from "./types";
 
 export interface IngestDeps {
   store: NeonStore;
-  /** The model and its key, for the pipeline's model step. */
-  ai?: PipelineOptions["ai"];
+  /** The model, for the pipeline's model step. */
+  ask?: PipelineOptions["ask"];
 }
 
 const failed = (e: unknown) => ({ error: (e as Error).message });
@@ -43,7 +44,7 @@ export async function ingestRows(deps: IngestDeps, raw: RawRow[], opts: { closin
   const result = await deps.store.importRows(raw);
   // The statement's closing balance becomes a balance snapshot (Revolut and Wise have one).
   const balances: unknown = closing.length ? await deps.store.saveStatementBalances(closing).catch(failed) : null;
-  const { rules } = await runPipeline(deps.store, { steps: ["value", "rules"] });
+  const { rules } = await runPipeline(dbStore(deps.store.db), { fetch: deps.store.fetch, steps: ["value", "rules"] });
   return { summary: rules, ...result, balances, from };
 }
 
@@ -51,7 +52,7 @@ export async function ingestRows(deps: IngestDeps, raw: RawRow[], opts: { closin
 export function linkImported(deps: IngestDeps, from: string | null, opts: { engine?: boolean } = {}) {
   // The other side of a transfer can be a few days earlier. The model, settle-up and recurring steps only run when rows came in.
   const steps: StepName[] = ["rules", ...(from ? (["transfers"] as const) : []), "receipts", ...(opts.engine === false ? [] : (["settle", "model", "recurring"] as const))];
-  return runPipeline(deps.store, { from: from ? daysBefore(from, 5) : null, ai: deps.ai, steps });
+  return runPipeline(dbStore(deps.store.db), { fetch: deps.store.fetch, from: from ? daysBefore(from, 5) : null, ask: deps.ask, steps });
 }
 
 /** Both halves. */
