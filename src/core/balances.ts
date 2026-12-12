@@ -8,7 +8,6 @@
  * what tally expected and the real number is saved with the snapshot.
  */
 import { r2 } from "./util";
-import { parseCsv } from "./csv";
 import type { Kind } from "./types";
 
 import { balanceAccounts, type AccountDef } from "./accounts";
@@ -51,7 +50,6 @@ export interface BalanceRow {
   amountEur: number | null;
 }
 
-const num = (s: string) => Number(s.replace(/,/g, ""));
 
 /** A Revolut statement row of another product than the main account (the parser notes it "Revolut <Product>"). */
 const otherProduct = (notes: string) => /^Revolut (?!Current)/.test(notes);
@@ -201,38 +199,6 @@ export interface StatementBalance {
   date: string;
   balance: number;
   currency: string;
-}
-
-/** "22-11-2026 20:28:02.492" -> "2026-11-22 20:28:02.492" */
-const wiseTime = (s: string) => {
-  const [d, t = ""] = s.split(" ");
-  return `${d.split("-").reverse().join("-")} ${t}`;
-};
-
-/** The closing balance in a statement CSV, for banks whose export has a balance column. */
-export function statementBalances(bank: string, csv: string): StatementBalance[] {
-  const rows = parseCsv(csv);
-  // The Balance column is the Current account only: Flexible Cash Funds are Revolut Savings.
-  if (bank === "revolut" || bank === "revolut-joint") {
-    let last: Record<string, string> | null = null;
-    for (const r of rows) {
-      if (r["State"] !== "COMPLETED" || r["Product"] !== "Current" || r["Currency"] !== "EUR" || r["Balance"] === "") continue;
-      if (!last || r["Completed Date"] >= last["Completed Date"]) last = r;
-    }
-    if (!last || !Number.isFinite(Number(last["Balance"]))) return [];
-    return [{ account: bank === "revolut" ? "Revolut" : "Revolut Joint", date: last["Completed Date"].slice(0, 10), balance: Number(last["Balance"]), currency: "EUR" }];
-  }
-  if (bank === "wise") {
-    let last: Record<string, string> | null = null;
-    for (const r of rows) {
-      if (!r["Date Time"] || r["Running Balance"] === undefined || r["Running Balance"] === "") continue;
-      if (!last || wiseTime(r["Date Time"]) >= wiseTime(last["Date Time"])) last = r;
-    }
-    if (!last) return [];
-    if (last["Currency"] !== "EUR") return [];
-    return [{ account: "Wise", date: wiseTime(last["Date Time"]).slice(0, 10), balance: num(last["Running Balance"]), currency: last["Currency"] }];
-  }
-  return [];
 }
 
 // ---------- Exchange rates ----------

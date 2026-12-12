@@ -3,7 +3,9 @@ import { dbStore } from "../src/core/db/core";
 import { describe, expect, it } from "vitest";
 // Only public entries: what someone using the package can import.
 import { createTally, memoryStore } from "../src/index";
-import { postgresStore } from "../src/postgres";
+import { postgresStore } from "../src/core/db/postgres-store";
+import { openPostgres, pgliteDb } from "../src/postgres";
+import { PGlite } from "@electric-sql/pglite";
 import { csv, parseRevolut, parseSPankki } from "../src/sources/public";
 import { loadCore } from "../src/core/db/core-store";
 import { neonStore } from "../src/core/db/neon-store";
@@ -70,6 +72,16 @@ describe("headless: a bank CSV to a monthly report, no database, no UI", () => {
     const pg = createTally({ store: postgresStore(await testDb({ empty: true })) });
     for (const t of [mem, pg]) await tellAndImport(t), await t.run();
     expect(await pg.report()).toEqual(await mem.report());
+  });
+
+  it("openPostgres makes the schema and opens a store in one call, again on every start", async () => {
+    const pg = new PGlite();
+    const tally = createTally({ store: await openPostgres(pgliteDb(pg)) });
+    await tellAndImport(tally);
+    await tally.run();
+    const again = createTally({ store: await openPostgres(pgliteDb(pg)) });
+    expect(await again.report()).toEqual(await tally.report());
+    await pg.close();
   });
 });
 

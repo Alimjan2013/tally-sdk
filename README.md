@@ -41,19 +41,17 @@ To keep the data, swap the store; nothing else changes:
 
 ```ts
 import { PGlite } from "@electric-sql/pglite";
-import { applyMigrations, asUser, MIGRATIONS, OWNER_ID, pgliteDb, postgresStore } from "@is-ali/tally-sdk/postgres";
+import { openPostgres, pgliteDb } from "@is-ali/tally-sdk/postgres";
 
 const pg = new PGlite("./my-money");           // Postgres in a local folder; on Neon use neonDb(url) in a Worker
-const db = pgliteDb(pg);
-await applyMigrations(db, MIGRATIONS);         // safe to run every start
-const tally = createTally({ store: postgresStore(asUser(db, OWNER_ID)) });
+const tally = createTally({ store: await openPostgres(pgliteDb(pg)) });   // brings the schema up to date first
 // ... tell, import, run, report as above ...
 await pg.close();                              // a script that leaves PGlite open never exits
 ```
 
 PGlite is not a dependency of the SDK: `bun add @electric-sql/pglite` in your app.
 
-`run()` runs the rules step today; transfer matching, receipts, settle-up and the model step move over next.
+`run()` runs the whole pipeline: EUR values for foreign lines, your rules, transfer matching, waiting receipts, settle-up, the model step and recurring payments. The model step only files rows from your own history unless you give it a model: `createTally({ store, ask: aiAsker({ apiKey }) })` with `aiAsker` from `@is-ali/tally-sdk/worker`.
 
 Entry points:
 
