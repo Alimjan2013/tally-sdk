@@ -29,8 +29,6 @@ export interface AskData {
   today: string;
 }
 
-export type { AskAnswer, AskRow, AskTurn, By, ChartData, Change, Filters, Measure, Patch, Proposal } from "./ask-types";
-
 const MAX_ROWS_OUT = 200;
 const MAX_ROWS_MODEL = 30;
 

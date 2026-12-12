@@ -3,8 +3,9 @@
 // Full report: `bun run fallow`. Before deleting anything it flags: `bunx fallow dead-code --trace <file>:<export>`.
 {
   "$schema": "./node_modules/fallow/schema.json",
-  "entry": ["scripts/*.ts"],
-  // package.json exports every file ("./*"), so every export counts as public API for now.
+  // The public API is what package.json exports (src/index.ts, src/server.ts, plugin entries); every
+  // other export must be used inside the SDK. Scripts are run by hand.
+  "entry": ["src/index.ts", "src/server.ts", "src/plugins/*/index.ts", "scripts/*.ts"],
   // Code only tests reach counts as unused: tests don't keep code alive.
   "ignoreExportsUsedInFile": true,
   "production": { "deadCode": true },
@@ -14,5 +15,7 @@
     "boundary-violation": "off",
     "policy-violation": "off"
   },
-  "audit": { "failOnWarnings": true }
+  "audit": { "failOnWarnings": true },
+  // The old rules, kept on purpose as an oracle the rule engine is compared with.
+  "duplicates": { "ignore": ["test/legacy-rules.ts"] }
 }

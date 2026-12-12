@@ -5,7 +5,6 @@
 import { acc, shareOf, type AccountDef } from "./accounts";
 import type { BalanceKey, Snapshot } from "./balances";
 import type { Group } from "./groups";
-import type { Trip } from "./trips";
 import type { Txn } from "./report";
 import type { Account, Kind } from "./types";
 
@@ -104,13 +103,9 @@ export function demoTxns(): Txn[] {
 const DEMO_TRIP_ID = "demo-trip";
 const DEMO_TRIP_ROWS = ["Booking.com hotel", "Finnair", "From a friend"];
 
-/** Related rows in the demo: none yet (trips are tags, see demoTrips). */
+/** Related rows in the demo: none yet (trips are tags). */
 export function demoGroups(): Group[] {
   return [];
-}
-
-export function demoTrips(): Trip[] {
-  return [{ id: DEMO_TRIP_ID, name: "Weekend trip with friends", start: "2026-10-17", end: "2026-10-19", notes: "Made-up example" }];
 }
 
 /** Made-up balance snapshots for the demo: one per account in early August, a few later calibrations. */

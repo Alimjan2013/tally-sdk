@@ -4,7 +4,7 @@ import { expectedAt, movements, statementBalances, summarize, validateCalibrate,
 import { DEMO_ACCOUNTS as ACC } from "../src/core/demo";
 import { parseRevolut } from "../src/core/parsers/revolut";
 import { parseWise } from "../src/core/parsers/wise";
-import { classify } from "../src/core/rules";
+import { classify } from "./helpers/classify";
 import { knowFor } from "./helpers/know";
 import type { LedgerRow } from "../src/core/types";
 

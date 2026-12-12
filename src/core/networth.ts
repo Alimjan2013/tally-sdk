@@ -8,7 +8,7 @@
 import { addDays } from "./util";
 import { r2 } from "./util";
 import type { AccountDef } from "./accounts";
-import { toBalanceAccounts, baseSnapshot, movements, summarize, type BalanceKey, type BalanceRow, type BalanceSummary, type Snapshot } from "./balances";
+import { toBalanceAccounts, baseSnapshot, movements, type BalanceKey, type BalanceRow, type BalanceSummary, type Snapshot } from "./balances";
 
 export interface WorthPoint {
   date: string;
@@ -129,14 +129,3 @@ export function worthSeries(snaps: Snapshot[], rows: BalanceRow[], rates: Record
   }
   return out;
 }
-
-/** The last point of each month (and today's for the month in progress). */
-export function monthEnds(points: WorthPoint[]) {
-  const byMonth = new Map<string, WorthPoint>();
-  for (const p of points) byMonth.set(p.date.slice(0, 7), p);
-  return [...byMonth].map(([month, p]) => ({ month, date: p.date, value: p.total, source: p.source }));
-}
-
-/** Today's numbers through the same function as the Accounts page, so both agree. */
-export const todayWorth = (snaps: Snapshot[], rows: BalanceRow[], rates: Record<string, number>, ratesDate: string | null, today: string, defs: AccountDef[]) =>
-  summarize(snaps, rows, rates, ratesDate, today, defs).netWorthEur;

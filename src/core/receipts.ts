@@ -9,12 +9,11 @@ import { FILE_KEY } from "./files";
 import { z } from "zod";
 import { rowNameFor } from "./row-name";
 import { shareOf, type AccountDef } from "./accounts";
-export { rowNameFor };
 import { isExchange, isSaving, isTransfer, type Txn } from "./report";
 
 export const SUB_CATEGORIES = ["Dairy", "Meat & fish", "Fruit & veg", "Bakery", "Snacks & sweets", "Drinks", "Household", "Travel", "Services", "Other"] as const;
 export const DOC_KINDS = ["receipt", "invoice", "booking", "transfer", "other"] as const;
-export type SubCategory = (typeof SUB_CATEGORIES)[number];
+type SubCategory = (typeof SUB_CATEGORIES)[number];
 
 /** Default model; override with the OPENAI_MODEL var. */
 export const DEFAULT_MODEL = "gpt-5-mini";
@@ -42,7 +41,6 @@ export const ReceiptSchema = z.object({
 type Read = z.infer<typeof ReceiptSchema>;
 /** What the model returns, with the two optional-in-practice fields left out-able (demo and test receipts). */
 export type Receipt = Omit<Read, "reference" | "dueDate"> & { reference?: string | null; dueDate?: string | null };
-export type ReceiptItem = Receipt["items"][number];
 
 const SYSTEM = `You read payment documents and turn them into structured data. Many are grocery receipts in any language, but they can also be invoice or top-up emails (OpenAI, Apple, Spotify), bank transfer details, hotel / flight / event bookings, or anything else that shows a payment.
 

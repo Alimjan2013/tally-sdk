@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseSPankki, parseAmount } from "../src/core/parsers/spankki";
 import { parseWise } from "../src/core/parsers/wise";
-import { classify } from "../src/core/rules";
+import { classify } from "./helpers/classify";
 import { knowFor } from "./helpers/know";
 
 const profile = knowFor({ self: /meikalainen|matti/i, partner: /virtanen|liisa/i, employer: /acme works/i });

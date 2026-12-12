@@ -8,14 +8,22 @@ Nothing personal is in the code. Accounts, people, merchants, categories and rul
 
 ```jsonc
 // package.json of your app
-"dependencies": { "@is-ali/tally-sdk": "github:Alimjan2013/tally-sdk#v0.1.0" }
+"dependencies": { "@is-ali/tally-sdk": "github:Alimjan2013/tally-sdk#<commit>" }
 ```
 
-Not on npm yet. Pin a tag; `main` can change at any time.
+Not on npm yet. Pin a commit (or a tag, once there are tags); `main` can change at any time.
+
+Two entry points:
+
+| Import | What | Where it runs |
+|---|---|---|
+| `@is-ali/tally-sdk` | the money math a UI needs (`myAmount`, `isExpense`, `categoryParts`, `rowNameFor`, ...) and the types of everything the API returns | anywhere, including the browser (a test keeps database, AI and server code out of it) |
+| `@is-ali/tally-sdk/server` | the Hono `api`, sign-in, schema (`ensureSchema`), imports, bank sync, cron jobs, receipt email | the Worker |
+| `@is-ali/tally-sdk/plugins/notion-mirror` | optional read-only copy to Notion | the Worker |
+
+Nothing else is importable: anything not exported from these files is internal and can change in any commit.
 
 The package ships TypeScript source, not built JavaScript, so the app has to bundle it. Today it needs **Vite** (with `@cloudflare/vite-plugin` for a Worker): `src/worker/migrate.ts` loads `migrations/*.sql` with `import.meta.glob`, so a deploy carries its own schema and applies it on start.
-
-Every file is importable by its path (`@is-ali/tally-sdk/core/report`, `@is-ali/tally-sdk/worker/api`, ...). A smaller public API is planned; until then, treat anything you import as subject to change between minor versions.
 
 ## How it works
 
@@ -58,11 +66,11 @@ bun run test          # vitest; database tests use PGlite in memory
 bun run fallow        # dead code, duplication, complexity
 ```
 
-`test/architecture.test.ts` holds the rules a check can catch (no UI, plugins only wired in `worker/api.ts`, judgments never updated or deleted, migrations additive, docs match the repo).
+`test/architecture.test.ts` holds the rules a check can catch (no UI, the main entry safe for browsers, plugins only wired in `worker/api.ts`, judgments never updated or deleted, migrations additive, docs match the repo).
 
 ## Releases
 
-Tag `vX.Y.Z` on `main`. The tally app moves to a new tag in its own pull request, so a change here reaches the live app only when that PR merges.
+The tally app pins one commit of this repo and moves to a newer one in its own pull request, so a change here reaches the live app only when that PR merges.
 
 ## License
 

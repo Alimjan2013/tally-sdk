@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseRevolut } from "../src/core/parsers/revolut";
-import { classify, classifyAll } from "../src/core/rules";
+import { classify, classifyAll } from "./helpers/classify";
 import { knowFor } from "./helpers/know";
 import { matchTransfers, type MatchRow } from "../src/core/match";
 import { summarizeGroup, validateGroup, type Group } from "../src/core/groups";

@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseCsv } from "../src/core/csv";
 import { parseRevolut } from "../src/core/parsers/revolut";
-import { classify, summarize } from "../src/core/rules";
+import { summarize } from "../src/core/rules";
+import { classify } from "./helpers/classify";
 import { knowFor } from "./helpers/know";
 
 const profile = knowFor({ self: /meikalainen|matti/i, partner: /virtanen|liisa/i });
