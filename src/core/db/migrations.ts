@@ -1,4 +1,12 @@
--- tally's whole schema, in one file (stage 6, step 3: migrations 0001-0018 squashed; they are in git history).
+import type { MigrationFiles } from "./migrate";
+
+/**
+ * The schema, as SQL text inside the code, so any bundler (or plain Node/Bun) carries it with no file loading.
+ * `0000_schema` is the whole schema (old migrations squashed). A change is a new key with the next number;
+ * never edit one that has shipped. test/architecture.test.ts checks each is additive and records its version.
+ */
+export const MIGRATIONS: MigrationFiles = {
+  "0000_schema": String.raw`-- tally's whole schema, in one file (stage 6, step 3: migrations 0001-0018 squashed; they are in git history).
 -- A new database runs only this. A database that already ran the old migrations skips it (core/db/migrate.ts).
 -- Later changes go in new numbered files after it.
 --
@@ -164,3 +172,5 @@ begin
 end $$;
 
 insert into schema_migrations (version) values ('0000_schema') on conflict do nothing;
+`,
+};

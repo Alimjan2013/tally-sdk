@@ -1,0 +1,133 @@
+/**
+ * The seam between deciding and saving. Steps look at the core (facts, judgments, things) and return
+ * `Change` values; a `Store` loads the core and applies changes. Steps never see a database, so the same
+ * money logic runs on the in-memory store (scripts, tests) and on Postgres (the Worker, PGlite on disk).
+ *
+ * A store is dumb on purpose: each change is one insert or update, in order, all or nothing. Every rule
+ * about money lives above it. The two stores must agree; test/store-contract.test.ts runs the same cases
+ * on both.
+ */
+import type { Core, Fact, Maker, SubjectType, Thing } from "./project";
+
+export type NewFact = Omit<Fact, "created" | "externalId" | "account" | "data"> & Partial<Pick<Fact, "externalId" | "account" | "data">>;
+
+export interface NewJudgment {
+  /** Made by the store when left out. */
+  id?: string;
+  subject?: SubjectType;
+  /** The subject's id. */
+  of: string;
+  field: string;
+  /** null (or undefined) says "no value": a field taken off. */
+  value: unknown;
+  by: Maker;
+  confidence?: number | null;
+  reason?: string;
+  /** Only a suggestion: decides nothing until taken. */
+  proposed?: boolean;
+  /** The decision it is part of: judgments one step made at once, undone together. */
+  batch?: string | null;
+}
+
+export interface NewThing {
+  /** Made by the store when left out. */
+  id?: string;
+  type: Thing["type"];
+  /** With a key, a thing of the same type and key is replaced (name, data, archived), not added twice. */
+  key?: string | null;
+  name: string;
+  data?: Record<string, unknown>;
+  archived?: boolean;
+}
+
+export type Change =
+  | { op: "addFact"; fact: NewFact }
+  /** Correct a fact: each field given replaces the old one (data whole, not merged). */
+  | { op: "setFact"; id: string; set: { date?: string; amount?: number | null; data?: Record<string, unknown> } }
+  | { op: "judge"; judgment: NewJudgment }
+  /** Take back every judgment of a decision. */
+  | { op: "undoBatch"; batch: string }
+  | { op: "undoJudgment"; id: string }
+  | { op: "putThing"; thing: NewThing }
+  /** Each field given replaces the old one (data whole, not merged). */
+  | { op: "setThing"; id: string; set: { name?: string; data?: Record<string, unknown>; archived?: boolean } }
+  | { op: "removeThing"; id: string };
+
+export interface Store {
+  /** One user's whole core, judgments in the order they were made. */
+  load(): Promise<Core>;
+  /** Apply the changes in order, in one transaction: all or nothing. */
+  apply(changes: Change[]): Promise<void>;
+}
+
+const round3 = (n: number | null | undefined) => (n == null ? null : Math.round(n * 1000) / 1000);
+
+/** A store kept in memory: nothing to install, gone when the process ends. For scripts, tests and demos. */
+export function memoryStore(seed: Partial<Core> = {}, o: { now?: () => Date; id?: () => string } = {}): Store {
+  const now = o.now ?? (() => new Date());
+  const newId = o.id ?? (() => crypto.randomUUID());
+  let core: Core = { facts: [...(seed.facts ?? [])], judgments: [...(seed.judgments ?? [])], things: [...(seed.things ?? [])] };
+  const copy = <T>(v: T): T => structuredClone(v);
+
+  function step(c: Core, ch: Change, at: string): void {
+    switch (ch.op) {
+      case "addFact": {
+        if (c.facts.some((f) => f.id === ch.fact.id)) throw new Error(`fact ${ch.fact.id} already exists`);
+        c.facts.push({ externalId: null, account: null, data: {}, ...copy(ch.fact), created: at });
+        return;
+      }
+      case "setFact": {
+        const f = c.facts.find((x) => x.id === ch.id);
+        if (f) Object.assign(f, copy(ch.set));
+        return;
+      }
+      case "judge": {
+        const j = ch.judgment;
+        c.judgments.push({
+          id: j.id ?? newId(),
+          subjectType: j.subject ?? "fact",
+          subjectId: j.of,
+          field: j.field,
+          value: copy(j.value ?? null),
+          by: j.by,
+          confidence: round3(j.confidence),
+          reason: (j.reason ?? "").slice(0, 300),
+          proposed: !!j.proposed,
+          created: at,
+          undone: null,
+          batch: j.batch ?? null,
+        });
+        return;
+      }
+      case "undoBatch":
+      case "undoJudgment":
+        for (const j of c.judgments) if (!j.undone && (ch.op === "undoBatch" ? j.batch === ch.batch : j.id === ch.id)) j.undone = at;
+        return;
+      case "putThing": {
+        const t = ch.thing;
+        const next = { name: t.name, data: copy(t.data ?? {}), archived: !!t.archived };
+        const same = t.key != null ? c.things.find((x) => x.type === t.type && x.key === t.key) : undefined;
+        if (same) Object.assign(same, next);
+        else c.things.push({ id: t.id ?? newId(), type: t.type, key: t.key ?? null, ...next });
+        return;
+      }
+      case "setThing": {
+        const t = c.things.find((x) => x.id === ch.id);
+        if (t) Object.assign(t, copy(ch.set));
+        return;
+      }
+      case "removeThing":
+        c.things = c.things.filter((x) => x.id !== ch.id);
+        return;
+    }
+  }
+
+  return {
+    load: async () => copy(core),
+    apply: async (changes) => {
+      const next = copy(core);
+      for (const ch of changes) step(next, ch, now().toISOString());
+      core = next;
+    },
+  };
+}

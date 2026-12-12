@@ -1,7 +1,6 @@
-import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { asUser, OWNER_ID, splitSql, type Db } from "../../src/core/db/client";
+import { MIGRATIONS } from "../../src/core/db/migrations";
 import { tellTally } from "./know";
 
 /**
@@ -19,8 +18,7 @@ export async function testDb(o: { empty?: boolean } = {}): Promise<Db & { pg: PG
 /** The whole test database, no user (migrations, users table). */
 export async function rootTestDb(): Promise<Db & { pg: PGlite }> {
   const pg = new PGlite();
-  const dir = join(__dirname, "../../migrations");
-  for (const f of readdirSync(dir).filter((x) => x.endsWith(".sql")).sort()) await pg.exec(readFileSync(join(dir, f), "utf8"));
+  for (const v of Object.keys(MIGRATIONS).sort()) await pg.exec(MIGRATIONS[v]!);
   const db: Db & { pg: PGlite } = {
     pg,
     batch: async (statements) => {

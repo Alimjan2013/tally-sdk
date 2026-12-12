@@ -1,7 +1,8 @@
 /**
  * @is-ali/tally-sdk: what a UI (or any client of the API) needs. Safe in the browser: the values
  * come only from modules without database, AI or server imports (test/architecture.test.ts checks
- * this); everything else here is a type. The Worker side is "@is-ali/tally-sdk/server".
+ * this); everything else here is a type. The Worker side is "@is-ali/tally-sdk/worker", the Postgres
+ * store "@is-ali/tally-sdk/postgres".
  */
 export { accountOf, isJoint, rowBalanceNames, type AccountDef } from "./core/accounts";
 export { brandDomain } from "./core/brands";
@@ -12,7 +13,11 @@ export {
   type CategoryPart, type CategoryTags, type MonthReport, type Report, type Txn,
 } from "./core/report";
 export { rowNameFor } from "./core/row-name";
+export { memoryStore, type Change, type NewFact, type NewJudgment, type NewThing, type Store } from "./core/store";
 export { PERSON, type Kind, type LedgerRow, type RawRow } from "./core/types";
+
+// The core model.
+export type { Core, Fact, Judgment, Maker, SubjectType, Thing } from "./core/project";
 
 // Shapes the API returns.
 export type { Alert } from "./core/alerts";

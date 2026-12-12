@@ -10,6 +10,7 @@
  * and whatever was decided before speaks again. No "before" values are kept: the history is the judgments.
  */
 import { decide, project, type Core, type Judgment, type Maker, type State, type SubjectType, type Thing } from "../project";
+import type { NewJudgment } from "../store";
 import type { Db, Statement } from "./client";
 import { loadCore } from "./core-store";
 
@@ -57,12 +58,16 @@ export interface JudgeInput {
 }
 
 /** One new judgment. Each gets its own clock time, so the order inside a transaction is kept. */
-export const judge = (j: JudgeInput): Statement => ({
-  text: `insert into judgments (subject_type, subject_id, field, value, by, confidence, reason, proposed, batch, created_at)
-         values ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9, clock_timestamp())`,
+export const judge = ({ id, ...j }: JudgeInput): Statement => judgmentInsert({ ...j, of: id });
+
+/** A judgment insert; the store makes the id when none is given. */
+export const judgmentInsert = (j: NewJudgment): Statement => ({
+  text: `insert into judgments (id, subject_type, subject_id, field, value, by, confidence, reason, proposed, batch, created_at)
+         values (coalesce($1::uuid, gen_random_uuid()), $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10, clock_timestamp())`,
   params: [
+    j.id ?? null,
     j.subject ?? "fact",
-    j.id,
+    j.of,
     j.field,
     JSON.stringify(j.value ?? null),
     j.by,

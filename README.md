@@ -13,12 +13,13 @@ Nothing personal is in the code. Accounts, people, merchants, categories and rul
 
 Not on npm yet. Pin a commit (or a tag, once there are tags); `main` can change at any time.
 
-Two entry points:
+Entry points:
 
 | Import | What | Where it runs |
 |---|---|---|
-| `@is-ali/tally-sdk` | the money math a UI needs (`myAmount`, `isExpense`, `categoryParts`, `rowNameFor`, ...) and the types of everything the API returns | anywhere, including the browser (a test keeps database, AI and server code out of it) |
-| `@is-ali/tally-sdk/server` | `createWorker()`: the whole Worker (fetch, email and scheduled handlers) | the Worker |
+| `@is-ali/tally-sdk` | the money math a UI needs (`myAmount`, `isExpense`, `categoryParts`, `rowNameFor`, ...), `memoryStore()`, the `Change` and `Store` types, and the types of everything the API returns | anywhere, including the browser (a test keeps database, AI and server code out of it) |
+| `@is-ali/tally-sdk/postgres` | `postgresStore(db)`, `MIGRATIONS`, `applyMigrations`, `asUser`: the store that keeps data, on Neon or PGlite | the Worker, Node or Bun |
+| `@is-ali/tally-sdk/worker` | `createWorker()`: the whole Worker (fetch, email and scheduled handlers) | the Worker |
 | `@is-ali/tally-sdk/plugins/notion-mirror` | optional read-only copy to Notion | the Worker |
 
 Nothing else is importable: anything not exported from these files is internal and can change in any commit.
@@ -26,7 +27,7 @@ Nothing else is importable: anything not exported from these files is internal a
 A Worker in full:
 
 ```ts
-import { createWorker } from "@is-ali/tally-sdk/server";
+import { createWorker } from "@is-ali/tally-sdk/worker";
 import { mirrorToNotion } from "@is-ali/tally-sdk/plugins/notion-mirror"; // optional
 
 export default createWorker({
@@ -38,7 +39,7 @@ export default createWorker({
 
 It serves the JSON API at `/api`, `POST /import/:bank` (statement CSV), `/bank/callback`, `/match`, `/backup(s)`, `/admin/users`, `/admin/mirror-notion` and `/health`; `email` reads receipts sent to your Email Routing address; `scheduled` runs bank sync, the pipeline, net worth and the daily check per user, the Notion copy, and the monthly report and backup.
 
-The package ships TypeScript source, not built JavaScript, so the app has to bundle it. Today it needs **Vite** (with `@cloudflare/vite-plugin` for a Worker): `src/worker/migrate.ts` loads `migrations/*.sql` with `import.meta.glob`, so a deploy carries its own schema and applies it on start.
+The package ships TypeScript source, not built JavaScript, so it needs a runtime or bundler that reads TypeScript (Bun, Wrangler, Vite, tsx, ...). The schema is SQL text in `src/core/db/migrations.ts`, so a deploy carries it and applies it on start, with no file loading or bundler plugin.
 
 ## How it works
 
@@ -50,7 +51,7 @@ bank CSV / bank API (Enable Banking) / receipt photo or email
     each writes judgments (newest wins, every one can be undone)
   project facts + judgments + things into rows   src/core/project.ts
   reports: every number is a sum of parts       src/core/report.ts
-Postgres                            src/core/db, schema in migrations/
+Postgres                            src/core/db, schema in src/core/db/migrations.ts
 ```
 
 Each row gets one of three kinds: **Spend**, **Earn** or **Move** (a Move has a `to`: your own account, savings or investments, or a person). What a row cost you is `myAmount` = amount × your share (`src/core/report.ts`).
@@ -60,10 +61,9 @@ Each row gets one of three kinds: **Spend**, **Earn** or **Move** (a Move has a 
 | `src/spec` | the Source contract (`SourceV1`) every bank reader follows |
 | `src/sources` | one reader per bank file format (Revolut, Wise, S-Pankki) |
 | `src/core` | rules, ingest, pipeline, report and share math, balances, debts, trips, receipts |
-| `src/core/db` | the Postgres store: `neon-store.ts` puts together `store-rows`, `store-receipts`, `store-balances` and `store-settings`; `row-change.ts` turns a row change into judgments; plus the migrations runner and backup |
+| `src/core/db` | the Postgres store: `neon-store.ts` puts together `store-rows`, `store-receipts`, `store-balances` and `store-settings`; `row-change.ts` turns a row change into judgments; plus the migrations (`migrations.ts`: `0000_schema` is the whole schema, later changes are new numbered keys), their runner and backup |
 | `src/worker` | `entry.ts` (createWorker: routes, email, cron), the Hono API (`api.ts` mounts one module per area in `routes/`), sign-in, ingest wiring, self-migrating schema |
 | `src/plugins` | optional: `ask` (questions about your money, OpenAI) and `notion-mirror` (read-only copy to Notion) |
-| `migrations` | SQL; `0000_schema.sql` is the whole schema, later changes are new numbered files |
 | `scripts` | `db-migrate.ts` and `seed-demo.ts`, run by hand with `DATABASE_URL` set |
 
 Multi-user: every table has `owner_id` with Postgres row-level security; each request runs as one user (`asUser` in `src/core/db/client.ts`). A new table needs `owner_id` and RLS too.

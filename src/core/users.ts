@@ -1,5 +1,5 @@
 /**
- * The people who use this tally. Every data row has an owner_id (migrations/0000_schema.sql), and Postgres
+ * The people who use this tally. Every data row has an owner_id (src/core/db/migrations.ts), and Postgres
  * row-level security keeps each user to their own rows. The owner is the first user: everything from
  * before there were users is theirs, and so are the API token and any sign-in that isn't another user's.
  */

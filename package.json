@@ -5,7 +5,8 @@
   "description": "Personal finance core for Cloudflare Workers + Postgres: bank sources, rules as data, judgments, ledger, debts, reports and a Hono API. No UI.",
   "exports": {
     ".": "./src/index.ts",
-    "./server": "./src/server.ts",
+    "./worker": "./src/worker.ts",
+    "./postgres": "./src/postgres.ts",
     "./plugins/notion-mirror": "./src/plugins/notion-mirror/index.ts",
     "./package.json": "./package.json"
   },
@@ -30,7 +31,6 @@
   },
   "files": [
     "src",
-    "migrations",
     "scripts",
     "README.md",
     "LICENSE"
