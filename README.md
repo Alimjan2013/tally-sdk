@@ -58,8 +58,8 @@ Entry points:
 | Import | What | Where it runs |
 |---|---|---|
 | `@is-ali/tally-sdk` | the money math a UI needs (`myAmount`, `isExpense`, `categoryParts`, `rowNameFor`, ...), `memoryStore()`, the `Change` and `Store` types, and the types of everything the API returns | anywhere, including the browser (a test keeps database, AI and server code out of it) |
-| `@is-ali/tally-sdk/postgres` | `postgresStore(db)`, `MIGRATIONS`, `applyMigrations`, `asUser`: the store that keeps data, on Neon or PGlite | the Worker, Node or Bun |
-| `@is-ali/tally-sdk/worker` | `createWorker()`: the whole Worker (fetch, email and scheduled handlers) | the Worker |
+| `@is-ali/tally-sdk/postgres` | `openPostgres(db, userId?)` with `neonDb(url)` or `pgliteDb(pg)`: the store that keeps data, schema brought up to date on open | the Worker, Node or Bun |
+| `@is-ali/tally-sdk/worker` | `createWorker()`: the whole Worker (fetch, email and scheduled handlers); `aiAsker(ai)`: the model step on OpenAI | the Worker, Node or Bun |
 | `@is-ali/tally-sdk/plugins/notion-mirror` | optional read-only copy to Notion | the Worker |
 
 Nothing else is importable: anything not exported from these files is internal and can change in any commit.
@@ -102,8 +102,8 @@ Each row gets one of three kinds: **Spend**, **Earn** or **Move** (a Move has a 
 | `src/spec` | the Source contract (`SourceV1`) every bank reader follows |
 | `src/sources` | `csv.ts` reads any bank's CSV with your column map; presets for Revolut, Wise and S-Pankki files |
 | `src/core` | `tally.ts` (createTally), `store.ts` (Change, Store, memoryStore), rules, ingest, pipeline, report and share math, balances, debts, trips, receipts |
-| `src/core/steps` | pipeline steps as pure functions: core in, changes out (import and rules so far) |
-| `src/core/db` | Postgres: `postgres-store.ts` (the Store over Postgres), `neon-store.ts` (the Worker's store) puts together `store-rows`, `store-receipts`, `store-balances` and `store-settings`; `row-change.ts` turns a row change into judgments; plus the migrations (`migrations.ts`: `0000_schema` is the whole schema, later changes are new numbered keys), their runner and backup |
+| `src/core/steps` | pipeline steps as pure functions, loaded core in, `{ summary, changes }` out: import, rules, receipts, model, recurring (value in `fx.ts`, transfers in `match.ts`, settle in `debts.ts`); `row-change.ts` turns a row change into judgments |
+| `src/core/db` | Postgres: `postgres-store.ts` (the Store over Postgres), `core.ts` (`load`, `write(db, changes)`, `dbStore`: the only way the Worker writes the ledger), `neon-store.ts` (the Worker's store) puts together `store-rows`, `store-receipts`, `store-balances`, `store-settings` and `store-debts`; plus the migrations (`migrations.ts`: `0000_schema` is the whole schema, later changes are new numbered keys), their runner and backup |
 | `src/worker` | `entry.ts` (createWorker: routes, email, cron), the Hono API (`api.ts` mounts one module per area in `routes/`), sign-in, ingest wiring, self-migrating schema |
 | `src/plugins` | optional: `ask` (questions about your money, OpenAI) and `notion-mirror` (read-only copy to Notion) |
 | `scripts` | `db-migrate.ts` and `seed-demo.ts`, run by hand with `DATABASE_URL` set |
