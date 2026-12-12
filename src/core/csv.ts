@@ -1,5 +1,5 @@
-/** Minimal RFC 4180 CSV parser: quoted fields, escaped quotes, CRLF. */
-export function parseCsv(text: string): Record<string, string>[] {
+/** Minimal RFC 4180 CSV parser: quoted fields, escaped quotes, CRLF. `delimiter` is "," unless given (many banks write ";"). */
+export function parseCsv(text: string, delimiter = ","): Record<string, string>[] {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = "";
@@ -14,7 +14,7 @@ export function parseCsv(text: string): Record<string, string>[] {
         } else inQuotes = false;
       } else field += c;
     } else if (c === '"') inQuotes = true;
-    else if (c === ",") {
+    else if (c === delimiter) {
       row.push(field);
       field = "";
     } else if (c === "\n" || c === "\r") {
@@ -33,4 +33,12 @@ export function parseCsv(text: string): Record<string, string>[] {
   if (!header) return [];
   const keys = header.map((h) => h.trim().replace(/^﻿/, ""));
   return body.map((r) => Object.fromEntries(keys.map((k, i) => [k, (r[i] ?? "").trim()])));
+}
+
+/** The delimiter a file uses: whichever of ",", ";" and tab its header line has most of, outside quotes. */
+export function sniffDelimiter(text: string): "," | ";" | "\t" {
+  const header = (text.replace(/^\uFEFF/, "").split(/\r?\n/).find((l) => l.trim()) ?? "").replace(/"[^"]*"/g, "");
+  const count = (d: string) => header.split(d).length - 1;
+  const best = ([";", "\t"] as const).find((d) => count(d) > count(","));
+  return best ?? ",";
 }

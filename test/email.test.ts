@@ -81,11 +81,11 @@ describe("receipt email", () => {
     let body: any;
     const f = (async (_u: string, init: RequestInit) => {
       body = JSON.parse(String(init.body));
-      const receipt = { kind: "booking", summary: "Flights Helsinki–Tenerife", incoming: false, store: "Norwegian", date: "2026-11-20", currency: "EUR", reference: "ABC123", dueDate: null, total: 1631, items: [{ item: "Flights", original: "", price: 1631, discount: false, subCategory: "Travel" }] };
+      const receipt = { kind: "booking", summary: "Flights Helsinki–Lisbon", incoming: false, store: "Norwegian", date: "2026-11-20", currency: "EUR", reference: "ABC123", dueDate: null, total: 412, items: [{ item: "Flights", original: "", price: 412, discount: false, subCategory: "Travel" }] };
       return Response.json({ id: "x", object: "chat.completion", created: 1, model: "m", choices: [{ index: 0, message: { role: "assistant", content: JSON.stringify(receipt) }, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } });
     }) as unknown as typeof fetch;
     const r = await readReceipt({ apiKey: "k", fetch: f }, m.doc);
-    expect(r.total).toBe(1631);
+    expect(r.total).toBe(412);
     const parts = body.messages[1].content;
     expect(parts[0].text).toContain("It came by email");
     expect(parts[1]).toMatchObject({ type: "file", file: { filename: "invoice.pdf" } });

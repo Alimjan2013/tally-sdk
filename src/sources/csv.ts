@@ -3,7 +3,7 @@
  * file is. Nothing here knows a bank. (The ready-made Revolut, Wise and S-Pankki readers are presets in
  * statements.ts; they read the same kind of rows.)
  */
-import { parseCsv } from "../core/csv";
+import { parseCsv, sniffDelimiter } from "../core/csv";
 import type { RawRow } from "../core/types";
 
 export interface CsvColumns {
@@ -25,12 +25,18 @@ export interface CsvColumns {
   dateOrder?: "ymd" | "dmy" | "mdy";
   /** The decimal mark: "." (default) or "," as in 1.234,56. */
   decimal?: "." | ",";
+  /** What separates columns: ",", ";" or tab. Left out, it is read from the header line. */
+  delimiter?: "," | ";" | "\t";
 }
 
+/** "1,234.50", "-12,50", "−4.50" (a typographic minus), "(4.50)" and "4.50-" (both negative), "€ 4.50", "4.50 EUR". */
 const toNumber = (s: string | undefined, decimal: "." | ","): number => {
   if (!s) return NaN;
-  const t = s.replace(/[\s ']/g, "");
-  return Number(decimal === "," ? t.replace(/\./g, "").replace(",", ".") : t.replace(/,/g, ""));
+  let t = s.replace(/[\s'\u00a0\u202f]/g, "").replace(/[\u2212\u2013]/g, "-").replace(/^([+-]?)[^\d+().,-]+/, "$1").replace(/[^\d().,-]+$/, "");
+  let sign = 1;
+  if (/^\(.*\)$/.test(t)) [sign, t] = [-1, t.slice(1, -1)];
+  if (/^[^-].*-$/.test(t)) [sign, t] = [-1, t.slice(0, -1)];
+  return sign * Number(decimal === "," ? t.replace(/\./g, "").replace(",", ".") : t.replace(/,/g, ""));
 };
 
 function toDate(s: string | undefined, order: "ymd" | "dmy" | "mdy"): string | null {
@@ -52,7 +58,7 @@ export function csv(text: string, cols: CsvColumns): RawRow[] {
   const decimal = cols.decimal ?? ".";
   const seen = new Map<string, number>();
   const out: RawRow[] = [];
-  for (const r of parseCsv(text)) {
+  for (const r of parseCsv(text, cols.delimiter ?? sniffDelimiter(text))) {
     const date = toDate(r[cols.date], cols.dateOrder ?? "ymd");
     const inn = toNumber(r[cols.amount], decimal);
     const outAmount = cols.amountOut ? toNumber(r[cols.amountOut], decimal) : NaN;

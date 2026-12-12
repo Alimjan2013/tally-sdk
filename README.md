@@ -35,7 +35,7 @@ await tally.run();                          // decides every new line with your 
 console.log(await tally.report("2026-11")); // { income, spending, saving, ... } after shares and paybacks
 ```
 
-`csv` also takes `dateOrder: "dmy"`, `decimal: ","`, a `currency` column and an `amountOut` column for files that split money in and out. Importing the same file again adds nothing. `tally.rows()` lists the rows as decided, and `tally.undo(batch)` takes a decision back.
+`csv` reads comma, semicolon and tab files (it looks at the header line, or pass `delimiter`) and also takes `dateOrder: "dmy"`, `decimal: ","`, a `currency` column and an `amountOut` column for files that split money in and out. Importing the same file again adds nothing. `tally.rows()` lists the rows as decided, and `tally.undo(batch)` takes a decision back.
 
 To keep the data, swap the store; nothing else changes:
 
@@ -43,10 +43,15 @@ To keep the data, swap the store; nothing else changes:
 import { PGlite } from "@electric-sql/pglite";
 import { applyMigrations, asUser, MIGRATIONS, OWNER_ID, pgliteDb, postgresStore } from "@is-ali/tally-sdk/postgres";
 
-const db = pgliteDb(new PGlite("./my-money")); // Postgres in a local folder; on Neon use neonDb(url) in a Worker
+const pg = new PGlite("./my-money");           // Postgres in a local folder; on Neon use neonDb(url) in a Worker
+const db = pgliteDb(pg);
 await applyMigrations(db, MIGRATIONS);         // safe to run every start
 const tally = createTally({ store: postgresStore(asUser(db, OWNER_ID)) });
+// ... tell, import, run, report as above ...
+await pg.close();                              // a script that leaves PGlite open never exits
 ```
+
+PGlite is not a dependency of the SDK: `bun add @electric-sql/pglite` in your app.
 
 `run()` runs the rules step today; transfer matching, receipts, settle-up and the model step move over next.
 
