@@ -1,6 +1,7 @@
 /** Fill an empty database (the demo account's schema) with tally's made-up demo data: four months of rows, a trip, receipt items, balance checks and a rule. */
 import type { Db } from "./db/client";
-import { load, write } from "./db/core";
+import { dbStore, load, write } from "./db/core";
+import { runStep } from "./pipeline";
 import { thingInsert, thingUpdate, thingsOf } from "./view";
 import { neonStore } from "./db/neon-store";
 import { DEMO_ACCOUNTS, DEMO_ANSWERS, demoGroups, demoSnapshots, demoTxns } from "./demo";
@@ -46,7 +47,7 @@ export async function seedDemo(db: Db) {
   const ids = new Map((await db.query("select id::text, external_id from facts where type = 'bank'")).map((r) => [r.external_id, r.id]));
   for (const t of txns) if (t.group) await store.updateTxn(ids.get(t.id)!, { group: groupIds.get(t.group)! });
 
-  const match = await store.matchTransfers("2026-01-01", false);
+  const match = await runStep(dbStore(db), "transfers", { from: "2026-01-01" });
   for (const s of demoSnapshots()) await store.createSnapshot({ account: s.account, date: s.date, balance: s.balance, currency: s.currency, source: s.source, expected: s.expected, gap: s.gap, note: s.note });
   await store.saveRule({ merchant: "prisma", kind: "Spend", category: "Groceries & Food", share: null });
 

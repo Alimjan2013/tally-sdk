@@ -1,9 +1,9 @@
 /** How a change to a bank row becomes judgments: only the fields that changed, made by you or a step. */
-import type { Txn } from "../report";
-import type { Maker } from "../project";
-import type { Change } from "../store";
-import { type Loaded } from "./core";
-import { changed, judgeFields } from "../view";
+import type { Txn } from "./report";
+import type { Maker } from "./project";
+import type { Change } from "./store";
+import type { Loaded } from "./view";
+import { changed, judgeFields } from "./view";
 
 /** A bank row's judged fields as they stand (the values a new judgment is compared with). */
 export function fieldsOf(l: Loaded, t: Txn): Record<string, unknown> {

@@ -1,7 +1,10 @@
 import { chatReply } from "./helpers/openai";
+import { dbStore as coreStore } from "../src/core/db/core";
+import { runStep } from "../src/core/pipeline";
 import { describe, expect, it } from "vitest";
 import { neonStore } from "../src/core/db/neon-store";
-import { demoReceipt, findCandidates, itemsSum, parseSharedBy, scaleTo, fxRate, readReceipt, shareFor, tidy, validateSave } from "../src/core/receipts";
+import { demoReceipt, findCandidates, readReceipt, tidy, validateSave } from "../src/core/receipts";
+import { itemsSum, parseSharedBy, scaleTo, fxRate, shareFor } from "../src/core/steps/receipts";
 import type { LedgerRow } from "../src/core/types";
 import { testDb } from "./helpers/pglite";
 
@@ -169,7 +172,7 @@ describe("shared by", () => {
     const store = await dbStore();
     await store.saveReceipt({ date: "2026-11-25", ledgerRow: null, items: [{ item: "Softener", price: 1.89, discount: false, subCategory: "Household" }, { item: "Paper", price: 0.84, discount: false, subCategory: "Household" }], replace: false, store: "PRISMA", total: 2.73, sharedBy: 4 });
     await store.importRows([bankRow("pay1", "2026-11-26", -2.73)]);
-    const res = await store.linkWaitingReceipts();
+    const res = await runStep(coreStore(store.db), "receipts", { fetch: store.fetch });
     expect(res.linked[0]).toContain("(shared by 4)");
     expect((await store.listTxns("2026-11-01", "2026-11-30"))[0].share).toBe(0.25);
   });

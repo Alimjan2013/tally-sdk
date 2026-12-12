@@ -6,9 +6,10 @@ import { dbFor, storeFor, usesStore, type StoreEnv } from "../core/store-env";
 import { ebClient, type EbEnv } from "../core/bank/enable-banking";
 import { listConnections, syncBanks } from "../core/bank/sync";
 import { checkBalances, checkBankAccounts, checkConnections, checkConversions, listAlerts, saveFound } from "../core/alerts";
-import { load } from "../core/db/core";
+import { dbStore, load } from "../core/db/core";
 import { neonStore } from "../core/db/neon-store";
 import { runPipeline } from "../core/pipeline";
+import { aiAsker } from "../core/engine/engine";
 
 export type IngestEnv = StoreEnv & EbEnv & {
   OPENAI_API_KEY?: string;
@@ -16,15 +17,15 @@ export type IngestEnv = StoreEnv & EbEnv & {
   DECISIONS_MODEL?: string;
 };
 
-const aiOf = (env: IngestEnv) => ({ apiKey: env.OPENAI_API_KEY, model: env.OPENAI_MODEL, decisionsModel: env.DECISIONS_MODEL });
+const aiOf = (env: IngestEnv) => aiAsker({ apiKey: env.OPENAI_API_KEY, model: env.OPENAI_MODEL, decisionsModel: env.DECISIONS_MODEL });
 
 /** The whole pipeline now (rules, transfers of the last 60 days, receipts, settle-up, model, recurring): see core/pipeline.ts. */
 export function pipelineNow(env: IngestEnv) {
-  return runPipeline(storeFor(env), { ai: aiOf(env) });
+  return runPipeline(dbStore(dbFor(env)), { ask: aiOf(env) });
 }
 
 /** Imports parsed bank rows the same way for every source (CSV statement or bank sync): see core/ingest.ts. */
-export const ingestDeps = (env: IngestEnv) => ({ store: storeFor(env), ai: aiOf(env) });
+export const ingestDeps = (env: IngestEnv) => ({ store: storeFor(env), ask: aiOf(env) });
 
 export const importRaw = (env: IngestEnv, raw: RawRow[], closing: StatementBalance[] = [], dryRun = false) => ingest(ingestDeps(env), raw, { closing, dryRun });
 

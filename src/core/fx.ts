@@ -12,10 +12,9 @@
  * The value is a judgment (field "eur"): the fact stays as the bank sent it.
  */
 import { r2 } from "./util";
-import { load, write } from "./db/core";
-import { judge } from "./view";
-import type { Db } from "./db/client";
+import { judge, type Loaded } from "./view";
 import type { Change } from "./store";
+import type { StepContext } from "./steps/context";
 import type { Fact } from "./project";
 
 export const CONVERSION = /\bconverted ([\d,.]+) ([a-z]{3}) to ([\d,.]+) ([a-z]{3})\b/i;
@@ -96,11 +95,11 @@ export function foreignValues(facts: Fact[], known: (f: Fact) => number | null):
   return out;
 }
 
-export async function valueForeignRows(db: Db) {
-  const l = await load(db);
+/** The value step: an "eur" judgment for each line whose worked-out value changed (one decision each). */
+export function valueStep(l: Loaded, ctx: Pick<StepContext, "id">) {
   const values = foreignValues(l.core.facts, (f) => f.amount ?? (l.current("fact", f.id, "eur")?.by === "you" ? l.current("fact", f.id, "eur")!.value : null));
   const out = { valued: 0, changed: 0, noValue: 0 };
-  const stmts: Change[] = [];
+  const changes: Change[][] = [];
   for (const f of l.core.facts) {
     if (f.type !== "bank" || f.amount != null || !values.has(f.id)) continue;
     const eur = values.get(f.id)!;
@@ -110,18 +109,17 @@ export async function valueForeignRows(db: Db) {
     if (now?.by === "you") continue;
     if ((now?.value ?? null) === null ? eur === null : eur !== null && Math.abs(now!.value - eur) < EPS) continue;
     out.changed++;
-    stmts.push(
+    changes.push([
       judge({
         id: f.id,
         field: "eur",
         value: eur,
         by: "transfer",
-        batch: crypto.randomUUID(),
+        batch: ctx.id(),
         confidence: eur == null ? null : 1,
         reason: eur == null ? `No conversion into ${currencyOf(f)} covers this line` : `What the ${currencyOf(f)} cost when you converted it`,
       }),
-    );
+    ]);
   }
-  await write(db, stmts);
-  return out;
+  return { summary: out, changes };
 }

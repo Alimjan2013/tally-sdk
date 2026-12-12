@@ -8,3 +8,6 @@ export function aliasHit(text: string, alias: string): boolean {
   const have = new Set(tokens(text));
   return want.every((w) => have.has(w));
 }
+
+/** True when the bank text names this person (any of their aliases). */
+export const personIn = (text: string, p: { aliases: Iterable<string> }) => [...p.aliases].some((a) => aliasHit(text, a));

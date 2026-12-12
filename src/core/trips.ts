@@ -10,7 +10,7 @@ import { r2 } from "./util";
 import type { Db } from "./db/client";
 import { defineEntity, f } from "./db/entity";
 import { load, write } from "./db/core";
-import { setRow, swapEvent } from "./db/row-change";
+import { setRow, swapEvent } from "./row-change";
 import { isExpense, isPayback, myAmount, type Txn } from "./report";
 import { partsFor, type Debt } from "./debts";
 import type { Person } from "./people";

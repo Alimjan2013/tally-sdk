@@ -1,8 +1,11 @@
 import { Hono } from "hono";
-import { load } from "../../core/db/core";
+import { dbStore, load } from "../../core/db/core";
+import type { Db } from "../../core/db/client";
+import { runStep } from "../../core/pipeline";
 import { createPerson, listPeople, loadJoint, updatePerson, validatePerson } from "../../core/people";
 import { createTrip, deleteTrip, listTrips, tagRows, updateTrip, validateTrip } from "../../core/trips";
-import { addManual, assignRow, balances, listDebts, removeDebt, settleRepayments, splitRow, splitTrip, type SplitInput } from "../../core/debts";
+import { balances } from "../../core/debts";
+import { addManual, assignRow, listDebts, removeDebt, splitRow, splitTrip, type SplitInput } from "../../core/db/store-debts";
 import { engineStore, fail, UUID_RE, type AppType } from "../context";
 import { route } from "../route";
 
@@ -20,7 +23,7 @@ function splitInput(body: any): SplitInput | string {
   return { people: people.map((m: any) => ({ personId: m.personId, weight: m.weight ?? 1 })), myWeight };
 }
 
-const settleAfter = (db: Parameters<typeof settleRepayments>[0]) => settleRepayments(db).catch((e: Error) => ({ error: e.message }));
+const settleAfter = (db: Db) => runStep(dbStore(db), "settle").catch((e: Error) => ({ error: e.message }));
 
 /**
  * GET /api/people -> {

@@ -9,19 +9,16 @@
  * Whatever stays unsure goes to the Inbox with a recommended answer.
  */
 import type { Db } from "../db/client";
-import type { Change } from "../store";
-import { load, write, type Loaded } from "../db/core";
-import { decisions, judge, judgeFields, thingInsert, thingUpdate, thingsOf, undoBatch, type Decision } from "../view";
+import { load, write } from "../db/core";
+import { decisions, judge, thingUpdate, thingsOf, undoBatch, type Decision } from "../view";
 import type { NeonStore } from "../db/neon-store";
-import { setRow } from "../db/row-change";
 import type { Maker } from "../project";
 import { ruleFor, type MerchantRule } from "../merchant-rules";
-import { bankText, categoryTags, findRecurring, isExpense, isSaving, merchantKey, sameMerchantKey, type Txn } from "../report";
+import { bankText, isSaving, merchantKey, sameMerchantKey, type Txn } from "../report";
 import { z } from "zod";
 import { askObject } from "../ai";
 import type { Kind } from "../types";
-
-export const AUTO_APPLY = 0.9;
+import { isShopQuestion, type Asker, type HistoryGuess, type ModelAnswer } from "../steps/model";
 
 export interface AiOptions {
   apiKey?: string;
@@ -112,50 +109,16 @@ export async function askDecisions(ai: AiOptions, rows: Txn[], categories: strin
   return out;
 }
 
-/** A row the engine may file on its own: a payment to a shop, not money between people. */
-export function isShopQuestion(t: Pick<Txn, "amountEur" | "kind" | "about" | "account">): boolean {
-  if (t.amountEur == null || t.amountEur >= 0 || !t.account) return false;
-  if (t.kind && t.kind !== "Spend") return false;
-  return !t.about;
-}
-
-export interface HistoryGuess {
-  kind: Kind;
-  category: string | null;
-  /** Move only: where the earlier rows went. */
-  to?: string;
-  count: number;
-  /** Share of earlier rows that agree with this guess. */
-  agree: number;
-}
-
-/** How earlier rows from the same merchant were filed. */
-export function historyFor(rows: Txn[], row: Txn): HistoryGuess | null {
-  const key = merchantKey(bankText(row));
-  if (!key) return null;
-  const seen = new Map<string, number>();
-  let total = 0;
-  for (const r of rows) {
-    if (r.id === row.id || r.needsReview || !r.kind || !r.account || !sameMerchantKey(merchantKey(bankText(r)), key)) continue;
-    const k = `${r.kind}|${r.category ?? ""}|${r.to ?? ""}`;
-    seen.set(k, (seen.get(k) ?? 0) + 1);
-    total++;
-  }
-  const best = [...seen].sort((a, b) => b[1] - a[1])[0];
-  if (!best) return null;
-  const [kind, category, to] = best[0].split("|");
-  return { kind: kind as Kind, category: category || null, ...(to ? { to } : {}), count: best[1], agree: best[1] / total };
-}
-
-/** Earlier rows decide on their own when there are at least 3 and all agree. */
-export const historyConfidence = (h: HistoryGuess) => (h.agree < 1 ? h.agree * 0.8 : h.count >= 3 ? 0.95 : h.count === 2 ? 0.85 : 0.7);
-
-export interface ModelAnswer {
-  id: string;
-  kind: Kind;
-  category: string | null;
-  confidence: number;
-  reason: string;
+/** The model step's asker on OpenAI: the Decisions API (calibrated probabilities) when set up, the chat model otherwise or if it fails. */
+export function aiAsker(ai: AiOptions): Asker | undefined {
+  if (!ai.apiKey) return undefined;
+  return async (rows, categories, examples, history) => {
+    let error: string | undefined;
+    let answers: ModelAnswer[] = [];
+    if (ai.decisionsModel) answers = await askDecisions(ai, rows, categories, examples, history).catch((e) => ((error = (e as Error).message), []));
+    if (!answers.length) answers = await askModel(ai, rows, categories, examples, history);
+    return { answers, error };
+  };
 }
 
 const MODEL_KINDS: Kind[] = ["Spend", "Move", "Earn"];
@@ -198,103 +161,9 @@ export async function askModel(ai: AiOptions, rows: Txn[], categories: string[],
     }));
 }
 
-/** A sure answer about an open row: one decision that files it and takes it out of the Inbox. */
-const apply = (l: Loaded, t: Txn, v: { kind: Kind; category: string | null; to: string | null }, step: "history" | "model", confidence: number, reason: string): Change[] => {
-  const batch = crypto.randomUUID();
-  return [...judgeFields({ id: t.id, by: step, batch, confidence, reason }, v), ...setRow(l, t, { review: null }, step, { batch, confidence, reason })];
-};
-
-export interface ClassifyResult {
-  open: number;
-  byHistory: number;
-  byModel: number;
-  suggested: number;
-  modelError?: string;
-}
-
-/**
- * Files the open shop rows it can: first from your earlier rows, then by asking the model.
- * Rows it isn't sure about keep needing review, with the best guess saved as a suggestion.
- */
-export async function classifyOpen(db: Db, ai: AiOptions, opts: { threshold?: number; today?: string } = {}): Promise<ClassifyResult> {
-  const threshold = opts.threshold ?? AUTO_APPLY;
-  const today = opts.today ?? new Date().toISOString().slice(0, 10);
-  const l = await load(db);
-  const open = l.rows.filter((t) => t.needsReview).slice(0, 200);
-  const shop = open.filter(isShopQuestion);
-  const out: ClassifyResult = { open: open.length, byHistory: 0, byModel: 0, suggested: 0 };
-  if (!shop.length) return out;
-  const since = new Date(Date.parse(today) - 400 * 86_400_000).toISOString().slice(0, 10);
-  const past = l.rows.filter((t) => t.date >= since && !t.needsReview && t.kind);
-  // Rows the model already answered (applied or suggested) aren't asked again.
-  const asked = new Set(l.core.judgments.filter((j) => j.by === "model" && j.subjectType === "fact").map((j) => j.subjectId));
-
-  const history = new Map<string, HistoryGuess>();
-  const toModel: Txn[] = [];
-  for (const t of shop) {
-    const h = historyFor(past, t);
-    if (h) history.set(t.id, h);
-    const conf = h ? historyConfidence(h) : 0;
-    if (h && conf >= threshold) {
-      await write(db, apply(l, t, { kind: h.kind, category: h.category, to: h.to ?? null }, "history", conf, `The last ${h.count} rows from ${merchantKey(bankText(t))} were ${h.category ?? h.to ?? h.kind}`));
-      out.byHistory++;
-      continue;
-    }
-    if (!asked.has(t.id)) toModel.push(t);
-  }
-
-  if (toModel.length && ai.apiKey) {
-    const categories = [...new Set(past.filter((r) => isExpense(r) && r.category).map((r) => r.category!))].sort();
-    const examples: Record<string, string[]> = {};
-    for (const r of past)
-      if (isExpense(r) && r.category) {
-        const k = merchantKey(bankText(r));
-        const list = (examples[r.category] ??= []);
-        if (k && !list.includes(k) && list.length < 6) list.push(k);
-      }
-    try {
-      for (let i = 0; i < toModel.length; i += 30) {
-        const batch = toModel.slice(i, i + 30);
-        // The Decisions API (calibrated probabilities) when set up; the chat model otherwise or if it fails.
-        let answers: ModelAnswer[] = [];
-        if (ai.decisionsModel) answers = await askDecisions(ai, batch, categories, examples, history).catch((e) => ((out.modelError = (e as Error).message), []));
-        if (!answers.length) answers = await askModel(ai, batch, categories, examples, history);
-        for (const a of answers) {
-          const t = batch.find((x) => x.id === a.id)!;
-          if (a.confidence >= threshold && (a.category || a.kind !== "Spend")) {
-            await write(db, apply(l, t, { kind: a.kind, category: a.category, to: null }, "model", a.confidence, a.reason));
-            out.byModel++;
-          } else {
-            await write(db, judgeFields({ id: t.id, by: "model", batch: crypto.randomUUID(), confidence: a.confidence, reason: a.reason, proposed: true }, { kind: a.kind, category: a.category }));
-            out.suggested++;
-          }
-        }
-      }
-    } catch (e) {
-      out.modelError = (e as Error).message;
-    }
-  }
-  return out;
-}
-
 // ---------- recurring payments ----------
 
-/** Monthly payments are merchant things with a `recurring` part (found again after every import). */
-export async function detectRecurring(db: Db, today = new Date().toISOString().slice(0, 10)) {
-  const since = new Date(Date.parse(today) - 400 * 86_400_000).toISOString().slice(0, 10);
-  const l = await load(db);
-  const found = findRecurring(l.rows.filter((t) => t.date >= since && t.kind === "Spend" && (t.amountEur ?? 0) <= 0), today, categoryTags(l.things));
-  const known = new Map(thingsOf(l, "merchant").map((t) => [t.key, t]));
-  const stmts: Change[] = found.map((f) => {
-    const cur = known.get(f.merchant);
-    const was = cur?.data.recurring ?? {};
-    const recurring = { ...was, amount: f.amount, amountSeen: was.amountSeen ?? f.amount, category: f.category, firstDate: was.firstDate ?? f.firstDate, lastDate: f.lastDate, nextDate: f.nextDate, hits: f.hits, status: was.status ?? "suggested" };
-    return cur ? thingUpdate(cur.id, { data: { ...cur.data, recurring } }) : thingInsert({ type: "merchant", key: f.merchant, name: f.name, data: { recurring } });
-  });
-  await write(db, stmts);
-  return { found: found.length };
-}
-
+/** Monthly payments are merchant things with a `recurring` part (found again after every import; steps/recurring.ts). */
 export interface Recurring {
   id: string;
   merchant: string;

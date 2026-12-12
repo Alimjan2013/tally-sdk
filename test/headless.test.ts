@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { dbStore } from "../src/core/db/core";
 import { describe, expect, it } from "vitest";
 // Only public entries: what someone using the package can import.
 import { createTally, memoryStore } from "../src/index";
@@ -6,7 +7,7 @@ import { postgresStore } from "../src/postgres";
 import { csv, parseRevolut, parseSPankki } from "../src/sources/public";
 import { loadCore } from "../src/core/db/core-store";
 import { neonStore } from "../src/core/db/neon-store";
-import { decideNewRows } from "../src/core/pipeline";
+import { runPipeline } from "../src/core/pipeline";
 import type { Core } from "../src/core/project";
 import { testDb } from "./helpers/pglite";
 
@@ -113,18 +114,19 @@ describe("headless steps decide exactly what the Worker's pipeline decides", () 
   };
 
   it("on a household's real-shaped statements (Revolut, S-Pankki)", async () => {
+    const TODAY = "2026-11-30";
     const lines = [...parseRevolut(fixture("revolut-personal.csv")), ...parseSPankki(fixture("spankki.csv"))];
     expect(lines.length).toBeGreaterThan(10);
 
-    // The Worker's way: importRows, then the rules step, on Postgres.
+    // The Worker's way: importRows, then the pipeline, on Postgres.
     const db = await testDb();
     const seed = await loadCore(db);
     await neonStore(db).importRows(lines);
-    await decideNewRows(db);
+    await runPipeline(dbStore(db), { today: TODAY });
     const viaWorker = await loadCore(db);
 
     // The headless way, from the same told things, in memory.
-    const tally = createTally({ store: memoryStore({ things: seed.things }) });
+    const tally = createTally({ store: memoryStore({ things: seed.things }), today: () => TODAY });
     await tally.import(lines);
     await tally.run();
     const viaTally = await tally.store.load();

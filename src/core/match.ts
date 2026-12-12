@@ -3,6 +3,11 @@ import { matches } from "./rule-engine";
 import { isJoint } from "./accounts";
 import { isTransfer } from "./report";
 import type { Account, Kind } from "./types";
+import { knowFrom } from "./know";
+import { setRow } from "./row-change";
+import type { StepContext } from "./steps/context";
+import type { Change } from "./store";
+import type { Loaded } from "./view";
 
 /** The fields matching needs; works for parsed rows and for rows read back from the ledger. */
 export interface MatchRow {
@@ -187,3 +192,44 @@ export function planMatch(all: MatchCandidate[], jointFrom: string | null, know?
 }
 
 export const PAYBACK_NOTE = "Paid back from the joint account for a shared purchase";
+
+/**
+ * The transfers step: pairs the two sides of a move between your accounts (rows from `from` on), files
+ * savings with no other side, flags what has no match, and fixes joint paybacks. Each change is one decision.
+ */
+export function transfersStep(l: Loaded, ctx: Pick<StepContext, "id"> & { from: string }) {
+  const know = knowFrom(l.things);
+  const pairedTo = new Map<string, string>();
+  for (const t of l.rows) {
+    const to = l.current("fact", t.id, "transfer")?.value;
+    if (to) pairedTo.set(t.id, to);
+  }
+  const paired = new Set(pairedTo.values());
+  const cands: MatchCandidate[] = l.rows
+    .filter((t) => t.date >= ctx.from && ((t.kind === "Move" && !t.to) || t.about === "settlement"))
+    .map((t) => ({
+      id: t.id,
+      account: t.account,
+      date: t.date,
+      amountEur: t.amountEur,
+      kind: t.kind,
+      to: t.to ?? null,
+      name: t.bankName ?? t.name,
+      settlement: t.about === "settlement",
+      linked: pairedTo.has(t.id) || paired.has(t.id),
+      linkedTo: pairedTo.has(t.id) ? [pairedTo.get(t.id)!] : [],
+      reviewed: t.needsReview,
+    }));
+  const joint = new Set(know.accounts.filter((a) => a.joint).map((a) => a.name));
+  const first = l.rows.filter((t) => joint.has(t.account ?? "")).map((t) => t.date).sort()[0];
+  const plan = planMatch(cands, first ? `${first.slice(0, 7)}-01` : null, know);
+  const byId = new Map(l.rows.map((t) => [t.id, t]));
+  const changes: Change[][] = [];
+  const dec = (id: string, next: Record<string, unknown>, reason: string) => changes.push(setRow(l, byId.get(id)!, next, "transfer", { batch: ctx.id(), confidence: 1, reason }));
+  for (const fx of plan.fixes) dec(fx.id, { kind: fx.kind, to: null, review: null, ...(fx.category ? { category: fx.category } : {}), notes: fx.note }, fx.note);
+  for (const [out, inn] of plan.pairs) dec(out, { transfer: inn }, "Same amount into your other account");
+  for (const { id, to } of plan.savings) dec(id, { kind: "Move", to, review: null, notes: `To ${to} (no matching transfer found)` }, `To ${to}: no matching transfer found`);
+  for (const id of plan.toFlag) changes.push(setRow(l, byId.get(id)!, { review: true }, "transfer"));
+  for (const id of plan.paybacks) dec(id, { kind: "Spend", to: null, category: know.tags?.answers?.payback ?? null, notes: PAYBACK_NOTE }, PAYBACK_NOTE);
+  return { summary: plan.summary, changes };
+}

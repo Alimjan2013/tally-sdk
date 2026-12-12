@@ -12,7 +12,7 @@ import { load } from "./db/core";
 import { bankText, isTransfer, type Txn } from "./report";
 import { isJoint, type AccountDef } from "./accounts";
 import { accountsFrom } from "./know";
-import { aliasHit } from "./names";
+import { personIn } from "./names";
 
 export const RELATIONS = ["me", "partner", "friend", "family"] as const;
 export type Relation = (typeof RELATIONS)[number];
@@ -28,10 +28,6 @@ export interface Person {
 }
 
 const cents = (n: number) => Math.round(n * 100);
-
-// ---------- names ----------
-
-export const personIn = (text: string, p: Pick<Person, "aliases" | "name">) => [...p.aliases].some((a) => aliasHit(text, a));
 
 // ---------- Neon ----------
 

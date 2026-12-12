@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { PIPELINE } from "../src/core/pipeline";
 import { neonStore } from "../src/core/db/neon-store";
 import { classifyRows, ingest, ingestRows, linkImported } from "../src/core/ingest";
 import { NOBODY, type Know } from "../src/core/rule-engine";
@@ -57,10 +58,9 @@ describe("one ingest path", () => {
 
   it("a failing step is reported, not thrown", async () => {
     const store = await newStore();
-    store.linkWaitingReceipts = async () => {
-      throw new Error("receipts down");
-    };
+    const down = vi.spyOn(PIPELINE, "receipts").mockRejectedValue(new Error("receipts down"));
     const res = await ingest({ store }, [raw("a", "2026-11-02", "Prisma", -5)]);
+    down.mockRestore();
     expect(res).toMatchObject({ created: 1, receipts: { error: "receipts down" } });
   });
 

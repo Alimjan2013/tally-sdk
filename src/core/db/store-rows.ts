@@ -1,14 +1,13 @@
 /** Bank rows: list, change, import and pair transfers; related-row groups. */
 import { summarizeGroup, type Group, type GroupInput, type GroupSummary } from "../groups";
 import type { TxnPatch } from "../ledger";
-import { PAYBACK_NOTE, planMatch, type MatchCandidate } from "../match";
 import type { Txn } from "../report";
 import { knowFrom } from "../know";
 import { savingsAccount } from "../rule-engine";
 import type { RawRow } from "../types";
 import type { Db } from "./client";
 import type { Change } from "../store";
-import { setRow, swapEvent } from "./row-change";
+import { setRow, swapEvent } from "../row-change";
 import { load, write } from "./core";
 import { decisions, judgeFields, thingInsert, thingUpdate, thingsOf, undoBatch } from "../view";
 import { alreadyHave, importStep, type ImportRow } from "../steps/import";
@@ -23,47 +22,6 @@ export function rowStore(db: Db) {
 
   async function listTxns(from: string, to: string): Promise<Txn[]> {
     return (await load(db)).rows.filter((r) => r.date >= from && r.date <= to);
-  }
-
-  async function matchTransfers(from: string, dryRun: boolean) {
-    const l = await load(db);
-    const know = knowFrom(l.things);
-    const pairedTo = new Map<string, string>();
-    for (const t of l.rows) {
-      const to = l.current("fact", t.id, "transfer")?.value;
-      if (to) pairedTo.set(t.id, to);
-    }
-    const paired = new Set(pairedTo.values());
-    const rows = l.rows.filter((t) => t.date >= from && ((t.kind === "Move" && !t.to) || t.about === "settlement"));
-    const cands: MatchCandidate[] = rows.map((t) => ({
-      id: t.id,
-      account: t.account,
-      date: t.date,
-      amountEur: t.amountEur,
-      kind: t.kind,
-      to: t.to ?? null,
-      name: t.bankName ?? t.name,
-      settlement: t.about === "settlement",
-      linked: pairedTo.has(t.id) || paired.has(t.id),
-      linkedTo: pairedTo.has(t.id) ? [pairedTo.get(t.id)!] : [],
-      reviewed: t.needsReview,
-    }));
-    const joint = new Set(know.accounts.filter((a) => a.joint).map((a) => a.name));
-    const first = l.rows.filter((t) => joint.has(t.account ?? "")).map((t) => t.date).sort()[0];
-    const plan = planMatch(cands, first ? `${first.slice(0, 7)}-01` : null, know);
-    if (!dryRun) {
-      const s: Change[] = [];
-      const byId = new Map(l.rows.map((t) => [t.id, t]));
-      // Each change is one decision of the transfer step (undo puts the row back as it was).
-      const dec = (id: string, next: Record<string, unknown>, reason: string) => s.push(...setRow(l, byId.get(id)!, next, "transfer", { batch: crypto.randomUUID(), confidence: 1, reason }));
-      for (const fx of plan.fixes) dec(fx.id, { kind: fx.kind, to: null, review: null, ...(fx.category ? { category: fx.category } : {}), notes: fx.note }, fx.note);
-      for (const [out, inn] of plan.pairs) dec(out, { transfer: inn }, "Same amount into your other account");
-      for (const { id, to } of plan.savings) dec(id, { kind: "Move", to, review: null, notes: `To ${to} (no matching transfer found)` }, `To ${to}: no matching transfer found`);
-      for (const id of plan.toFlag) s.push(...setRow(l, byId.get(id)!, { review: true }, "transfer"));
-      for (const id of plan.paybacks) dec(id, { kind: "Spend", to: null, category: know.tags?.answers?.payback ?? null, notes: PAYBACK_NOTE }, PAYBACK_NOTE);
-      await write(db, s);
-    }
-    return plan.summary;
   }
 
   const groupOf = (t: { id: string; name: string; data: Record<string, any> }): Group => ({ id: t.id, name: t.name, date: t.data.date ?? null, notes: t.data.notes ?? "" });
@@ -151,7 +109,6 @@ export function rowStore(db: Db) {
       return { created, skipped, errors };
     },
 
-    matchTransfers,
 
     async listGroups(): Promise<GroupSummary[]> {
       const l = await load(db);

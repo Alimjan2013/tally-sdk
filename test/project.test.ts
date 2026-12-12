@@ -3,7 +3,7 @@ import { testDb } from "./helpers/pglite";
 import { splitSql } from "../src/core/db/client";
 import { loadCore } from "../src/core/db/core-store";
 import { neonStore } from "../src/core/db/neon-store";
-import { addManual, listDebts, splitRow } from "../src/core/debts";
+import { addManual, listDebts, splitRow } from "../src/core/db/store-debts";
 import { createPerson, listPeople } from "../src/core/people";
 import { createTrip, tagRows } from "../src/core/trips";
 import { decide, project, type Judgment } from "../src/core/project";

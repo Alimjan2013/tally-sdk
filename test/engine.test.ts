@@ -1,13 +1,15 @@
 import { chatReply } from "./helpers/openai";
+import { dbStore } from "../src/core/db/core";
 import { beforeEach, describe, expect, it } from "vitest";
 import { neonStore } from "../src/core/db/neon-store";
-import { classifyOpen, detectRecurring, historyFor, learnRule, listRecurring, recentAuto, suggestionsFor, undoDecision } from "../src/core/engine/engine";
+import { aiAsker, learnRule, listRecurring, recentAuto, suggestionsFor, undoDecision } from "../src/core/engine/engine";
+import { historyFor } from "../src/core/steps/model";
 import { findRecurring } from "../src/core/report";
 import { docWindow, merchantFit, pickRow, refFound, scoreRows } from "../src/core/engine/receipt-match";
 import type { Txn } from "../src/core/report";
 import type { LedgerRow } from "../src/core/types";
 import { testDb } from "./helpers/pglite";
-import { decideNewRows } from "../src/core/pipeline";
+import { runStep } from "../src/core/pipeline";
 
 const txn = (id: string, date: string, amountEur: number, name: string, extra: Partial<Txn> = {}): Txn => ({
   id,
@@ -137,7 +139,7 @@ describe("engine on the Neon store", () => {
     const { ai, calls } = fakeAi((p) =>
       /KIOSKI/.test(p.bankText) ? { kind: "Spend", category: "Groceries & Food", confidence: 0.93, reason: "R-Kioski is a kiosk chain." } : { kind: "Spend", category: "Dining & Cafes", confidence: 0.4, reason: "Unclear." },
     );
-    const res = await classifyOpen(store.db, ai, { today: "2026-11-30" });
+    const res = await runStep(dbStore(store.db), "model", { ask: aiAsker(ai), today: "2026-11-30" });
     expect(res).toMatchObject({ byHistory: 1, byModel: 1, suggested: 1 });
     // The partner payment is a question about people: never sent to the model.
     expect(calls[0].payments.map((p: any) => p.bankText).sort()).toEqual(["R-KIOSKI 123", "XYZ HOLDINGS"]);
@@ -150,7 +152,7 @@ describe("engine on the Neon store", () => {
     expect(sug[by("XYZ HOLDINGS").id]).toMatchObject({ category: "Dining & Cafes", confidence: 0.4, step: "model" });
 
     // Asked once: the next run doesn't ask about the unsure row again.
-    await classifyOpen(store.db, ai, { today: "2026-11-30" });
+    await runStep(dbStore(store.db), "model", { ask: aiAsker(ai), today: "2026-11-30" });
     expect(calls).toHaveLength(1);
 
     // Undo the model's answer: the row is back in the Inbox as it was.
@@ -184,7 +186,7 @@ describe("engine on the Neon store", () => {
     const items = [{ item: "Phone plan", price: 22, discount: false, subCategory: "Services" }];
     const saved = await store.saveReceipt({ date: "2026-11-14", ledgerRow: null, items, replace: false, store: "Moi Mobiili Oy", total: 22, note: "Mobile subscription November", docKind: "invoice" });
     await store.importRows([row("moi", "2026-11-19", -22, "PTL*Moi Mobiili", { account: "S-Pankki" }), row("mp", "2026-11-22", -22, "MobilePay", { account: "Revolut Joint", share: 0.5 })]);
-    const res = await store.linkWaitingReceipts();
+    const res = await runStep(dbStore(store.db), "receipts", { fetch: store.fetch });
     expect(res.linked).toHaveLength(1);
     expect(res.linked[0]).toMatch(/PTL\*Moi Mobiili.*same merchant/);
     const moi = (await store.listTxns("2026-11-01", "2026-11-30")).find((r) => r.amountEur === -22 && r.account === "S-Pankki")!;
@@ -203,8 +205,8 @@ describe("engine on the Neon store", () => {
 
   it("tracks recurring payments", async () => {
     await store.importRows(["2026-08-03", "2026-09-03", "2026-10-03", "2026-11-03"].map((d, i) => row(`s${i}`, d, -10.99, "Spotify P1234", { category: "Subscriptions & Tech" })));
-    await detectRecurring(store.db, "2026-11-30");
-    await detectRecurring(store.db, "2026-11-30");
+    await runStep(dbStore(store.db), "recurring", { today: "2026-11-30" });
+    await runStep(dbStore(store.db), "recurring", { today: "2026-11-30" });
     const [r] = await listRecurring(store.db);
     expect(r).toMatchObject({ merchant: "spotify", amount: 10.99, amountSeen: 10.99, status: "suggested", nextDate: "2026-12-03" });
   });
@@ -213,7 +215,7 @@ describe("engine on the Neon store", () => {
     await store.saveRule({ merchant: "prisma", kind: "Spend", category: "Groceries & Food", share: null });
     const { kind: _k, category: _c, share: _s, needsReview: _n, ...prisma } = row("b", "2026-11-03", -7, "Prisma");
     await store.importRows([row("a", "2026-11-02", -6, "Lidl"), prisma, openRow("c", "2026-11-04", -8, "Unknown")]);
-    expect(await decideNewRows(store.db)).toMatchObject({ decided: 1 });
+    expect(await runStep(dbStore(store.db), "rules")).toMatchObject({ decided: 1 });
     const steps = await store.db.query("select distinct by from judgments where batch is not null order by by");
     expect(steps.map((s) => s.by)).toEqual(["import", "rule"]);
   });
@@ -247,7 +249,7 @@ describe("Decisions API", () => {
       );
       return new Response(JSON.stringify({ model: body.model, answers }));
     }) as unknown as typeof fetch;
-    const res = await classifyOpen(store.db, { apiKey: "k", decisionsModel: "gpt-6-luna", fetch: f }, { today: "2026-11-30" });
+    const res = await runStep(dbStore(store.db), "model", { ask: aiAsker({ apiKey: "k", decisionsModel: "gpt-6-luna", fetch: f }), today: "2026-11-30" });
     expect(res).toMatchObject({ byModel: 1, suggested: 1 });
     expect(bodies[0].url).toBe("https://api.openai.com/v1/decisions");
     expect(bodies[0].body).toMatchObject({ model: "gpt-6-luna", questions: [{ type: "choice" }, { type: "choice" }] });
@@ -263,7 +265,7 @@ describe("Decisions API", () => {
       const p = JSON.parse(JSON.parse(init.body).messages[1].content);
       return chatReply(JSON.stringify({ answers: p.payments.map((x: any) => ({ id: x.id, kind: "Spend", category: "Dining & Cafes", confidence: 0.5, reason: "?" })) }));
     }) as unknown as typeof fetch;
-    const r2 = await classifyOpen(store2.db, { apiKey: "k", decisionsModel: "gpt-6-luna", fetch: f2 }, { today: "2026-11-30" });
+    const r2 = await runStep(dbStore(store2.db), "model", { ask: aiAsker({ apiKey: "k", decisionsModel: "gpt-6-luna", fetch: f2 }), today: "2026-11-30" });
     expect(r2).toMatchObject({ suggested: 1 });
     expect(r2.modelError).toMatch(/decisions 404/);
   });

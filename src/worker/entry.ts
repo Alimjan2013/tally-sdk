@@ -15,12 +15,14 @@ import { ebClient, ebReady } from "../core/bank/enable-banking";
 import { readState, saveSession } from "../core/bank/sync";
 import { backupNeon } from "../core/db/backup";
 import type { Db } from "../core/db/client";
+import { dbStore } from "../core/db/core";
+import { runStep } from "../core/pipeline";
 import { monthlyReportCron, recordNetWorth } from "../core/db/reports";
 import { buildReply, isForwardingConfirmation, parseEmail, plain, replyText, senderAllowed, type EmailEnv } from "../core/email";
 import { trySaveFiles } from "../core/files";
 import { daysBefore } from "../core/importer";
 import { BANKS, parseStatement, type Bank } from "../core/parsers/index";
-import { parseSharedBy } from "../core/receipts";
+import { parseSharedBy } from "../core/steps/receipts";
 import { dbFor, forUser, rootDb, storeFor, usesStore } from "../core/store-env";
 import { activeUsers, addUser, OWNER_ID, userIdForSender } from "../core/users";
 import { getSource } from "../sources/index";
@@ -114,7 +116,7 @@ export function createWorker(opts: WorkerOptions = {}) {
    */
   app.post("/match", async (c) => {
     const from = c.req.query("from") ?? daysBefore(new Date().toISOString().slice(0, 10), 90);
-    return c.json(await storeFor(c.env).matchTransfers(from, !!c.req.query("dryRun")));
+    return c.json(await runStep(dbStore(dbFor(c.env)), "transfers", { from }, !!c.req.query("dryRun")));
   });
 
   /** Every table as CSV in R2: the whole database, every user (rows carry owner_id). */
