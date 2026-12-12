@@ -18,10 +18,25 @@ Two entry points:
 | Import | What | Where it runs |
 |---|---|---|
 | `@is-ali/tally-sdk` | the money math a UI needs (`myAmount`, `isExpense`, `categoryParts`, `rowNameFor`, ...) and the types of everything the API returns | anywhere, including the browser (a test keeps database, AI and server code out of it) |
-| `@is-ali/tally-sdk/server` | the Hono `api`, sign-in, schema (`ensureSchema`), imports, bank sync, cron jobs, receipt email | the Worker |
+| `@is-ali/tally-sdk/server` | `createWorker()`: the whole Worker (fetch, email and scheduled handlers) | the Worker |
 | `@is-ali/tally-sdk/plugins/notion-mirror` | optional read-only copy to Notion | the Worker |
 
 Nothing else is importable: anything not exported from these files is internal and can change in any commit.
+
+A Worker in full:
+
+```ts
+import { createWorker } from "@is-ali/tally-sdk/server";
+import { mirrorToNotion } from "@is-ali/tally-sdk/plugins/notion-mirror"; // optional
+
+export default createWorker({
+  crons: { bankSync: "0 4,16 * * *", notionMirror: "0 2 * * 1" }, // match wrangler.toml; any other cron = monthly report + backup
+  mirror: mirrorToNotion,
+  routes: (app) => app.get("/privacy", (c) => c.html("...")),    // your own pages
+});
+```
+
+It serves the JSON API at `/api`, `POST /import/:bank` (statement CSV), `/bank/callback`, `/match`, `/backup(s)`, `/admin/users`, `/admin/mirror-notion` and `/health`; `email` reads receipts sent to your Email Routing address; `scheduled` runs bank sync, the pipeline, net worth and the daily check per user, the Notion copy, and the monthly report and backup.
 
 The package ships TypeScript source, not built JavaScript, so the app has to bundle it. Today it needs **Vite** (with `@cloudflare/vite-plugin` for a Worker): `src/worker/migrate.ts` loads `migrations/*.sql` with `import.meta.glob`, so a deploy carries its own schema and applies it on start.
 
@@ -46,7 +61,7 @@ Each row gets one of three kinds: **Spend**, **Earn** or **Move** (a Move has a 
 | `src/sources` | one reader per bank file format (Revolut, Wise, S-Pankki) |
 | `src/core` | rules, ingest, pipeline, report and share math, balances, debts, trips, receipts |
 | `src/core/db` | the Postgres store, migrations runner, backup |
-| `src/worker` | a Hono API (`api.ts` mounts one module per area in `routes/`), sign-in, ingest wiring, self-migrating schema |
+| `src/worker` | `entry.ts` (createWorker: routes, email, cron), the Hono API (`api.ts` mounts one module per area in `routes/`), sign-in, ingest wiring, self-migrating schema |
 | `src/plugins` | optional: `ask` (questions about your money, OpenAI) and `notion-mirror` (read-only copy to Notion) |
 | `migrations` | SQL; `0000_schema.sql` is the whole schema, later changes are new numbered files |
 | `scripts` | `db-migrate.ts` and `seed-demo.ts`, run by hand with `DATABASE_URL` set |

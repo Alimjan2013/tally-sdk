@@ -1,12 +1,7 @@
-/** Helpers to build or wrap a source in tests. */
+/** A source with fixed rows, for tests. */
 import type { StatementBalance } from "../../src/core/balances";
 import type { RawRow } from "../../src/core/types";
-import type { Source, SourceCapabilities, SourceMiddleware } from "../../src/spec/source";
-
-/** A source with middleware applied to the rows it parses. Everything else about it is unchanged. */
-export function wrapSource(source: Source, ...middleware: SourceMiddleware[]): Source {
-  return { ...source, doParse: (text) => middleware.reduce((rows, m) => m.transformRows(rows), source.doParse(text)) };
-}
+import type { Source, SourceCapabilities } from "../../src/spec/source";
 
 /** A source with fixed rows, for tests. */
 export function mockSource(opts: { id?: string; account?: string; rows: RawRow[]; balances?: StatementBalance[]; capabilities?: Partial<SourceCapabilities> }): Source {

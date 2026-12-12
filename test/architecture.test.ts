@@ -31,7 +31,7 @@ describe("layers", () => {
   });
 
   it("rootDb (every user's data) is used only by migrations, backup, users, demo reset and the Worker entry", () => {
-    const allowed = /worker\/api\.ts|core\/db\/client\.ts|scripts\//;
+    const allowed = /worker\/(api|entry)\.ts|core\/db\/client\.ts|scripts\//;
     const hits = sdkSrc.filter((f) => !allowed.test(rel(f))).flatMap((f) => lines([f], /\brootDb\(/));
     expect(hits, "use dbFor(env) / storeFor(env) / forUser(env, id)").toEqual([]);
   });
