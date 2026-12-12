@@ -13,7 +13,6 @@ import { isExchange, isSaving, isTransfer, type Txn } from "./report";
 
 export const SUB_CATEGORIES = ["Dairy", "Meat & fish", "Fruit & veg", "Bakery", "Snacks & sweets", "Drinks", "Household", "Travel", "Services", "Other"] as const;
 export const DOC_KINDS = ["receipt", "invoice", "booking", "transfer", "other"] as const;
-type SubCategory = (typeof SUB_CATEGORIES)[number];
 
 /** Default model; override with the OPENAI_MODEL var. */
 export const DEFAULT_MODEL = "gpt-5-mini";

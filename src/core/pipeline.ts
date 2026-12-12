@@ -14,7 +14,8 @@
  * a step that fails never stops the next one, and nothing is dropped without saying so.
  */
 import { daysBefore } from "./util";
-import { judge, judgeFields, load, thingInsert, thingsOf, write } from "./db/core";
+import { judge, load, thingsOf, write } from "./db/core";
+import { decidedRow } from "./db/row-change";
 import type { Db, Statement } from "./db/client";
 import type { NeonStore } from "./db/neon-store";
 import { knowFrom } from "./know";
@@ -78,26 +79,10 @@ export async function decideNewRows(db: Db) {
       continue;
     }
     const r = d.row;
-    const sure = !r.needsReview;
     out.decided++;
     if (r.byRule) out.byRules++;
-    if (!sure) out.needsReview++;
-    stmts.push(
-      ...judgeFields(
-        { id: f.id, by: "rule", batch: sure ? crypto.randomUUID() : null, confidence: sure ? 1 : null, reason: sure ? (r.notes ?? "") : "" },
-        {
-          kind: r.kind,
-          category: r.category,
-          share: r.share,
-          ...(r.to ? { to: r.to } : {}),
-          ...(r.notes ? { notes: r.notes } : {}),
-          ...(r.needsReview ? { review: true } : {}),
-          ...(d.sign === -1 ? { sign: -1 } : {}),
-          ...(r.about ? { about: r.about } : {}),
-        },
-      ),
-    );
-    if (r.category && !cats.has(r.category)) (cats.add(r.category), stmts.push(thingInsert({ type: "category", key: r.category, name: r.category })));
+    if (r.needsReview) out.needsReview++;
+    stmts.push(...decidedRow(f.id, "rule", { ...r, sign: d.sign }, cats));
   }
   // In chunks of rows: a row's decision is never split, and a failed chunk is simply decided on the next run.
   for (let i = 0; i < perRow.length; i += 100) await write(db, perRow.slice(i, i + 100).flat());

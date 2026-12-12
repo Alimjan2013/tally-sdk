@@ -10,7 +10,8 @@
  */
 import type { Db, Statement } from "../db/client";
 import { decisions, judge, judgeFields, load, thingInsert, thingUpdate, thingsOf, undoBatch, write, type Decision, type Loaded } from "../db/core";
-import { setRow, type NeonStore } from "../db/neon-store";
+import type { NeonStore } from "../db/neon-store";
+import { setRow } from "../db/row-change";
 import type { Maker } from "../project";
 import { ruleFor, type MerchantRule } from "../merchant-rules";
 import { bankText, categoryTags, findRecurring, isExpense, isSaving, merchantKey, sameMerchantKey, type Txn } from "../report";

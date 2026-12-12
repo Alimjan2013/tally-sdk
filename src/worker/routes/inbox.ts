@@ -1,8 +1,8 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { checksNow, pipelineNow } from "../ingest";
-import { describe as describeAlert, JOB, listAlerts, recordJob, setAlertStatus } from "../../core/alerts";
-import { decisionsRequest, readChoice, historyConfidence, historyFor, isShopQuestion, listRecurring, priceChanged, recentAuto, setRecurring, suggestionsFor, undoDecision } from "../../core/engine/engine";
+import { JOB, listAlerts, recordJob, setAlertStatus } from "../../core/alerts";
+import { decisionsRequest, readChoice, listRecurring, priceChanged, recentAuto, setRecurring, suggestionsFor, undoDecision } from "../../core/engine/engine";
 import { engineStore, type AppType } from "../context";
 import { route } from "../route";
 

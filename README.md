@@ -60,7 +60,7 @@ Each row gets one of three kinds: **Spend**, **Earn** or **Move** (a Move has a 
 | `src/spec` | the Source contract (`SourceV1`) every bank reader follows |
 | `src/sources` | one reader per bank file format (Revolut, Wise, S-Pankki) |
 | `src/core` | rules, ingest, pipeline, report and share math, balances, debts, trips, receipts |
-| `src/core/db` | the Postgres store, migrations runner, backup |
+| `src/core/db` | the Postgres store: `neon-store.ts` puts together `store-rows`, `store-receipts`, `store-balances` and `store-settings`; `row-change.ts` turns a row change into judgments; plus the migrations runner and backup |
 | `src/worker` | `entry.ts` (createWorker: routes, email, cron), the Hono API (`api.ts` mounts one module per area in `routes/`), sign-in, ingest wiring, self-migrating schema |
 | `src/plugins` | optional: `ask` (questions about your money, OpenAI) and `notion-mirror` (read-only copy to Notion) |
 | `migrations` | SQL; `0000_schema.sql` is the whole schema, later changes are new numbered files |
@@ -76,7 +76,7 @@ Multi-user: every table has `owner_id` with Postgres row-level security; each re
 
 ```sh
 bun install
-bun run typecheck
+bun run typecheck     # also fails on unused imports and locals
 bun run test          # vitest; database tests use PGlite in memory
 bun run fallow        # dead code, duplication, complexity
 ```
