@@ -1,0 +1,18 @@
+// Fallow: dead code, duplication and complexity (https://docs.fallow.tools).
+// CI runs `bun run fallow:pr` on pull requests: it fails only on dead code or duplication the PR adds.
+// Full report: `bun run fallow`. Before deleting anything it flags: `bunx fallow dead-code --trace <file>:<export>`.
+{
+  "$schema": "./node_modules/fallow/schema.json",
+  "entry": ["scripts/*.ts"],
+  // package.json exports every file ("./*"), so every export counts as public API for now.
+  // Code only tests reach counts as unused: tests don't keep code alive.
+  "ignoreExportsUsedInFile": true,
+  "production": { "deadCode": true },
+  "rules": {
+    "unused-types": "warn",
+    "circular-dependencies": "warn",
+    "boundary-violation": "off",
+    "policy-violation": "off"
+  },
+  "audit": { "failOnWarnings": true }
+}

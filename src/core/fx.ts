@@ -1,0 +1,125 @@
+/**
+ * EUR values for bank lines in another currency. A bank that keeps several currencies (Wise) shows money
+ * converted into a currency and then spent or sent from it: "Converted 300.00 EUR to 2,153.69 CNY (fee: 1.40 EUR)"
+ * on the EUR account, then lines in CNY on the CNY account. What a CNY line cost you is the euros that bought
+ * that CNY, taken first in, first out: each conversion is a lot (the CNY it bought, the euros it took less its
+ * fee, which is a row of its own), and each line out uses up the oldest lot first. The line that empties a lot
+ * takes what is left of its euros, so a lot spent in full adds up to exactly what it cost.
+ *
+ * Nothing is guessed: a line that needs CNY tally has no record of buying (no conversion, or money in from
+ * somewhere else) keeps no EUR value and waits for review. Values are worked out again on every run from all
+ * the lines, so a conversion that arrives late corrects them; a value you set yourself is kept.
+ * The value is a judgment (field "eur"): the fact stays as the bank sent it.
+ */
+import { r2 } from "./util";
+import { judge, load, write } from "./db/core";
+import type { Db, Statement } from "./db/client";
+import type { Fact } from "./project";
+
+export const CONVERSION = /\bconverted ([\d,.]+) ([a-z]{3}) to ([\d,.]+) ([a-z]{3})\b/i;
+const num = (s: string) => Number(s.replace(/,/g, ""));
+const EPS = 0.005;
+const currencyOf = (f: Fact) => (f.data.origCurrency ?? "EUR").toUpperCase();
+
+interface Lot {
+  date: string;
+  qty: number;
+  /** Euros the lot cost; null when tally doesn't know (money in that wasn't bought from euros). */
+  eur: number | null;
+}
+
+type Step =
+  | { at: 0; date: string; lot: Lot }
+  | { at: 1; date: string; f: Fact; bought: number } // the receiving side of a conversion
+  | { at: 2 | 3; date: string; f: Fact; qty: number }; // other money in (2), money out (3)
+
+/** For each line in another currency: the EUR value its conversions give it, or null when they don't. */
+export function foreignValues(facts: Fact[], known: (f: Fact) => number | null): Map<string, number | null> {
+  const byPool = new Map<string, Step[]>();
+  const add = (f: Fact, cur: string, s: Step) => {
+    const key = `${f.account}|${cur}`;
+    byPool.set(key, [...(byPool.get(key) ?? []), s]);
+  };
+  for (const f of facts) {
+    if (f.type !== "bank") continue;
+    const cur = currencyOf(f);
+    const m = CONVERSION.exec(f.data.bankText ?? "");
+    if (cur === "EUR") {
+      // A conversion out of euros: the euros that left, less the fee (it has its own row).
+      if (m && f.amount != null && f.amount < 0 && m[2].toUpperCase() === "EUR")
+        add(f, m[4].toUpperCase(), { at: 0, date: f.date, lot: { date: f.date, qty: num(m[3]), eur: r2(-f.amount - Number(f.data.fee ?? 0)) } });
+      continue;
+    }
+    const amount = f.data.origAmount;
+    if (amount == null) continue;
+    if (m && amount > 0 && m[2].toUpperCase() === "EUR" && m[4].toUpperCase() === cur) add(f, cur, { at: 1, date: f.date, f, bought: num(m[3]) });
+    else add(f, cur, { at: amount > 0 ? 2 : 3, date: f.date, f, qty: Math.abs(amount) });
+  }
+
+  const out = new Map<string, number | null>();
+  for (const steps of byPool.values()) {
+    steps.sort((a, b) => a.date.localeCompare(b.date) || a.at - b.at || ("f" in a && "f" in b ? (a.f.externalId ?? a.f.id).localeCompare(b.f.externalId ?? b.f.id) : 0));
+    const lots: Lot[] = [];
+    const all: Lot[] = [];
+    for (const s of steps) {
+      if (s.at === 0) {
+        lots.push({ ...s.lot });
+        all.push(s.lot);
+      } else if (s.at === 1) {
+        // Worth what its conversion took (the same day, the same amount bought). It adds nothing: the lot is that CNY.
+        const lot = all.find((l) => l.date === s.date && Math.abs(l.qty - s.bought) < EPS);
+        out.set(s.f.id, lot?.eur ?? null);
+      } else if (s.at === 2) {
+        const eur = known(s.f);
+        lots.push({ date: s.date, qty: s.qty, eur });
+        out.set(s.f.id, eur);
+      } else {
+        let need = s.qty;
+        let eur: number | null = 0;
+        while (need > EPS && lots.length) {
+          const lot = lots[0];
+          const take = Math.min(need, lot.qty);
+          const part = lot.eur == null ? null : take >= lot.qty - EPS ? lot.eur : r2((lot.eur * take) / lot.qty);
+          eur = eur == null || part == null ? null : eur + part;
+          lot.qty -= take;
+          if (lot.eur != null && part != null) lot.eur = r2(lot.eur - part);
+          need -= take;
+          if (lot.qty <= EPS) lots.shift();
+        }
+        // A line the bank already valued keeps that value, and still uses up its CNY.
+        out.set(s.f.id, known(s.f) ?? (need > EPS || eur == null ? null : -r2(eur)));
+      }
+    }
+  }
+  return out;
+}
+
+export async function valueForeignRows(db: Db) {
+  const l = await load(db);
+  const values = foreignValues(l.core.facts, (f) => f.amount ?? (l.current("fact", f.id, "eur")?.by === "you" ? l.current("fact", f.id, "eur")!.value : null));
+  const out = { valued: 0, changed: 0, noValue: 0 };
+  const stmts: Statement[] = [];
+  for (const f of l.core.facts) {
+    if (f.type !== "bank" || f.amount != null || !values.has(f.id)) continue;
+    const eur = values.get(f.id)!;
+    if (eur == null) out.noValue++;
+    else out.valued++;
+    const now = l.current("fact", f.id, "eur");
+    if (now?.by === "you") continue;
+    if ((now?.value ?? null) === null ? eur === null : eur !== null && Math.abs(now!.value - eur) < EPS) continue;
+    out.changed++;
+    stmts.push(
+      judge({
+        id: f.id,
+        field: "eur",
+        value: eur,
+        by: "transfer",
+        batch: crypto.randomUUID(),
+        confidence: eur == null ? null : 1,
+        reason: eur == null ? `No conversion into ${currencyOf(f)} covers this line` : `What the ${currencyOf(f)} cost when you converted it`,
+      }),
+    );
+  }
+  await write(db, stmts);
+  return out;
+}

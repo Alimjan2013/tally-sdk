@@ -1,0 +1,280 @@
+import { chatReply } from "./helpers/openai";
+import { describe, expect, it } from "vitest";
+import { neonStore } from "../src/core/db/neon-store";
+import { demoReceipt, findCandidates, itemsSum, parseSharedBy, scaleTo, fxRate, readReceipt, shareFor, tidy, validateSave } from "../src/core/receipts";
+import type { LedgerRow } from "../src/core/types";
+import { testDb } from "./helpers/pglite";
+
+/** A tally store on an in-memory Postgres; `fetch` answers exchange-rate calls. */
+const dbStore = async (fetch: typeof globalThis.fetch = (async () => new Response("{}", { status: 500 })) as any) => neonStore(await testDb(), { fetch });
+const bankRow = (importId: string, date: string, amountEur: number, extra: Partial<LedgerRow> = {}): LedgerRow => ({
+  importId, account: "Revolut", date, name: "Prisma", amount: amountEur, currency: "EUR", amountEur, fee: 0, bankType: "Card Payment", kind: "Spend", category: null, share: 1, needsReview: false, ...extra,
+});
+import type { Txn } from "../src/core/report";
+
+const txn = (id: string, date: string, amountEur: number, extra: Partial<Txn> = {}): Txn => ({
+  id,
+  date,
+  name: `shop ${id}`,
+  account: "Revolut",
+  amountEur,
+  kind: "Spend",
+  category: "Groceries",
+  share: 1,
+  needsReview: false,
+  notes: "",
+  matched: false,
+  ...extra,
+});
+
+describe("findCandidates", () => {
+  const rows = [
+    txn("far", "2026-11-01", -23.47),
+    txn("same-amount-2d", "2026-11-12", -23.47),
+    txn("same-amount-0d", "2026-11-10", -23.46),
+    txn("other", "2026-11-10", -5.2),
+    txn("income", "2026-11-10", 23.47, { kind: "Earn" }),
+    txn("transfer", "2026-11-10", -23.47, { kind: "Move" }),
+  ];
+
+  it("puts same-amount rows first, closest date first, and skips income, transfers and far-off days", () => {
+    const c = findCandidates(rows, "2026-11-10", 23.47);
+    expect(c.map((x) => x.id)).toEqual(["same-amount-0d", "same-amount-2d", "other"]);
+    expect(c.map((x) => x.exact)).toEqual([true, true, false]);
+  });
+
+  it("still lists nearby spending when the receipt has no total", () => {
+    expect(findCandidates(rows, "2026-11-10", null).map((x) => x.id)).toEqual(["same-amount-0d", "other", "same-amount-2d"]);
+  });
+});
+
+describe("tidy", () => {
+  it("drops an unreadable date, rounds prices and marks discount lines", () => {
+    const r = tidy({
+      kind: "receipt",
+      summary: " Groceries ",
+      incoming: false,
+      store: "K-Market",
+      date: "31.11.2026",
+      currency: "eur",
+      total: 3.004,
+      items: [
+        { item: " Milk ", original: "MAITO", price: 1.2349, discount: false, subCategory: "Dairy" },
+        { item: "Discount", original: "PLUSSA-ETU", price: -0.5, discount: false, subCategory: "Dairy" },
+      ],
+    });
+    expect(r.date).toBeNull();
+    expect(r.currency).toBe("EUR");
+    expect(r.total).toBe(3);
+    expect(r.items[0]).toMatchObject({ item: "Milk", price: 1.23 });
+    expect(r.items[1].discount).toBe(true);
+  });
+
+  it("the demo receipt adds up to its total", () => {
+    const r = demoReceipt("2026-11-10");
+    expect(itemsSum(r.items)).toBe(r.total);
+  });
+});
+
+describe("validateSave", () => {
+  const ok = { date: "2026-11-10", ledgerRow: "42753789-a14d-8109-a88a-fd482b737ae0", items: [{ item: "Milk", price: 1.2, discount: false, subCategory: "Dairy" }] };
+
+  it("accepts a normal request and cleans unknown sub-categories", () => {
+    const r = validateSave({ ...ok, items: [{ item: "Thing", price: 2, subCategory: "Toys" }] });
+    expect(typeof r).toBe("object");
+    if (typeof r === "object") {
+      expect(r.items[0].subCategory).toBe("Other");
+      expect(r.replace).toBe(false);
+    }
+  });
+
+  it("rejects bad input", () => {
+    expect(validateSave({ ...ok, date: "10.11.2026" })).toMatch(/date/);
+    expect(validateSave({ ...ok, ledgerRow: "x; drop" })).toMatch(/ledgerRow/);
+    expect(validateSave({ ...ok, items: [] })).toMatch(/items/);
+    expect(validateSave({ ...ok, items: [{ item: "Milk", price: "1,20" }] })).toMatch(/price/);
+  });
+});
+
+
+it("readReceipt sends the photo to OpenAI with a strict JSON schema and returns tidied items", async () => {
+  let url = "", sent: any, auth = "";
+  const fetch = (async (u: string, init: any) => {
+    url = u;
+    auth = new Headers(init.headers).get("authorization") ?? "";
+    sent = JSON.parse(init.body);
+    return chatReply(JSON.stringify(demoReceipt("2026-11-10")));
+  }) as any;
+  const r = await readReceipt({ apiKey: "sk-test", fetch }, new Uint8Array([1, 2, 3]).buffer, "image/jpeg");
+  expect(r.items.length).toBe(8);
+  expect(url).toBe("https://api.openai.com/v1/chat/completions");
+  expect(auth).toBe("Bearer sk-test");
+  expect(sent.model).toBe("gpt-5-mini");
+  expect(sent.response_format.json_schema.strict).toBe(true);
+  expect(sent.messages[1].content[1].image_url.url).toBe("data:image/jpeg;base64,AQID");
+  expect(sent.messages[1].content[1].image_url.detail).toBe("high");
+});
+
+it("readReceipt reads several photos of one long receipt together, in order", async () => {
+  let sent: any;
+  const fetch = (async (_u: string, init: any) => {
+    sent = JSON.parse(init.body);
+    return chatReply(JSON.stringify(demoReceipt("2026-11-10")));
+  }) as any;
+  const part = (b: number, type: "image/jpeg" | "image/png") => ({ data: new Uint8Array([b]).buffer, type });
+  await readReceipt({ apiKey: "k", fetch }, [part(1, "image/jpeg"), part(2, "image/png"), part(3, "image/jpeg")]);
+  const content = sent.messages[1].content;
+  expect(content.length).toBe(4);
+  expect(content[0].text).toMatch(/3 photos are parts of ONE long receipt/);
+  expect(content[0].text).toMatch(/list it only once/);
+  expect(content.slice(1).map((c: any) => c.image_url.url)).toEqual(["data:image/jpeg;base64,AQ==", "data:image/png;base64,Ag==", "data:image/jpeg;base64,Aw=="]);
+  // One photo in a list is the same as one photo on its own.
+  await readReceipt({ apiKey: "k", fetch }, [part(1, "image/jpeg")]);
+  expect(sent.messages[1].content[0].text).toBe("Read this document.");
+});
+
+it("readReceipt reports OpenAI errors and bad answers clearly", async () => {
+  const err = (async () => new Response(JSON.stringify({ error: { message: "Incorrect API key" } }), { status: 401 })) as any;
+  await expect(readReceipt({ apiKey: "x", fetch: err }, new ArrayBuffer(1), "image/png")).rejects.toThrow("OpenAI 401: Incorrect API key");
+  const junk = (async () => chatReply("{\"items\": 5}")) as any;
+  await expect(readReceipt({ apiKey: "x", fetch: junk, model: "gpt-x" }, new ArrayBuffer(1), "image/png")).rejects.toThrow(/unexpected answer/);
+});
+
+
+
+
+
+
+describe("shared by", () => {
+  it("parses whole numbers 1..20 from numbers or Shortcut strings", () => {
+    expect(parseSharedBy(4)).toBe(4);
+    expect(parseSharedBy("3")).toBe(3);
+    expect(parseSharedBy(" 2 ")).toBe(2);
+    expect(parseSharedBy(0)).toBeUndefined();
+    expect(parseSharedBy("many")).toBeUndefined();
+    expect(parseSharedBy(50)).toBeUndefined();
+    expect(parseSharedBy(undefined)).toBeUndefined();
+  });
+  it("gives Robin 1/N of the payment", () => {
+    expect(shareFor(2)).toBe(0.5);
+    expect(shareFor(3)).toBe(0.3333);
+    expect(shareFor(4)).toBe(0.25);
+  });
+  it("is checked on save and written to the items", () => {
+    const base = { date: "2026-11-25", ledgerRow: null, items: [{ item: "Milk", price: 1, discount: false, subCategory: "Dairy" }] };
+    expect((validateSave({ ...base, sharedBy: "4" }) as any).sharedBy).toBe(4);
+    expect(validateSave({ ...base, sharedBy: "x" })).toBe("sharedBy must be a whole number from 1 to 20");
+  });
+  it("sets the payment's Share when a waiting receipt is linked", async () => {
+    const store = await dbStore();
+    await store.saveReceipt({ date: "2026-11-25", ledgerRow: null, items: [{ item: "Softener", price: 1.89, discount: false, subCategory: "Household" }, { item: "Paper", price: 0.84, discount: false, subCategory: "Household" }], replace: false, store: "PRISMA", total: 2.73, sharedBy: 4 });
+    await store.importRows([bankRow("pay1", "2026-11-26", -2.73)]);
+    const res = await store.linkWaitingReceipts();
+    expect(res.linked[0]).toContain("(shared by 4)");
+    expect((await store.listTxns("2026-11-01", "2026-11-30"))[0].share).toBe(0.25);
+  });
+});
+
+
+describe("other documents and foreign currency", () => {
+  const txn = (id: string, amountEur: number, extra: any = {}) => ({ id, date: "2026-11-29", name: id, account: "Wise", amountEur, kind: "Spend", category: null, share: 1, needsReview: false, notes: "", matched: false, ...extra });
+
+  it("matches a USD invoice on the bank's original amount", () => {
+    const rows = [txn("openai", -6.9, { origAmount: -8, origCurrency: "USD" }), txn("other", -6.9)] as any;
+    const c = findCandidates(rows, "2026-11-29", 8, 8, { currency: "USD", rate: 0.95 });
+    expect(c.filter((x) => x.exact).map((x) => x.id)).toEqual(["openai"]);
+  });
+
+  it("matches a USD invoice on a EUR-only row by exchange rate, within 3%", () => {
+    const rows = [txn("card", -7.75), txn("far", -9.5)] as any;
+    const c = findCandidates(rows, "2026-11-29", 8, 8, { currency: "USD", rate: 0.95 });
+    expect(c.filter((x) => x.exact).map((x) => x.id)).toEqual(["card"]);
+  });
+
+  it("matches incoming transfers only when asked", () => {
+    const rows = [txn("in", 50, { kind: "Spend" }), txn("out", -50)] as any;
+    expect(findCandidates(rows, "2026-11-29", 50, 8, { incoming: true }).filter((x) => x.exact).map((x) => x.id)).toEqual(["in"]);
+    expect(findCandidates(rows, "2026-11-29", 50).filter((x) => x.exact).map((x) => x.id)).toEqual(["out"]);
+  });
+
+  it("scales prices to the bank's EUR amount, exact to the cent", () => {
+    const out = scaleTo([{ price: 5 }, { price: 3 }], 6.91);
+    expect(out.reduce((s, i) => s + i.price, 0).toFixed(2)).toBe("6.91");
+  });
+
+  it("gets EUR rates, 1 for EUR and null on failure", async () => {
+    expect(await fxRate("EUR", "2026-11-29")).toBe(1);
+    const ok = (async () => new Response(JSON.stringify({ rates: { EUR: 0.95 } }))) as any;
+    expect(await fxRate("USD", "2026-11-29", ok)).toBe(0.95);
+    const bad = (async () => new Response("no", { status: 500 })) as any;
+    expect(await fxRate("USD", "2026-11-29", bad)).toBeNull();
+  });
+
+  it("links a USD invoice in EUR and writes its note on the payment", async () => {
+    const read = { kind: "invoice" as const, summary: "OpenAI API credit top-up, card *1111", incoming: false, store: "OpenAI", date: "2026-11-29", currency: "USD", total: 8, items: [{ item: "API credits", original: "$8.00", price: 8, discount: false, subCategory: "Services" }] };
+    const store = await dbStore((async () => new Response(JSON.stringify({ rates: { EUR: 0.95 } }))) as any);
+    await store.importRows([bankRow("pay1", "2026-11-29", -6.91, { name: "OpenAI", amount: -8, currency: "USD" })]);
+    const r = await store.autoReceipt({ apiKey: "k" }, { read } as any);
+    expect(r.status).toBe("linked");
+    expect(r.message).toContain("8.00 USD (6,91 €)");
+    const [item] = await store.db.query("select (data -> 'items' -> 0 ->> 'price')::float8 as price, currency from facts where type = 'document'");
+    expect(item).toEqual({ price: 6.91, currency: "USD" });
+    expect((await store.listTxns("2026-11-01", "2026-11-30"))[0].notes).toBe("OpenAI API credit top-up, card *1111");
+  });
+});
+
+describe("documents without a date", () => {
+  it("looks back 30 days and dates the items with the payment", async () => {
+    const read = { kind: "booking" as const, summary: "Apartment booking", incoming: false, store: "Booking.com", date: null, currency: "EUR", total: 1895.4, items: [{ item: "Apartment booking", original: "Total € 1,895.40", price: 1895.4, discount: false, subCategory: "Travel" }] };
+    const store = await dbStore();
+    await store.importRows([bankRow("pay1", "2026-11-20", -1895.4, { name: "Kora Tigot" }), bankRow("old", "2026-10-20", -1895.4)]);
+    const r = await store.autoReceipt({ apiKey: "k" }, { read } as any, { today: "2026-11-29" });
+    expect(r.status).toBe("linked");
+    expect(r.payment?.date).toBe("2026-11-20");
+    expect(await store.db.query("select date::text as date from facts where type = 'document'")).toEqual([{ date: "2026-11-20" }]);
+  });
+
+  it("only looks 4 days back when the document has a date", () => {
+    const rows = [{ id: "old", date: "2026-11-20", name: "x", account: "Revolut", amountEur: -10, kind: "Spend", category: null, share: 1, needsReview: false, notes: "", matched: false }] as any;
+    expect(findCandidates(rows, "2026-11-29", 10).length).toBe(0);
+    expect(findCandidates(rows, "2026-11-29", 10, 8, { daysBefore: 30 })[0].exact).toBe(true);
+  });
+});
+
+describe("same amount means to the cent", () => {
+  it("does not treat 24.70 as the same as 24.82", () => {
+    const row = (id: string, amountEur: number, date: string) => ({ id, date, name: id, account: "Revolut Joint", amountEur, kind: "Spend", category: null, share: 0.5, needsReview: false, notes: "", matched: false });
+    const c = findCandidates([row("prisma", -24.82, "2026-11-01"), row("lidl", -24.7, "2026-10-30")] as any, "2026-10-31", 24.82);
+    expect(c.filter((x) => x.exact).map((x) => x.id)).toEqual(["prisma"]);
+  });
+});
+
+describe("edge cases", () => {
+  const base = { kind: "receipt" as const, summary: "", incoming: false, store: "S", date: "2026-11-21", currency: "EUR" };
+  const line = (price: number) => ({ item: "x", original: "x", price, discount: false, subCategory: "Other" as const });
+
+  it("stores money received as negative, whichever way the model says it", () => {
+    const t = tidy({ ...base, kind: "transfer", incoming: true, total: 45, items: [line(45)] });
+    expect([t.incoming, t.total, t.items[0].price]).toEqual([true, -45, -45]);
+    const refund = tidy({ ...base, total: -1.89, items: [line(-1.89)] });
+    expect([refund.incoming, refund.total]).toEqual([true, -1.89]);
+  });
+
+  it("drops a date in the future (misread year)", () => {
+    expect(tidy({ ...base, date: "2027-11-12", total: 2.54, items: [line(2.54)] }, Date.parse("2026-11-29")).date).toBeNull();
+    expect(tidy({ ...base, date: "2026-11-30", total: 2.54, items: [line(2.54)] }, Date.parse("2026-11-29")).date).toBe("2026-11-30");
+  });
+
+  it("matches a refund or money received to the incoming bank row", () => {
+    const row = (id: string, amountEur: number, kind = "Spend") => ({ id, date: "2026-11-21", name: id, account: "Revolut", amountEur, kind, category: null, share: 1, needsReview: false, notes: "", matched: false });
+    const c = findCandidates([row("in", 1.89, "Spend"), row("out", -1.89)] as any, "2026-11-21", -1.89);
+    expect(c.filter((x) => x.exact).map((x) => x.id)).toEqual(["in"]);
+  });
+
+  it("keeps money in negative when scaling to the bank amount", () => {
+    expect(scaleTo([{ price: -45 }], 45)[0].price).toBe(-45);
+  });
+});
+
+
+

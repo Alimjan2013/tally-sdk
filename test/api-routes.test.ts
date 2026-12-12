@@ -1,0 +1,72 @@
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { testDb } from "./helpers/pglite";
+
+// The real database is an in-memory Postgres here, with every user (owner, demo, others) in it.
+const h = vi.hoisted(() => ({ db: null as any }));
+vi.mock("../src/core/db/client", async (orig) => {
+  const m = await orig<any>();
+  return { ...m, neonDb: () => h.db.root };
+});
+import api from "../src/worker/api";
+import { addUser } from "../src/core/users";
+
+const env = { DATABASE_URL: "postgres://x", API_TOKEN: "t", NEON_AUTH_URL: "https://auth.test", ALLOWED_EMAILS: "owner@x.test, bea@x.test" } as any;
+const authed = { headers: { Authorization: "Bearer t" } };
+const as = (who: string) => ({ headers: { cookie: `session=${who}` } });
+const rule = (merchant: string, category = "Dining & Cafes") => ({ method: "POST", body: JSON.stringify({ merchant, kind: "Spend", category, share: null }) });
+/** A request as `who` (an auth object above), with an optional body. */
+const req = (who: { headers: Record<string, string> }, init: RequestInit = {}) => ({ ...init, headers: { ...who.headers, "content-type": "application/json" } });
+
+describe("api routes (demo account)", () => {
+  const month = new Date().toISOString().slice(0, 7);
+  const gets = ["/auth-config", "/me", "/bank", "/ledger", "/groups", "/balances", "/sources", "/accounts", "/rules", "/inbox", "/alerts", "/subscriptions", "/net-worth", "/reports", `/reports/${month}`, `/reports/${month}/csv`, "/people", "/trips", "/receipts/status"];
+  beforeAll(async () => {
+    h.db = await testDb();
+    await addUser(h.db.root, "bea@x.test");
+    // Neon Auth: the cookie "session=<name>" is <name>@x.test.
+    vi.stubGlobal("fetch", async (_url: string, init: any) => {
+      const name = /session=(\w+)/.exec(init?.headers?.cookie ?? "")?.[1];
+      return Response.json(name ? { user: { id: `auth-${name}`, email: `${name}@x.test` } } : null);
+    });
+  });
+
+  it.each(gets)("GET %s is 200", async (path) => {
+    const res = await api.request(`${path}?demo=1`, {}, env);
+    expect(res.status).toBe(200);
+  });
+
+  it("static routes win over parameter routes, and unknown ones are 404", async () => {
+    const csv = await api.request(`/reports/${month}/csv?demo=1`, {}, env);
+    expect(csv.headers.get("content-type")).toMatch(/text\/csv/);
+    expect((await api.request("/nope?demo=1", {}, env)).status).toBe(404);
+  });
+
+  it("the demo user has made-up rows, the owner's data stays empty, and demo edits never reach it", async () => {
+    const demoRows = await (await api.request("/ledger?demo=1", {}, env)).json() as any;
+    expect(JSON.stringify(demoRows).length).toBeGreaterThan(1000);
+    expect((await api.request("/rules?demo=1", { ...rule("kiosk"), headers: { "content-type": "application/json" } }, env)).status).toBe(200);
+    expect(await h.db.query("select (select count(*) from facts)::int as t, (select count(*) from judgments where subject_type = 'merchant')::int as r")).toEqual([{ t: 0, r: 0 }]);
+  });
+
+  it("real routes need a sign-in; the token and the owner's account are the same user", async () => {
+    expect((await api.request("/rules", {}, env)).status).toBe(401);
+    expect((await api.request("/rules", req(authed, rule("cafe")), env)).status).toBe(200);
+    const viaAccount = await (await api.request("/rules", as("owner"), env)).json() as any;
+    expect(viaAccount.rules.map((r: any) => r.merchant)).toEqual(["cafe"]);
+    expect(await (await api.request("/me", as("owner"), env)).json() as any).toMatchObject({ by: "account", email: "owner@x.test", owner: true });
+  });
+
+  it("an allowed account added as a person gets its own empty data, and the same merchant can have a rule in both", async () => {
+    expect((await (await api.request("/rules", as("bea"), env)).json() as any).rules).toEqual([]);
+    expect((await (await api.request("/ledger", as("bea"), env)).json() as any).rows ?? []).toEqual([]);
+    expect((await api.request("/rules", req(as("bea"), rule("cafe", "Groceries & Food")), env)).status).toBe(200);
+    const owner = await (await api.request("/rules", authed, env)).json() as any;
+    const bea = await (await api.request("/rules", as("bea"), env)).json() as any;
+    expect(owner.rules.map((r: any) => [r.merchant, r.category])).toEqual([["cafe", "Dining & Cafes"]]);
+    expect(bea.rules.map((r: any) => [r.merchant, r.category])).toEqual([["cafe", "Groceries & Food"]]);
+  });
+
+  it("someone not on the allow-list is refused", async () => {
+    expect((await api.request("/rules", as("mallory"), env)).status).toBe(401);
+  });
+});

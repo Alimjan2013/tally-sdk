@@ -1,0 +1,166 @@
+-- tally's whole schema, in one file (stage 6, step 3: migrations 0001-0018 squashed; they are in git history).
+-- A new database runs only this. A database that already ran the old migrations skips it (core/db/migrate.ts).
+-- Later changes go in new numbered files after it.
+--
+-- The core model (core/project.ts, core/db/core.ts):
+--   facts      what the outside world said: bank lines, documents, balance readings
+--   judgments  every decision about a subject (a fact, a merchant, a person), with who made it; the newest decides
+--   things     named things a user told tally about: accounts, people, events, categories, merchants, rules
+-- plus users, bank connections, alerts, and two caches (monthly reports, daily net worth).
+--
+-- Many users share one database. Every data table has owner_id; row-level security keeps each user to their
+-- own rows. Requests run as role tally_user with tally.user_id set for the transaction (core/db/client.ts asUser),
+-- so a query that forgets to filter still can't see another user's rows, and inserts get the owner from the
+-- column default. A new table needs owner_id, RLS with the owner_only policy and a grant to tally_user
+-- (test/multi-user.test.ts checks every table).
+
+create table if not exists schema_migrations (
+  version    text primary key,
+  applied_at timestamptz not null default now()
+);
+
+create table users (
+  id         uuid primary key default gen_random_uuid(),
+  email      text unique,
+  name       text not null default '',
+  kind       text not null default 'person' check (kind in ('owner', 'person', 'demo')),
+  created_at timestamptz not null default now()
+);
+-- The first user (the API token and the first ALLOWED_EMAILS address) and the shared demo account. Both start empty.
+insert into users (id, kind, name) values
+  ('00000000-0000-4000-8000-000000000001', 'owner', 'Owner'),
+  ('00000000-0000-4000-8000-00000000de00', 'demo', 'Demo')
+on conflict (id) do nothing;
+
+do $$ begin if not exists (select 1 from pg_roles where rolname = 'tally_user') then create role tally_user nologin; end if; end $$;
+grant tally_user to current_user;
+grant usage on schema public to tally_user;
+
+create table facts (
+  id          uuid primary key default gen_random_uuid(),
+  owner_id    uuid not null default nullif(current_setting('tally.user_id', true), '')::uuid references users (id) on delete cascade,
+  type        text not null check (type in ('bank', 'document', 'balance')),
+  source      text not null default '',
+  external_id text,
+  account     text,
+  date        date not null,
+  amount      numeric,
+  currency    text not null default 'EUR',
+  data        jsonb not null default '{}'::jsonb,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+create unique index facts_external on facts (owner_id, type, external_id) where external_id is not null;
+create index facts_date on facts (owner_id, type, date);
+
+create table judgments (
+  id           uuid primary key default gen_random_uuid(),
+  owner_id     uuid not null default nullif(current_setting('tally.user_id', true), '')::uuid references users (id) on delete cascade,
+  subject_type text not null check (subject_type in ('fact', 'merchant', 'person', 'thing')),
+  subject_id   text not null,
+  field        text not null,
+  value        jsonb,
+  by           text not null check (by in ('you', 'legacy', 'import', 'rule', 'transfer', 'history', 'model', 'receipt', 'settle', 'pairing', 'account')),
+  confidence   numeric,
+  reason       text not null default '',
+  proposed     boolean not null default false,
+  batch        uuid,
+  created_at   timestamptz not null default now(),
+  undone_at    timestamptz
+);
+create index judgments_subject on judgments (owner_id, subject_type, subject_id, field, created_at desc) where undone_at is null;
+create index judgments_batch on judgments (batch) where batch is not null;
+
+create table things (
+  id         uuid primary key default gen_random_uuid(),
+  owner_id   uuid not null default nullif(current_setting('tally.user_id', true), '')::uuid references users (id) on delete cascade,
+  type       text not null check (type in ('account', 'person', 'event', 'category', 'merchant', 'rule')),
+  key        text,
+  name       text not null,
+  data       jsonb not null default '{}'::jsonb,
+  archived   boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create unique index things_key on things (owner_id, type, key) where key is not null;
+
+-- Bank sync (Enable Banking): one connection per bank you allowed, its accounts and where their rows go.
+create table bank_connections (
+  id            uuid primary key default gen_random_uuid(),
+  owner_id      uuid not null default nullif(current_setting('tally.user_id', true), '')::uuid references users (id) on delete cascade,
+  session_id    text not null unique,
+  aspsp_name    text not null,
+  aspsp_country text not null,
+  valid_until   timestamptz,
+  status        text not null default 'active',
+  last_sync_at  timestamptz,
+  last_error    text,
+  created_at    timestamptz not null default now()
+);
+
+create table bank_accounts (
+  uid             text primary key,
+  owner_id        uuid not null default nullif(current_setting('tally.user_id', true), '')::uuid references users (id) on delete cascade,
+  connection_id   uuid not null references bank_connections (id) on delete cascade,
+  name            text,
+  iban            text,
+  currency        text,
+  ledger_account  text,
+  balance_account text,
+  synced_from     date,
+  synced_until    date,
+  balance         numeric,
+  balance_at      timestamptz,
+  created_at      timestamptz not null default now()
+);
+
+-- What the daily check found (balance gaps, stale balances, bank connections ending), shown in the Inbox.
+create table alerts (
+  id          uuid primary key default gen_random_uuid(),
+  owner_id    uuid not null default nullif(current_setting('tally.user_id', true), '')::uuid references users (id) on delete cascade,
+  kind        text not null,
+  subject     text not null,
+  ref         text not null default '',
+  detail      jsonb not null default '{}'::jsonb,
+  status      text not null default 'open' check (status in ('open', 'resolved', 'dismissed')),
+  first_seen  timestamptz not null default now(),
+  last_seen   timestamptz not null default now(),
+  times       integer not null default 1,
+  resolved_at timestamptz
+);
+create unique index alerts_owner_key on alerts (owner_id, kind, subject, ref);
+create index alerts_open on alerts (last_seen desc) where status = 'open';
+
+-- Caches: the monthly report as sent, and net worth per day (both can be recomputed).
+create table monthly_reports (
+  owner_id   uuid not null default nullif(current_setting('tally.user_id', true), '')::uuid references users (id) on delete cascade,
+  month      text not null check (month ~ '^\d{4}-\d{2}$'),
+  data       jsonb not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create unique index monthly_reports_owner_month on monthly_reports (owner_id, month);
+
+create table net_worth_daily (
+  owner_id   uuid not null default nullif(current_setting('tally.user_id', true), '')::uuid references users (id) on delete cascade,
+  date       date not null,
+  total_eur  numeric not null,
+  accounts   jsonb not null,
+  missing    text[] not null default '{}',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create unique index net_worth_owner_date on net_worth_daily (owner_id, date);
+
+-- Row-level security on every data table.
+do $$
+declare t text;
+begin
+  foreach t in array array['facts', 'judgments', 'things', 'bank_connections', 'bank_accounts', 'alerts', 'monthly_reports', 'net_worth_daily'] loop
+    execute format('alter table %I enable row level security', t);
+    execute format('create policy owner_only on %I to tally_user using (owner_id = nullif(current_setting(''tally.user_id'', true), '''')::uuid) with check (owner_id = nullif(current_setting(''tally.user_id'', true), '''')::uuid)', t);
+    execute format('grant select, insert, update, delete on %I to tally_user', t);
+  end loop;
+end $$;
+
+insert into schema_migrations (version) values ('0000_schema') on conflict do nothing;

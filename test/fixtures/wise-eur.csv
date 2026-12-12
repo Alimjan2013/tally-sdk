@@ -1,0 +1,5 @@
+"TransferWise ID",Date,"Date Time",Amount,Currency,Description,"Payment Reference","Running Balance","Exchange From","Exchange To","Exchange Rate","Payer Name","Payee Name","Payee Account Number",Merchant,"Card Last Four Digits","Card Holder Full Name",Attachment,Note,"Total fees","Exchange To Amount","Transaction Type","Transaction Details Type"
+BALANCE-1,22-11-2026,"22-11-2026 20:28:02.492",-500.00,EUR,"Converted 500.00 EUR to 3,641.72 CNY",,0.45,EUR,CNY,7.31769,,,,,,,,,2.34,3641.72,DEBIT,CONVERSION
+TRANSFER-2,22-11-2026,"22-11-2026 20:25:39.959",500.00,EUR,"Received money from Matti Meikalainen with reference ",,500.45,,,,"Matti Meikalainen",,,,,,,,0.00,,CREDIT,DEPOSIT
+CARD-3,30-10-2026,"30-10-2026 05:51:22.804",-32.90,EUR,"Card transaction of 32.90 EUR issued by Fitness24seven Oy HELSINKI",,0.15,,,,,,,"Fitness24seven Oy HELSINKI",9999,"Matti Meikalainen",,,0.00,,DEBIT,CARD
+"BALANCE_CASHBACK-4",05-08-2026,"05-08-2026 09:30:11.992",0.07,EUR,Cashback,,3.25,,,,,,,,,,,,0.00,,CREDIT,UNKNOWN
