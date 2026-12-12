@@ -109,3 +109,9 @@ export function decisions(l: Loaded): Decision[] {
     })
     .sort((a, b) => b.at.localeCompare(a.at));
 }
+
+/** One user's ledger as operations see it: the projected core, and changes in. */
+export interface Ledger {
+  load(): Promise<Loaded>;
+  write(changes: Change[]): Promise<void>;
+}

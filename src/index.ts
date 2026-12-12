@@ -26,7 +26,7 @@ export type { Core, Fact, Judgment, Maker, SubjectType, Thing } from "./core/pro
 export type { Alert } from "./core/alerts";
 export type { BalanceSummary } from "./core/balances";
 export type { Balance, Debt } from "./core/debts";
-export type { Recurring, recentAuto, suggestionsFor } from "./core/engine/engine";
+export type { AutoDecision, Recurring, Suggestion } from "./core/ops/decisions";
 export type { ScoredRow } from "./core/engine/receipt-match";
 export type { GroupSummary } from "./core/groups";
 export type { RuleItem, RuleList } from "./core/know";

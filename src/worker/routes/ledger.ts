@@ -2,8 +2,6 @@ import { Hono } from "hono";
 import { buildReport } from "../../core/report";
 import { validateGroup } from "../../core/groups";
 import { KINDS, validatePatch } from "../../core/ledger";
-import { learnRule } from "../../core/engine/engine";
-import { storeFor } from "../../core/store-env";
 import { MONTH, st, type AppType } from "../context";
 import { route } from "../route";
 
@@ -25,7 +23,7 @@ function range(from?: string, to?: string) {
 /** GET /api/ledger?from=YYYY-MM&to=YYYY-MM  -> rows, monthly report, category and kind lists. */
 ledgerRoutes.get("/ledger", async (c) => {
   const { from, to } = range(c.req.query("from"), c.req.query("to"));
-  const [rows, cats, know] = await Promise.all([st(c).listTxns(from, to), st(c).categoryOptions(), st(c).know()]);
+  const [rows, cats, know] = await Promise.all([st(c).rows({ from: from, to: to }), st(c).categoryOptions(), st(c).know()]);
   const report = buildReport(rows, know);
   const categories = [...new Set([...cats, ...report.categories])].sort();
   return c.json({ demo: c.get("demo"), from, to, rows, report, categories, tags: know.tags, kinds: KINDS });
@@ -38,7 +36,7 @@ route(ledgerRoutes, "patch", "/transactions/:id", { body: validatePatch }, async
   // Filed the same merchant the same way twice: tally makes it a rule (shown with Undo).
   let learned = null;
   if ((patch.kind !== undefined || patch.category !== undefined) && patch.needsReview !== true)
-    learned = await learnRule(storeFor(c.env), id).catch((e) => (console.error("learn rule", e), null));
+    learned = await st(c).learnRule(id).catch((e) => (console.error("learn rule", e), null));
   return { row, learned };
 });
 

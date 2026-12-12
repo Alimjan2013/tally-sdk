@@ -7,9 +7,8 @@
  * What people owe you is not here: see debts.ts. A trip only shows who you split its rows with.
  */
 import { r2 } from "./util";
-import type { Db } from "./db/client";
-import { defineEntity, f } from "./db/entity";
-import { load, write } from "./db/core";
+import { defineEntity, f } from "./entity";
+import type { Ledger } from "./view";
 import { setRow, swapEvent } from "./row-change";
 import { isExpense, isPayback, myAmount, type Txn } from "./report";
 import { partsFor, type Debt } from "./debts";
@@ -79,8 +78,8 @@ export function summarizeTrip(trip: Trip, rows: Txn[], debts: Debt[], people: Pi
 const toTrip = (t: { id: string; name: string; data: Record<string, any> }): Trip => ({ id: t.id, name: t.name, start: t.data.start ?? null, end: t.data.end ?? null, notes: t.data.notes ?? "" });
 
 /** Every trip with what it cost you, newest first. */
-export async function listTrips(db: Db, debts?: Debt[], people?: Person[]): Promise<TripSummary[]> {
-  const l = await load(db);
+export async function listTrips(io: Ledger, debts?: Debt[], people?: Person[]): Promise<TripSummary[]> {
+  const l = await io.load();
   const things = l.things.filter((t) => t.type === "event" && t.data.kind === "trip");
   const order = (t: (typeof things)[number]) => t.data.start ?? "";
   const trips = things.sort((a, b) => order(b).localeCompare(order(a))).map(toTrip);
@@ -115,20 +114,20 @@ export const createTrip = trip.create;
 export const updateTrip = trip.update;
 
 /** Deletes the trip; its rows just lose the tag (nothing else about them changes). */
-export async function deleteTrip(db: Db, id: string) {
-  const l = await load(db);
+export async function deleteTrip(io: Ledger, id: string) {
+  const l = await io.load();
   if (!l.things.some((t) => t.id === id && t.type === "event")) throw new Error("No such trip.");
   const rows = l.rows.filter((t) => t.trip === id);
-  await write(db, [...rows.flatMap((t) => setRow(l, t, { events: swapEvent(l, l.current("fact", t.id, "events")?.value ?? [], "trip", null) }, "you")), { op: "removeThing", id }]);
+  await io.write([...rows.flatMap((t) => setRow(l, t, { events: swapEvent(l, l.current("fact", t.id, "events")?.value ?? [], "trip", null) }, "you")), { op: "removeThing", id }]);
   return { rows: rows.length };
 }
 
 /** Tag rows with a trip (or take the tag off, with tripId null). Returns each row's old tag, for undo. */
-export async function tagRows(db: Db, tripId: string | null, ids: string[]) {
-  const l = await load(db);
+export async function tagRows(io: Ledger, tripId: string | null, ids: string[]) {
+  const l = await io.load();
   if (tripId && !l.things.some((t) => t.id === tripId && t.type === "event" && t.data.kind === "trip")) throw new Error("No such trip.");
   const rows = l.rows.filter((t) => ids.includes(t.id));
-  await write(db, rows.flatMap((t) => {
+  await io.write(rows.flatMap((t) => {
     const events = swapEvent(l, l.current("fact", t.id, "events")?.value ?? [], "trip", tripId);
     return setRow(l, t, { events: events.length ? events : null }, "you");
   }));

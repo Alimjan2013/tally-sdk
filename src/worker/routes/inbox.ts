@@ -2,7 +2,8 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { checksNow, pipelineNow } from "../ingest";
 import { JOB, listAlerts, recordJob, setAlertStatus } from "../../core/alerts";
-import { decisionsRequest, readChoice, listRecurring, priceChanged, recentAuto, setRecurring, suggestionsFor, undoDecision } from "../../core/engine/engine";
+import { decisionsRequest, readChoice } from "../../core/engine/engine";
+import { priceChanged } from "../../core/ops/decisions";
 import { engineStore, type AppType } from "../context";
 import { route } from "../route";
 
@@ -20,10 +21,10 @@ export const inboxRoutes = new Hono<AppType>();
 inboxRoutes.get("/inbox", async (c) => {
   const store = engineStore(c.env);
   const [suggestions, waiting, recurring, auto, alerts] = await Promise.all([
-    suggestionsFor(store.db),
+    store.suggestionsFor(),
     store.waitingWithSuggestions(),
-    listRecurring(store.db),
-    recentAuto(store.db),
+    store.listRecurring(),
+    store.recentAuto(),
     listAlerts(store.db).catch((e) => (console.error("alerts", e), [])),
   ]);
   return c.json({
@@ -68,12 +69,12 @@ route(inboxRoutes, "post", "/inbox/documents/:receiptId/link", { ids: [], body: 
 }));
 
 /** POST /api/decisions/:id/undo -> puts back what an automatic decision changed; the row returns to the Inbox. */
-route(inboxRoutes, "post", "/decisions/:id/undo", {}, (c, _, id) => undoDecision(engineStore(c.env).db, id));
+route(inboxRoutes, "post", "/decisions/:id/undo", {}, (c, _, id) => engineStore(c.env).undoDecision(id));
 
 /** PATCH /api/recurring/:id {status?: active|dismissed|suggested, seen?: true} -> track it, drop it, or note its new price. */
 route(inboxRoutes, "patch", "/recurring/:id", { body: (b) => b ?? {} }, async (c, body, id) => {
   const status = ["active", "dismissed", "suggested"].includes(body.status) ? body.status : null;
-  const r = await setRecurring(engineStore(c.env).db, id, { status: status ?? undefined, seen: !!body.seen }).catch(() => null);
+  const r = await engineStore(c.env).setRecurring(id, { status: status ?? undefined, seen: !!body.seen }).catch(() => null);
   if (!r) throw new HTTPException(404, { message: "not found" });
   return { ok: true, ...r };
 });
@@ -85,7 +86,7 @@ route(inboxRoutes, "patch", "/recurring/:id", { body: (b) => b ?? {} }, async (c
 inboxRoutes.post("/engine/decisions-check", async (c) => {
   const store = engineStore(c.env);
   if (!c.env.OPENAI_API_KEY || !c.env.DECISIONS_MODEL) return c.json({ error: "OPENAI_API_KEY or DECISIONS_MODEL is not set" }, 503);
-  const rows = (await store.listTxns(new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10), new Date().toISOString().slice(0, 10)))
+  const rows = (await store.rows({ from: new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10), to: new Date().toISOString().slice(0, 10) }))
     .filter((r) => r.kind === "Spend" && (r.amountEur ?? 0) < 0 && r.category)
     .slice(0, 3);
   const move = (await store.know()).tags?.answers?.move;

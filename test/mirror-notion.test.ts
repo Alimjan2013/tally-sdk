@@ -79,7 +79,7 @@ describe("mirror Neon to Notion", () => {
     // Neon as it was after the one-time copy from Notion (p-gone was deleted in tally since).
     const store = neonStore(db);
     await db.query(`insert into things (type, name, data) values ('event', 'Lisbon', '{"kind": "group", "notionId": "g-1", "date": "2026-12-15", "notes": ""}')`);
-    await store.importRows([
+    await store.import([
       { importId: "s|1", account: "S-Pankki", date: "2026-11-01", name: "Prisma", amount: -20, currency: "EUR", amountEur: -20, fee: 0, bankType: "", kind: "Spend", category: "Groceries & Food", share: 0.333333, needsReview: false } as any,
     ]);
     await db.query(`insert into facts (type, source, date, amount, currency, data) values ('bank', 'notion', '2025-07-01', -3.5, 'EUR', '{"bankText": "Coffee", "notionId": "p-old"}')`);
@@ -102,7 +102,7 @@ describe("mirror Neon to Notion", () => {
     const [g] = await db.query("select id::text from things where type = 'event'");
     const move = (importId: string, account: string, name: string, amount: number, share: number) =>
       ({ importId, account, date: "2026-11-03", name, amount, currency: "EUR", amountEur: amount, fee: 0, bankType: "", kind: "Move", category: null, share, needsReview: false }) as any;
-    await store.importRows([move("r|2", "Revolut", "To joint", -50, 1), move("rj|2", "Revolut Joint", "From Revolut", 50, 0.5)]);
+    await store.import([move("r|2", "Revolut", "To joint", -50, 1), move("rj|2", "Revolut Joint", "From Revolut", 50, 0.5)]);
     const [a] = await db.query("select id::text from facts where external_id = 'r|2'");
     const [b] = await db.query("select id::text from facts where external_id = 'rj|2'");
     await store.updateTxn(a.id, { group: g.id });
@@ -142,7 +142,7 @@ describe("mirror Neon to Notion", () => {
   it("stops at the write limit and finishes on the next run", async () => {
     const db = await testDb();
     const notion = fakeNotion();
-    await neonStore(db).importRows(
+    await neonStore(db).import(
       [0, 1, 2, 3, 4].map((i) => ({ importId: `r|${i}`, account: "Revolut", date: "2026-11-01", name: "x", amount: -1, currency: "EUR", amountEur: -1, fee: 0, bankType: "", kind: "Spend", category: null, share: 1, needsReview: false }) as any),
     );
     const env = { token: "x", ledger: L, fetch: notion.f };

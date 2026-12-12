@@ -3,7 +3,6 @@ import { ask, askOffline, type AskGroup } from "./ask";
 import type { AskTurn } from "./ask-types";
 import { validatePatch } from "../../core/ledger";
 import { type Txn } from "../../core/report";
-import { createTrip, listTrips } from "../../core/trips";
 import { HTTPException } from "hono/http-exception";
 import { engineStore, st, today, UUID_RE, type AppType } from "../../worker/context";
 import { route } from "../../worker/route";
@@ -34,7 +33,7 @@ route(
   if (!c.env.OPENAI_API_KEY && !c.get("demo")) throw new HTTPException(503, { message: "Ask tally needs the OPENAI_API_KEY secret." });
   // Trips (tags) show to Ask as groups flagged isTrip, with your net cost as the final cost.
   const groupsFor = async (): Promise<AskGroup[]> => {
-    const [groups, trips] = await Promise.all([st(c).listGroups(), listTrips(engineStore(c.env).db)]);
+    const [groups, trips] = await Promise.all([st(c).listGroups(), engineStore(c.env).listTrips()]);
     return [
       ...trips.map((t) => ({
         id: t.id, name: t.name, isTrip: true, date: t.start, notes: t.notes,
@@ -45,7 +44,7 @@ route(
       ...groups,
     ];
   };
-  const [rows, groups, categories, know] = await Promise.all([st(c).listTxns("2020-01-01", now), groupsFor().catch(() => st(c).listGroups()), st(c).categoryOptions(), st(c).know()]);
+  const [rows, groups, categories, know] = await Promise.all([st(c).rows({ from: "2020-01-01", to: now }), groupsFor().catch(() => st(c).listGroups()), st(c).categoryOptions(), st(c).know()]);
   // The demo has no OpenAI key: it answers a few questions from the same tools, without a model.
   if (!c.env.OPENAI_API_KEY) return askOffline({ rows, groups, categories, know, today: now }, question);
   try {
@@ -82,9 +81,9 @@ route(
     let tripId: string | null = null;
     if (newGroup) {
       // A new trip from Ask is a trip tag.
-      const db = engineStore(c.env).db;
-      const existing = (await listTrips(db)).find((t) => t.name.toLowerCase() === newGroup.toLowerCase());
-      tripId = existing?.id ?? (await createTrip(db, { name: newGroup })).id;
+      const t = engineStore(c.env);
+      const existing = (await t.listTrips()).find((x) => x.name.toLowerCase() === newGroup.toLowerCase());
+      tripId = existing?.id ?? (await t.createTrip({ name: newGroup })).id;
     }
     const rows: Txn[] = [];
     const errors: string[] = [];

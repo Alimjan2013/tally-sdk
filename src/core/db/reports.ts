@@ -3,7 +3,6 @@
  */
 import { daysBefore } from "../util";
 import { fetchRates } from "../balances";
-import { listRecurring } from "../engine/engine";
 import { buildMonthlyReport, monthEnd, addMonths, type MonthlyReport } from "../monthly-report";
 import { recordFromSummary, worthOn, worthSeries, type RecordedDay } from "../networth";
 import { summarizeSubscriptions, type SubscriptionSummary } from "../subscriptions";
@@ -12,7 +11,7 @@ import type { NeonStore } from "./neon-store";
 
 /** Subscriptions and fixed costs as of `today`, from the recurring table and 13 months of rows. */
 export async function loadSubscriptions(store: NeonStore, today: string): Promise<SubscriptionSummary> {
-  const [recurring, rows, know] = await Promise.all([listRecurring(store.db), store.listTxns(daysBefore(today, 400), today), store.know()]);
+  const [recurring, rows, know] = await Promise.all([store.listRecurring(), store.rows({ from: daysBefore(today, 400), to: today }), store.know()]);
   return summarizeSubscriptions(recurring, rows, today, undefined, know.tags);
 }
 
@@ -70,12 +69,12 @@ export async function makeMonthlyReport(store: NeonStore, month: string, now = n
   const from = jan < back ? jan : back;
   // Subscriptions as they looked at the end of the month, so "stopped" and "next" fit the month.
   const [rows, recurring, netWorth, know] = await Promise.all([
-    store.listTxns(from, end),
-    listRecurring(store.db),
+    store.rows({ from: from, to: end }),
+    store.listRecurring(),
     worthForMonth(store, month, today, f).catch(() => null),
     store.know(),
   ]);
-  const subRows = await store.listTxns(daysBefore(end, 400), end);
+  const subRows = await store.rows({ from: daysBefore(end, 400), to: end });
   const subs = summarizeSubscriptions(recurring, subRows, end, undefined, know.tags);
   return buildMonthlyReport({ month, rows, subscriptions: subs.items, netWorth, now, know });
 }

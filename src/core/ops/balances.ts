@@ -2,33 +2,32 @@
 import { accountData, rowBalanceNames, type AccountDef } from "../accounts";
 import { fetchRates, makeSnapshot, oldestBase, summarize, type BalanceRow, type Snapshot, type StatementBalance } from "../balances";
 import { accountsFrom } from "../know";
-import type { Db } from "./client";
-import { load, write } from "./core";
+import type { Ledger } from "../view";
 import { judge, thingInsert, thingsOf } from "../view";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function balanceStore(db: Db, f?: typeof fetch) {
+export function balanceOps(io: Ledger, f?: typeof fetch) {
   async function listSnapshots(): Promise<Snapshot[]> {
-    return [...(await load(db)).snapshots].sort((a, b) => a.date.localeCompare(b.date) || a.created.localeCompare(b.created));
+    return [...(await io.load()).snapshots].sort((a, b) => a.date.localeCompare(b.date) || a.created.localeCompare(b.created));
   }
 
   /** Your accounts (account things). A new user has none until they add some. */
   async function listAccounts(): Promise<AccountDef[]> {
-    return accountsFrom((await load(db)).things);
+    return accountsFrom((await io.load()).things);
   }
 
   /** Adds an account, or changes the one with the same name (its place in the list stays). */
   async function saveAccount(a: AccountDef): Promise<AccountDef> {
-    const things = thingsOf(await load(db), "account");
+    const things = thingsOf(await io.load(), "account");
     const cur = things.find((t) => t.name === a.name);
     const sort = cur?.data.sort ?? Math.max(0, ...things.map((t) => Number(t.data.sort ?? 0))) + 1;
-    await write(db, [thingInsert({ type: "account", key: a.name, name: a.name, data: accountData(a, sort) })]);
+    await io.write([thingInsert({ type: "account", key: a.name, name: a.name, data: accountData(a, sort) })]);
     return (await listAccounts()).find((x) => x.name === a.name)!;
   }
 
   async function listBalanceRows(from: string): Promise<BalanceRow[]> {
-    const l = await load(db);
+    const l = await io.load();
     const names = new Set(rowBalanceNames(await listAccounts()));
     const facts = new Map(l.core.facts.map((x) => [x.id, x]));
     return l.rows
@@ -44,8 +43,8 @@ export function balanceStore(db: Db, f?: typeof fetch) {
 
   async function createSnapshot(s: Omit<Snapshot, "id" | "created">): Promise<Snapshot> {
     const id = crypto.randomUUID();
-    await write(db, [{ op: "addFact", fact: { id, type: "balance", source: s.source, account: s.account, date: s.date, amount: s.balance, currency: s.currency, data: snapData(s) } }]);
-    return (await load(db)).snapshots.find((x) => x.id === id)!;
+    await io.write([{ op: "addFact", fact: { id, type: "balance", source: s.source, account: s.account, date: s.date, amount: s.balance, currency: s.currency, data: snapData(s) } }]);
+    return (await io.load()).snapshots.find((x) => x.id === id)!;
   }
 
   return {
@@ -59,10 +58,10 @@ export function balanceStore(db: Db, f?: typeof fetch) {
     },
     createSnapshot,
     async archiveSnapshot(id: string, archived: boolean): Promise<Snapshot> {
-      const l = await load(db);
+      const l = await io.load();
       if (!UUID.test(id) || !l.core.facts.some((x) => x.id === id && x.type === "balance")) throw new Error("that is not a balance snapshot");
-      await write(db, [judge({ id, field: "ignore", value: archived ? true : null, by: "you" })]);
-      const fact = (await load(db)).core.facts.find((x) => x.id === id)!;
+      await io.write([judge({ id, field: "ignore", value: archived ? true : null, by: "you" })]);
+      const fact = (await io.load()).core.facts.find((x) => x.id === id)!;
       return { id, account: fact.account as Snapshot["account"], date: fact.date, balance: fact.amount ?? 0, currency: fact.currency, source: fact.source as Snapshot["source"], expected: fact.data.expected ?? null, gap: fact.data.gap ?? null, note: fact.data.note ?? "", created: fact.created };
     },
     async saveStatementBalances(found: StatementBalance[], dryRun = false) {
@@ -79,7 +78,7 @@ export function balanceStore(db: Db, f?: typeof fetch) {
         const changedBalance = !!dup && Math.abs(dup.balance - x.balance) >= 0.005;
         if (!dryRun && !dup) snaps.push(await createSnapshot(snap));
         else if (!dryRun && changedBalance) {
-          await write(db, [{ op: "setFact", id: dup!.id, set: { amount: snap.balance, data: snapData({ ...snap, note: dup!.note }) } }]);
+          await io.write([{ op: "setFact", id: dup!.id, set: { amount: snap.balance, data: snapData({ ...snap, note: dup!.note }) } }]);
           Object.assign(dup!, { balance: snap.balance, expected: snap.expected, gap: snap.gap });
         }
         out.push({ ...snap, saved: !dryRun && (!dup || changedBalance) });

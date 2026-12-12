@@ -5,7 +5,7 @@
  * holds no "your part" and no "owed to you".
  */
 import { r2 } from "./util";
-import { defineEntity, f } from "./db/entity";
+import { defineEntity, f } from "./entity";
 import { isExpense, isPayback, myAmount, type Txn } from "./report";
 
 export interface Group {
@@ -60,3 +60,5 @@ const group = defineEntity<Group, GroupInput>({
   fields: { name: f.name(200), date: f.day("date"), notes: f.text("notes") },
 });
 export const validateGroup = group.validate;
+export const createGroup = group.create;
+export const updateGroup = group.update;

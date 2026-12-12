@@ -11,12 +11,22 @@
  */
 import { acc, accountData, type AccountDef } from "./accounts";
 import { accountsFrom } from "./know";
-import { currentOf, project, type Core, type Thing } from "./project";
-import { buildReport, categoryTags, type CategoryAnswer, type MonthReport, type Report, type Txn } from "./report";
+import type { Core, Thing } from "./project";
+import { buildReport, categoryTags, type CategoryAnswer, type MonthReport, type Report } from "./report";
 import type { Rule } from "./rule-engine";
 import { stepContext, type StepContext } from "./steps/context";
 import { importStep, type ImportRow } from "./steps/import";
-import { runPipeline, type StepName } from "./pipeline";
+import { runPipeline, runStep, type StepName } from "./pipeline";
+import { viewOf, type Ledger, type Loaded } from "./view";
+import { rowOps } from "./ops/rows";
+import { receiptOps } from "./ops/receipts";
+import { balanceOps } from "./ops/balances";
+import { settingsOps } from "./ops/settings";
+import { debtOps } from "./ops/debts";
+import { decisionOps } from "./ops/decisions";
+import { createPerson, listPeople, loadJoint, updatePerson, type Person, type PersonInput } from "./people";
+import { createTrip, deleteTrip, listTrips, tagRows, updateTrip, type TripInput } from "./trips";
+import type { Debt } from "./debts";
 import type { Asker } from "./steps/model";
 import type { Change, NewThing, Store } from "./store";
 
@@ -71,65 +81,100 @@ export interface TallyOptions {
   ask?: Asker;
   /** For exchange rates (receipts in another currency). */
   fetch?: typeof fetch;
+  /** "keep": import lines of accounts you haven't told tally about (the Worker, where accounts can come later). Default: throw. */
+  unknownAccounts?: "throw" | "keep";
 }
 
 export function createTally(o: TallyOptions) {
   const { store } = o;
   const ctx = (): StepContext => stepContext({ today: o.today?.(), id: o.id });
-  const view = async () => {
-    const core: Core = await store.load();
-    return { core, rows: project(core).rows };
+  // The projected core, worked out again only when the store hands back a different core (after a write).
+  let seen: { core: Core; view: Loaded } | null = null;
+  const io: Ledger = {
+    async load() {
+      const core = await store.load();
+      if (seen?.core !== core) seen = { core, view: viewOf(core) };
+      return seen.view;
+    },
+    write: (changes) => (changes.length ? store.apply(changes) : Promise.resolve()),
   };
+  const rowsOps = rowOps(io);
+  const settings = settingsOps(io);
 
   return {
     store,
+    ...rowsOps,
+    ...receiptOps(io, o.fetch, rowsOps),
+    ...balanceOps(io, o.fetch),
+    ...settings,
+    ...debtOps(io),
+    ...decisionOps(io, settings.listRules),
+    listPeople: () => listPeople(io),
+    createPerson: (input: PersonInput) => createPerson(io, input),
+    updatePerson: (id: string, input: PersonInput) => updatePerson(io, id, input),
+    loadJoint: (months?: number) => loadJoint(io, months),
+    listTrips: (debts?: Debt[], people?: Person[]) => listTrips(io, debts, people),
+    createTrip: (input: TripInput) => createTrip(io, input),
+    updateTrip: (id: string, input: TripInput) => updateTrip(io, id, input),
+    deleteTrip: (id: string) => deleteTrip(io, id),
+    tagRows: (tripId: string | null, ids: string[]) => tagRows(io, tripId, ids),
 
     /** Tell tally about your accounts, categories, people and rules. */
-    tell: async (t: Telling) => store.apply(tellingChanges(t, (await store.load()).things)),
+    tell: async (t: Telling) => io.write(tellingChanges(t, (await io.load()).things)),
 
-    /** Bank lines in, as facts (nothing decided yet). Lines tally already has are left out. Every line's account must be one you told tally about. */
+    /**
+     * Bank lines in, as facts (nothing decided yet). Lines tally already has are left out. Every line's account
+     * must be one you told tally about (unless `unknownAccounts: "keep"`). Saved 100 lines at a time: a chunk that fails is listed in `errors`.
+     */
     async import(rows: ImportRow[]) {
-      const core = await store.load();
-      const known = new Set(accountsFrom(core.things).map((a) => a.name));
+      const { core, things } = await io.load();
+      const known = new Set(accountsFrom(things).map((a) => a.name));
       const unknown = [...new Set(rows.map((r) => r.account).filter((a) => !known.has(a)))];
-      if (unknown.length) throw new Error(`Unknown account ${unknown.map((a) => `"${a}"`).join(", ")}: tell tally about it first (tell({ accounts }))`);
+      if (unknown.length && o.unknownAccounts !== "keep") throw new Error(`Unknown account ${unknown.map((a) => `"${a}"`).join(", ")}: tell tally about it first (tell({ accounts }))`);
       const { perRow, skipped } = importStep(core, rows, ctx());
-      await store.apply(perRow.flat());
-      return { created: perRow.length, skipped };
+      const errors: string[] = [];
+      let created = 0;
+      for (let i = 0; i < perRow.length; i += 100) {
+        const chunk = perRow.slice(i, i + 100);
+        try {
+          await io.write(chunk.flat());
+          created += chunk.length;
+        } catch (e) {
+          const first = chunk[0]![0]!;
+          errors.push(`${first.op === "addFact" ? first.fact.date : ""}…: ${(e as Error).message}`);
+        }
+      }
+      return { created, skipped, errors };
     },
 
     /**
-     * Decide what nobody has decided yet: the whole pipeline (core/pipeline.ts; the model step asks a
-     * model only with `ask`). Amounts are counted in EUR: a line in another currency with no EUR value can't be counted, so
+     * Decide what nobody has decided yet: the whole pipeline (core/pipeline.ts; the model step asks a model only
+     * with `ask`). Amounts are counted in EUR: a line in another currency with no EUR value can't be counted, so
      * it is marked for review (never left out silently) and listed in `noEurValue`.
      */
-    async run(only?: { steps?: readonly StepName[]; from?: string }) {
-      const c = ctx();
-      const steps = await runPipeline(store, { ...c, ask: o.ask, fetch: o.fetch, ...only });
-      const core = await store.load();
-      const current = currentOf(core.judgments);
-      const open = project(core).rows.filter((r) => r.amountEur === null && !current("fact", r.id, "review")?.value);
-      await store.apply(open.flatMap((r): Change[] => [
+    async run(only?: { steps?: readonly StepName[]; from?: string | null }) {
+      const steps = await runPipeline(store, { ...ctx(), ask: o.ask, fetch: o.fetch, ...only });
+      const l = await io.load();
+      const open = l.rows.filter((r) => r.amountEur === null && !l.current("fact", r.id, "review")?.value);
+      await io.write(open.flatMap((r): Change[] => [
         { op: "judge", judgment: { of: r.id, field: "review", value: true, by: "rule", reason: "No EUR value" } },
         { op: "judge", judgment: { of: r.id, field: "notes", value: [r.notes, `No EUR value for this ${r.origCurrency ?? ""} line: give its EUR amount to count it`].filter(Boolean).join(" · "), by: "rule" } },
       ]));
       return { ...steps, noEurValue: open.length };
     },
 
-    /** The rows as tally sees them now, optionally only those from..to ("YYYY-MM-DD", both included). */
-    async rows(range: { from?: string; to?: string } = {}): Promise<Txn[]> {
-      return (await view()).rows.filter((r) => (!range.from || r.date >= range.from) && (!range.to || r.date <= range.to));
-    },
+    /** One pipeline step now; with dryRun its changes are worked out and reported, not applied. */
+    step: <N extends StepName>(name: N, only: { from?: string | null } = {}, dryRun = false) => runStep(store, name, { ...ctx(), ask: o.ask, fetch: o.fetch, ...only }, dryRun),
 
     /** Your money by month: income, spending after shares and paybacks, saving. One month when given ("YYYY-MM"). */
     async report<M extends string | undefined = undefined>(month?: M): Promise<M extends string ? MonthReport | undefined : Report> {
-      const { core, rows } = await view();
-      const report = buildReport(rows, { tags: categoryTags(core.things), accounts: accountsFrom(core.things) });
+      const { rows, things } = await io.load();
+      const report = buildReport(rows, { tags: categoryTags(things), accounts: accountsFrom(things) });
       return (month ? report.months.find((m) => m.month === month) : report) as M extends string ? MonthReport | undefined : Report;
     },
 
     /** Take back a decision (every judgment in its batch); what was decided before speaks again. */
-    undo: (batch: string) => store.apply([{ op: "undoBatch", batch }]),
+    undo: (batch: string) => io.write([{ op: "undoBatch", batch }]),
   };
 }
 

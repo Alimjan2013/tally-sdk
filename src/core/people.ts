@@ -6,9 +6,8 @@
  * its expense rows paid; your part is each row's share (a split lowers it).
  */
 import { r2 } from "./util";
-import type { Db } from "./db/client";
-import { defineEntity, f } from "./db/entity";
-import { load } from "./db/core";
+import { defineEntity, f } from "./entity";
+import type { Ledger } from "./view";
 import { bankText, isTransfer, type Txn } from "./report";
 import { isJoint, type AccountDef } from "./accounts";
 import { accountsFrom } from "./know";
@@ -53,8 +52,8 @@ export const updatePerson = person.update;
 
 const ORDER = ["me", "partner", "family", "friend"];
 
-export async function listPeople(db: Db): Promise<Person[]> {
-  return (await person.list(db)).sort((a, b) => +a.archived - +b.archived || ORDER.indexOf(a.relation) - ORDER.indexOf(b.relation) || a.name.localeCompare(b.name));
+export async function listPeople(io: Ledger): Promise<Person[]> {
+  return (await person.list(io)).sort((a, b) => +a.archived - +b.archived || ORDER.indexOf(a.relation) - ORDER.indexOf(b.relation) || a.name.localeCompare(b.name));
 }
 
 // ---------- the joint account ----------
@@ -130,11 +129,11 @@ export function jointSplit(rows: Txn[], people: Person[], ownOut: OwnOutflow[], 
   return out;
 }
 
-export async function loadJoint(db: Db, months = 12): Promise<JointSplit> {
+export async function loadJoint(io: Ledger, months = 12): Promise<JointSplit> {
   const since = new Date();
   since.setUTCMonth(since.getUTCMonth() - months + 1, 1);
   const from = since.toISOString().slice(0, 10);
-  const l = await load(db);
+  const l = await io.load();
   const accounts = accountsFrom(l.things);
   const joint = (a: string | null) => isJoint(a, accounts);
   const rows = l.rows.filter((t) => joint(t.account) && t.date >= from);
@@ -142,5 +141,5 @@ export async function loadJoint(db: Db, months = 12): Promise<JointSplit> {
   const out = l.rows
     .filter((t) => t.account && !joint(t.account) && t.kind === "Move" && !t.to && (t.amountEur ?? 0) < 0 && t.date >= dayBefore)
     .map(({ id, date, amountEur }) => ({ id, date, amountEur }));
-  return jointSplit(rows, await listPeople(db), out, accounts);
+  return jointSplit(rows, await listPeople(io), out, accounts);
 }

@@ -1,51 +1,38 @@
 /** Bank rows: list, change, import and pair transfers; related-row groups. */
-import { summarizeGroup, type Group, type GroupInput, type GroupSummary } from "../groups";
+import { createGroup, summarizeGroup, toGroup, updateGroup, type GroupInput, type GroupSummary } from "../groups";
 import type { TxnPatch } from "../ledger";
 import type { Txn } from "../report";
 import { knowFrom } from "../know";
 import { savingsAccount } from "../rule-engine";
 import type { RawRow } from "../types";
-import type { Db } from "./client";
 import type { Change } from "../store";
 import { setRow, swapEvent } from "../row-change";
-import { load, write } from "./core";
-import { decisions, judgeFields, thingInsert, thingUpdate, thingsOf, undoBatch } from "../view";
-import { alreadyHave, importStep, type ImportRow } from "../steps/import";
-import { stepContext } from "../steps/context";
+import type { Ledger } from "../view";
+import { decisions, judgeFields, thingInsert, thingsOf, undoBatch } from "../view";
+import { alreadyHave } from "../steps/import";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function rowStore(db: Db) {
+export function rowOps(io: Ledger) {
   async function getTxn(id: string): Promise<Txn | null> {
-    return (await load(db)).rows.find((r) => r.id === id) ?? null;
+    return (await io.load()).rows.find((r) => r.id === id) ?? null;
   }
 
-  async function listTxns(from: string, to: string): Promise<Txn[]> {
-    return (await load(db)).rows.filter((r) => r.date >= from && r.date <= to);
-  }
-
-  const groupOf = (t: { id: string; name: string; data: Record<string, any> }): Group => ({ id: t.id, name: t.name, date: t.data.date ?? null, notes: t.data.notes ?? "" });
-
-  async function saveGroup(id: string | null, input: GroupInput): Promise<Group> {
-    const l = await load(db);
-    const cur = id ? thingsOf(l, "event").find((t) => t.id === id && t.data.kind === "group") : undefined;
-    if (id && !cur) throw new Error("No such group.");
-    const data = { kind: "group", date: input.date !== undefined ? input.date : (cur?.data.date ?? null), notes: input.notes ?? cur?.data.notes ?? "" };
-    const newId = id ?? crypto.randomUUID();
-    await write(db, [cur ? thingUpdate(newId, { name: input.name, data }) : thingInsert({ id: newId, type: "event", name: input.name!, data })]);
-    return groupOf(thingsOf(await load(db), "event").find((t) => t.id === newId)!);
+  /** The rows as tally sees them now, optionally only those from..to ("YYYY-MM-DD", both included). */
+  async function rows(range: { from?: string; to?: string } = {}): Promise<Txn[]> {
+    return (await io.load()).rows.filter((r) => (!range.from || r.date >= range.from) && (!range.to || r.date <= range.to));
   }
 
   return {
     getTxn,
-    listTxns,
+    rows,
     async categoryOptions() {
-      const l = await load(db);
+      const l = await io.load();
       return [...new Set([...thingsOf(l, "category").map((t) => t.name), ...l.rows.map((r) => r.category).filter((c): c is string => !!c)])].sort();
     },
 
     async updateTxn(id: string, patch: TxnPatch) {
-      const l = await load(db);
+      const l = await io.load();
       const before = l.rows.find((r) => r.id === id);
       if (!before) throw new Error("not found");
       if (patch.group && !UUID.test(patch.group)) throw new Error("bad group id");
@@ -82,43 +69,24 @@ export function rowStore(db: Db) {
         stmts.push(...judgeFields({ id, by: "you", batch, confidence: 1, reason: "Your answer" }, said), ...setRow(l, before, rest, "you"));
       } else stmts.push(...setRow(l, before, next, "you"));
       if (patch.category && !thingsOf(l, "category").some((t) => t.name === patch.category)) stmts.push(thingInsert({ type: "category", key: patch.category, name: patch.category }));
-      await write(db, stmts);
+      await io.write(stmts);
       return (await getTxn(id))!;
     },
 
-    alreadyHave: async (rows: RawRow[]) => alreadyHave((await load(db)).core, rows),
+    alreadyHave: async (rows: RawRow[]) => alreadyHave((await io.load()).core, rows),
 
-    /**
-     * Bank lines in, as facts: what the bank said, nothing decided. The rules step of the pipeline decides them
-     * (see core/pipeline.ts). A row that already carries a decision (demo data, tests) keeps it, made by "import".
-     */
-    async importRows(rows: ImportRow[]) {
-      const { perRow, skipped } = importStep((await load(db)).core, rows, stepContext());
-      const errors: string[] = [];
-      let created = 0;
-      for (let i = 0; i < perRow.length; i += 100) {
-        const chunk = perRow.slice(i, i + 100);
-        try {
-          await write(db, chunk.flat());
-          created += chunk.length;
-        } catch (e) {
-          const first = chunk[0]![0]!;
-          errors.push(`${first.op === "addFact" ? first.fact.date : ""}…: ${(e as Error).message}`);
-        }
-      }
-      return { created, skipped, errors };
-    },
+
 
 
     async listGroups(): Promise<GroupSummary[]> {
-      const l = await load(db);
-      const groups = thingsOf(l, "event").filter((t) => t.data.kind === "group").map(groupOf);
+      const l = await io.load();
+      const groups = thingsOf(l, "event").filter((t) => t.data.kind === "group").map(toGroup);
       return groups
         .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""))
         .map((g) => summarizeGroup(g, l.rows.filter((t) => t.group === g.id)));
     },
 
-    createGroup: (input: GroupInput) => saveGroup(null, input),
-    updateGroup: (id: string, input: GroupInput) => saveGroup(id, input),
+    createGroup: (input: GroupInput) => createGroup(io, input),
+    updateGroup: (id: string, input: GroupInput) => updateGroup(io, id, input),
   };
 }

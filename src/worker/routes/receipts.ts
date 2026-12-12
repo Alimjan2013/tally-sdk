@@ -72,7 +72,7 @@ receiptsRoutes.post("/receipts/read", async (c) => {
   const receipt = { ...read, fileKey };
   const date = receipt.date ?? today;
   const before = receipt.date ? 4 : GUESSED_DAYS_BEFORE; // no date on it: the payment may be weeks old
-  const rows = await st(c).listTxns(addDays(date, -before), addDays(date, 4));
+  const rows = await st(c).rows({ from: addDays(date, -before), to: addDays(date, 4) });
   const rate = await fxRate(receipt.currency, date);
   const candidates = findCandidates(rows, date, receipt.total, 8, { currency: receipt.currency, rate, incoming: receipt.incoming, anyKind: receipt.kind === "transfer", daysBefore: before });
   // Tell the UI which of the likely rows already have items, so a receipt isn't saved twice.

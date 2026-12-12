@@ -1,16 +1,13 @@
 /**
- * The tally ledger on the core model (facts, judgments, things; see core.ts). Reads project the user's core;
- * every change is a new judgment (or a new fact from outside), made by you or by the step that decided.
+ * The Worker's tally: `createTally` on one user's Postgres (through `dbStore`, so every module in a request
+ * shares one read of the core), plus what only the Worker has: the database handle and AI receipt reading.
  */
 import { autoReceiptWith, type AutoOptions, type AutoResult, type OpenAIOptions, type ReceiptInput } from "../receipts";
+import { createTally } from "../tally";
 import type { Db } from "./client";
-import { rowStore } from "./store-rows";
-import { settingsStore } from "./store-settings";
-import { balanceStore } from "./store-balances";
-import { receiptStore } from "./store-receipts";
+import { dbStore } from "./core";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 
 export interface NeonStoreOptions {
   fetch?: typeof fetch;
@@ -20,17 +17,12 @@ export interface NeonStoreOptions {
 export type NeonStore = ReturnType<typeof neonStore>;
 
 export function neonStore(db: Db, opts: NeonStoreOptions = {}) {
-  const f = opts.fetch;
-  const rows = rowStore(db);
   const store = {
+    ...createTally({ store: dbStore(db), fetch: opts.fetch, unknownAccounts: "keep" }),
     db,
-    fetch: f,
+    fetch: opts.fetch,
     /** True when `id` looks like a row id (uuid). */
     isId: (id: string) => UUID.test(id),
-    ...rows,
-    ...settingsStore(db),
-    ...balanceStore(db, f),
-    ...receiptStore(db, f, rows),
     autoReceipt: (ai: OpenAIOptions, input: ReceiptInput, o?: AutoOptions): Promise<AutoResult> => autoReceiptWith(store, ai, input, o),
   };
   return store;
