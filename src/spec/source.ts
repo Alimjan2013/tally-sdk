@@ -43,13 +43,3 @@ export interface Source {
   /** The closing balance(s) the file states, if the source has any. */
   doBalances?(text: string): StatementBalance[];
 }
-
-/**
- * Middleware reshapes raw lines before anything else sees them (strip a prefix the bank adds, fix a
- * date format). It must not decide anything: no kind, no category, no share, no dropping a row because
- * of whose it is. Those are rules, so that "why is this row here" and undo stay complete.
- */
-export interface SourceMiddleware {
-  name: string;
-  transformRows(rows: RawRow[]): RawRow[];
-}
