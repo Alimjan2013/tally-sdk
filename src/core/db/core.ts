@@ -9,7 +9,7 @@
  * A decision is the judgments one step made at once, sharing a `batch` id: undoing it marks them undone,
  * and whatever was decided before speaks again. No "before" values are kept: the history is the judgments.
  */
-import { decide, project, type Core, type Judgment, type Maker, type State, type SubjectType, type Thing } from "../project";
+import { currentOf, project, type Core, type Current, type Judgment, type Maker, type State, type SubjectType, type Thing } from "../project";
 import type { NewJudgment } from "../store";
 import type { Db, Statement } from "./client";
 import { loadCore } from "./core-store";
@@ -17,7 +17,7 @@ import { loadCore } from "./core-store";
 export interface Loaded extends State {
   core: Core;
   /** The deciding judgment for a (subject, field), or undefined. */
-  current(type: SubjectType, id: string, field: string): Judgment | undefined;
+  current: Current;
   things: Thing[];
 }
 
@@ -28,8 +28,7 @@ export function load(db: Db): Promise<Loaded> {
   let p = cache.get(db);
   if (!p) {
     p = loadCore(db).then((core) => {
-      const decided = decide(core.judgments);
-      return { ...project(core), core, things: core.things, current: (t, id, f) => decided.get(`${t}\u0000${id}\u0000${f}`) };
+      return { ...project(core), core, things: core.things, current: currentOf(core.judgments) };
     });
     p.catch(() => cache.delete(db));
     cache.set(db, p);

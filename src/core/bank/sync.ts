@@ -3,11 +3,11 @@
  * and balance snapshots. The bank rows go through the same import as a CSV statement.
  */
 import { addDays } from "../util";
+import { withoutCsvDuplicates } from "../dedupe";
 import type { Db } from "../db/client";
 import { load } from "../db/core";
 import type { Txn } from "../report";
 import type { Account, RawRow } from "../types";
-import type { Fact } from "../project";
 import { accountsFrom } from "../know";
 import { balanceTargets, ledgerTargets, pocketTargets, targetOf, type AccountDef } from "../accounts";
 import { type BalanceKey, type StatementBalance } from "../balances";
@@ -185,60 +185,6 @@ export async function removeConnection(db: Db, eb: EbClient | null, id: string) 
 // ---------- sync ----------
 
 
-/**
- * Wise's own reference for a row ("BALANCE-6534897086", "TRANSFER-2510528534", "CARD-4134015312"):
- * the Wise CSV keeps it in the import id (wise|EUR|<ref>|DEBIT), the bank API in the entry id
- * (eb|Wise|<account>.<ref>). The API lists a transfer's fee as FEE-<ref>; the CSV folds it into the transfer.
- */
-export function wiseRef(importId: string | null | undefined): string | null {
-  if (!importId) return null;
-  const ref = importId.startsWith("eb|Wise|") ? importId.slice(8).replace(/^[^.]*\./, "") : importId.startsWith("wise|") ? importId.split("|")[2] : null;
-  return ref ? ref.replace(/^FEE-/, "") : null;
-}
-
-/**
- * Drops bank rows that are already in tally from a CSV or screenshot import: the same Wise reference,
- * or the same account and amount within 3 days (a statement may show the purchase day, the bank API the
- * booking day). Each statement row stands in for one bank row, the closest in date.
- */
-export function withoutCsvDuplicates(rows: RawRow[], existing: { date: string; amount: number; importId?: string | null }[], days = 3): RawRow[] {
-  const left = existing.map((e) => ({ ...e, used: false }));
-  const refs = new Set(existing.map((e) => wiseRef(e.importId)).filter(Boolean));
-  const dist = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86400_000;
-  return rows.filter((r) => {
-    const ref = wiseRef(r.importId);
-    if (ref && refs.has(ref)) return false;
-    let best: (typeof left)[number] | null = null;
-    for (const e of left) {
-      if (e.used || Math.abs(e.amount - r.amount) > 0.005 || dist(e.date, r.date) > days) continue;
-      if (!best || dist(e.date, r.date) < dist(best.date, r.date)) best = e;
-    }
-    if (best) best.used = true;
-    return !best;
-  });
-}
-
-/**
- * The other direction: statement rows (a CSV, a screenshot) that the bank sync already brought in. Same test
- * as withoutCsvDuplicates, against the synced lines of the same account. Returns the import ids to skip, so
- * the preview can show them as already there and the import leaves them out.
- */
-export function alreadySynced(rows: RawRow[], facts: Fact[], days = 3): Set<string> {
-  const out = new Set<string>();
-  const statement = rows.filter((r) => !r.importId.startsWith("eb|"));
-  for (const account of new Set(statement.map((r) => r.account))) {
-    const mine = statement.filter((r) => r.account === account);
-    const dates = mine.map((r) => r.date).sort();
-    const [from, to] = [addDays(dates[0], -days), addDays(dates.at(-1)!, days)];
-    const synced = facts
-      .filter((f) => f.type === "bank" && f.account === account && (f.externalId ?? "").startsWith("eb|") && f.date >= from && f.date <= to)
-      .map((f) => ({ date: f.date, amount: (f.data.origAmount ?? f.amount) as number, importId: f.externalId }))
-      .filter((e) => e.amount != null);
-    const kept = new Set(withoutCsvDuplicates(mine, synced, days));
-    for (const r of mine) if (!kept.has(r)) out.add(r.importId);
-  }
-  return out;
-}
 
 export interface SyncDeps {
   db: Db;

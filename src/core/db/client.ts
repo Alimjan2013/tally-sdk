@@ -72,3 +72,22 @@ export function splitSql(file: string): string[] {
   out.push(file.slice(start));
   return out.map((s) => s.replace(/^\s*--.*$/gm, "").trim()).filter(Boolean);
 }
+
+/** The Db interface over PGlite (Postgres in memory or in a local folder), or anything with its query and transaction. */
+export function pgliteDb(pg: {
+  query(text: string, params?: any[]): Promise<{ rows: unknown[] }>;
+  transaction<T>(fn: (tx: { query(text: string, params?: any[]): Promise<{ rows: unknown[] }> }) => Promise<T>): Promise<T>;
+}): Db {
+  const run = async (statements: Statement[]) => {
+    const out: any[][] = [];
+    await pg.transaction(async (tx) => {
+      for (const s of statements) out.push((await tx.query(s.text, (s.params ?? []) as any[])).rows as any[]);
+    });
+    return out;
+  };
+  return {
+    query: async (text, params = []) => (await pg.query(text, params as any[])).rows as any[],
+    transaction: async (statements) => void (await run(statements)),
+    batch: run,
+  };
+}

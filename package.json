@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./worker": "./src/worker.ts",
     "./postgres": "./src/postgres.ts",
+    "./sources": "./src/sources/public.ts",
     "./plugins/notion-mirror": "./src/plugins/notion-mirror/index.ts",
     "./package.json": "./package.json"
   },

@@ -9,7 +9,7 @@
  *   { list: "savings", order, pattern, account }   text -> savings account ("@savings" in a row rule)
  */
 import { rowToAccount, type AccountDef } from "./accounts";
-import { aliasHit } from "./people";
+import { aliasHit } from "./names";
 import { namesMatcher, type Know, type Rule } from "./rule-engine";
 import type { Thing } from "./project";
 import { categoryTags } from "./report";

@@ -45,11 +45,13 @@ export function changeStatement(ch: Change): Statement | null {
   }
 }
 
+export const changeStatements = (changes: Change[]): Statement[] => changes.map(changeStatement).filter((s): s is Statement => !!s);
+
 export function postgresStore(db: Db): Store {
   return {
     load: () => loadCore(db),
     apply: async (changes) => {
-      const stmts = changes.map(changeStatement).filter((s): s is Statement => !!s);
+      const stmts = changeStatements(changes);
       if (stmts.length) await db.transaction(stmts);
     },
   };

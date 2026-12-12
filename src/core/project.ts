@@ -117,6 +117,14 @@ export function decide(judgments: Judgment[]): Map<string, Judgment> {
   return out;
 }
 
+/** The deciding judgment for a (subject, field), or undefined. */
+export type Current = (type: SubjectType, id: string, field: string) => Judgment | undefined;
+
+export function currentOf(judgments: Judgment[]): Current {
+  const decided = decide(judgments);
+  return (t, id, f) => decided.get(key(t, id, f));
+}
+
 export function project({ facts, judgments, things }: Core): State {
   const decided = decide(judgments);
   const val = (id: string, field: string) => decided.get(key("fact", id, field))?.value ?? null;

@@ -1,5 +1,5 @@
 import { PGlite } from "@electric-sql/pglite";
-import { asUser, OWNER_ID, splitSql, type Db } from "../../src/core/db/client";
+import { asUser, OWNER_ID, pgliteDb, splitSql, type Db } from "../../src/core/db/client";
 import { MIGRATIONS } from "../../src/core/db/migrations";
 import { tellTally } from "./know";
 
@@ -19,22 +19,7 @@ export async function testDb(o: { empty?: boolean } = {}): Promise<Db & { pg: PG
 export async function rootTestDb(): Promise<Db & { pg: PGlite }> {
   const pg = new PGlite();
   for (const v of Object.keys(MIGRATIONS).sort()) await pg.exec(MIGRATIONS[v]!);
-  const db: Db & { pg: PGlite } = {
-    pg,
-    batch: async (statements) => {
-      const out: any[][] = [];
-      await pg.transaction(async (tx) => {
-        for (const s of statements) out.push((await tx.query(s.text, (s.params ?? []) as any[])).rows as any[]);
-      });
-      return out;
-    },
-    query: async (text, params = []) => (await pg.query(text, params as any[])).rows as any[],
-    transaction: async (statements) => {
-      await pg.transaction(async (tx) => {
-        for (const s of statements) await tx.query(s.text, (s.params ?? []) as any[]);
-      });
-    },
-  };
+  const db: Db & { pg: PGlite } = { ...pgliteDb(pg), pg };
   return db;
 }
 
