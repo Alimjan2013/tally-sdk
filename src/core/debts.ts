@@ -15,7 +15,7 @@ import { addDays } from "./util";
 import { r2 } from "./util";
 import type { Db } from "./db/client";
 import { judge, load, undoBatch, undoJudgment, write, type Loaded } from "./db/core";
-import { setRow } from "./db/neon-store";
+import { setRow } from "./db/row-change";
 import type { Maker } from "./project";
 import { bankText, type Txn } from "./report";
 import { PERSON } from "./types";

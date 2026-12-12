@@ -1,9 +1,8 @@
 import { Hono } from "hono";
 import { load } from "../../core/db/core";
-import { isJoint } from "../../core/accounts";
-import { createPerson, jointSplit, listPeople, loadJoint, updatePerson, validatePerson, type Person } from "../../core/people";
-import { createTrip, deleteTrip, listTrips, summarizeTrip, tagRows, updateTrip, validateTrip } from "../../core/trips";
-import { addManual, assignRow, balances, listDebts, removeDebt, settleRepayments, splitRow, splitTrip, type Debt, type SplitInput } from "../../core/debts";
+import { createPerson, listPeople, loadJoint, updatePerson, validatePerson } from "../../core/people";
+import { createTrip, deleteTrip, listTrips, tagRows, updateTrip, validateTrip } from "../../core/trips";
+import { addManual, assignRow, balances, listDebts, removeDebt, settleRepayments, splitRow, splitTrip, type SplitInput } from "../../core/debts";
 import { engineStore, fail, UUID_RE, type AppType } from "../context";
 import { route } from "../route";
 

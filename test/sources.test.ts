@@ -1,4 +1,4 @@
-import { knowFor, tellTally } from "./helpers/know";
+import { tellTally } from "./helpers/know";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseStatement } from "../src/core/parsers";
@@ -11,7 +11,6 @@ import type { RawRow } from "../src/core/types";
 import { testDb } from "./helpers/pglite";
 
 const load = (f: string) => readFileSync(new URL(`./fixtures/${f}`, import.meta.url), "utf8");
-const know = knowFor({ self: /meikalainen|matti/i, partner: /virtanen|liisa/i });
 
 describe("sources", () => {
   it("every shipped source follows the v1 contract", () => {

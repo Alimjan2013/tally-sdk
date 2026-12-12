@@ -477,5 +477,3 @@ export async function mirrorToNotion(env: MirrorEnv, db: Db, opts: MirrorOptions
   return { dryRun, writes, done: left === 0, tables: result };
 }
 
-const summary = (res: Partial<Record<string, TableResult>>) =>
-  Object.fromEntries(Object.entries(res).map(([k, v]) => [k, { created: v!.created, updated: v!.updated, archived: v!.archived, left: v!.left, errors: v!.errors.length }]));

@@ -14,7 +14,7 @@ import type { GroupSummary } from "../../core/groups";
 import { KINDS } from "../../core/ledger";
 import { bankText, buildReport, categoryParts, isSaving, merchantKey, myAmount, type ReportKnow, type Txn } from "../../core/report";
 import type { Kind } from "../../core/types";
-import type { AskAnswer, AskRow, AskTurn, By, ChartData, Change, Filters, Measure, Patch, Proposal } from "./ask-types";
+import type { AskAnswer, AskRow, AskTurn, By, Change, Filters, Measure, Patch, Proposal } from "./ask-types";
 
 /** A group as Ask sees it. Trips (Neon) also carry the agreed share and who still owes. */
 export type AskGroup = GroupSummary & { /** A trip tag: its rows carry Txn.trip, not Txn.group. */ isTrip?: boolean; myShare?: number; members?: { name: string; share: number; repaid: number; owes: number }[] };
