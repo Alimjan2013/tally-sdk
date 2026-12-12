@@ -1,6 +1,6 @@
 # tally-sdk
 
-The finance core behind [tally](https://github.com/Alimjan2013/tally): it reads bank lines, decides what each one is with rules that are a user's own data, and works out what every row cost you after shares, refunds and debts. It runs on Cloudflare Workers with Postgres (Neon) and has no UI.
+The finance core behind [tally](https://github.com/Alimjan2013/tally): it reads bank lines, decides what each one is with rules that are a user's own data, and works out what every row cost you after shares, refunds and debts. It has no UI: use it from a script, an agent or your own app, keep data in memory or in Postgres (Neon, or PGlite in a local folder), and add the ready-made Cloudflare Worker when you want an HTTP API.
 
 Nothing personal is in the code. Accounts, people, merchants, categories and rules are rows a user adds, and a new user starts empty.
 
@@ -12,6 +12,43 @@ Nothing personal is in the code. Accounts, people, merchants, categories and rul
 ```
 
 Not on npm yet. Pin a commit (or a tag, once there are tags); `main` can change at any time.
+
+### Quick start: a bank CSV to a monthly report
+
+No database, no bundler: this runs as it is in Bun (`bun report.ts`). Any bank works: tell `csv` which columns hold what.
+
+```ts
+import { createTally, memoryStore } from "@is-ali/tally-sdk";
+import { csv } from "@is-ali/tally-sdk/sources";
+
+const tally = createTally({ store: memoryStore() });
+await tally.tell({
+  accounts: [{ name: "Main card" }],
+  rules: [ // first match wins
+    { id: "salary", when: { name: "salary", direction: "in" }, then: { kind: "Earn", category: "Salary" } },
+    { id: "spend", when: {}, then: { kind: "Spend", category: "@merchant", review: "noCategory" } },
+  ],
+  categoryRules: [{ pattern: "grocer", category: "Groceries" }, { pattern: "pizza", category: "Dining" }],
+});
+await tally.import(csv(await Bun.file("export.csv").text(), { account: "Main card", date: "Date", amount: "Amount", text: "Description" }));
+await tally.run();                          // decides every new line with your rules
+console.log(await tally.report("2026-11")); // { income, spending, saving, ... } after shares and paybacks
+```
+
+`csv` also takes `dateOrder: "dmy"`, `decimal: ","`, a `currency` column and an `amountOut` column for files that split money in and out. Importing the same file again adds nothing. `tally.rows()` lists the rows as decided, and `tally.undo(batch)` takes a decision back.
+
+To keep the data, swap the store; nothing else changes:
+
+```ts
+import { PGlite } from "@electric-sql/pglite";
+import { applyMigrations, asUser, MIGRATIONS, OWNER_ID, pgliteDb, postgresStore } from "@is-ali/tally-sdk/postgres";
+
+const db = pgliteDb(new PGlite("./my-money")); // Postgres in a local folder; on Neon use neonDb(url) in a Worker
+await applyMigrations(db, MIGRATIONS);         // safe to run every start
+const tally = createTally({ store: postgresStore(asUser(db, OWNER_ID)) });
+```
+
+`run()` runs the rules step today; transfer matching, receipts, settle-up and the model step move over next.
 
 Entry points:
 
@@ -47,8 +84,9 @@ The package ships TypeScript source, not built JavaScript, so it needs a runtime
 bank CSV / bank API (Enable Banking) / receipt photo or email
   source per bank format           src/sources, contract in src/spec/source.ts
   facts: lines as the bank said     src/core/ingest.ts
-  one pipeline of deciders          src/core/pipeline.ts
-    each writes judgments (newest wins, every one can be undone)
+  one pipeline of deciders          src/core/pipeline.ts, pure steps in src/core/steps
+    each returns changes: new judgments (newest wins, every one can be undone)
+  a store applies them              src/core/store.ts (memory), src/core/db/postgres-store.ts
   project facts + judgments + things into rows   src/core/project.ts
   reports: every number is a sum of parts       src/core/report.ts
 Postgres                            src/core/db, schema in src/core/db/migrations.ts
@@ -59,9 +97,10 @@ Each row gets one of three kinds: **Spend**, **Earn** or **Move** (a Move has a 
 | Folder | What's in it |
 |---|---|
 | `src/spec` | the Source contract (`SourceV1`) every bank reader follows |
-| `src/sources` | one reader per bank file format (Revolut, Wise, S-Pankki) |
-| `src/core` | rules, ingest, pipeline, report and share math, balances, debts, trips, receipts |
-| `src/core/db` | the Postgres store: `neon-store.ts` puts together `store-rows`, `store-receipts`, `store-balances` and `store-settings`; `row-change.ts` turns a row change into judgments; plus the migrations (`migrations.ts`: `0000_schema` is the whole schema, later changes are new numbered keys), their runner and backup |
+| `src/sources` | `csv.ts` reads any bank's CSV with your column map; presets for Revolut, Wise and S-Pankki files |
+| `src/core` | `tally.ts` (createTally), `store.ts` (Change, Store, memoryStore), rules, ingest, pipeline, report and share math, balances, debts, trips, receipts |
+| `src/core/steps` | pipeline steps as pure functions: core in, changes out (import and rules so far) |
+| `src/core/db` | Postgres: `postgres-store.ts` (the Store over Postgres), `neon-store.ts` (the Worker's store) puts together `store-rows`, `store-receipts`, `store-balances` and `store-settings`; `row-change.ts` turns a row change into judgments; plus the migrations (`migrations.ts`: `0000_schema` is the whole schema, later changes are new numbered keys), their runner and backup |
 | `src/worker` | `entry.ts` (createWorker: routes, email, cron), the Hono API (`api.ts` mounts one module per area in `routes/`), sign-in, ingest wiring, self-migrating schema |
 | `src/plugins` | optional: `ask` (questions about your money, OpenAI) and `notion-mirror` (read-only copy to Notion) |
 | `scripts` | `db-migrate.ts` and `seed-demo.ts`, run by hand with `DATABASE_URL` set |

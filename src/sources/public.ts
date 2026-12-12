@@ -1,0 +1,11 @@
+/**
+ * @is-ali/tally-sdk/sources: bank lines from files. `csv` reads any bank's CSV with your column map; the
+ * presets read Revolut, Wise and S-Pankki statements as they come. Safe anywhere, the browser included.
+ */
+export { csv, type CsvColumns } from "./csv";
+export { detectSource, getSource, SOURCES } from "./index";
+export { parseRevolut } from "../core/parsers/revolut";
+export { parseSPankki } from "../core/parsers/spankki";
+export { parseWise } from "../core/parsers/wise";
+export type { Source, SourceCapabilities } from "../spec/source";
+export type { RawRow } from "../core/types";

@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { DEMO_ACCOUNTS } from "../src/core/demo";
 import { recentAuto, undoDecision } from "../src/core/engine/engine";
-import { aliasHit, createPerson, jointSplit, updatePerson, type Person } from "../src/core/people";
+import { createPerson, jointSplit, updatePerson, type Person } from "../src/core/people";
+import { aliasHit } from "../src/core/names";
 import { createTrip, deleteTrip, listTrips, summarizeTrip, tagRows, validateTrip } from "../src/core/trips";
 import { addManual, assignRow, balances, listDebts, matchMoneyIn, removeDebt, settleRepayments, splitParts, splitTrip, splitRow, type Debt } from "../src/core/debts";
 import type { Txn } from "../src/core/report";

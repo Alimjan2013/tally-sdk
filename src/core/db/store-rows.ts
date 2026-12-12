@@ -5,11 +5,13 @@ import { PAYBACK_NOTE, planMatch, type MatchCandidate } from "../match";
 import type { Txn } from "../report";
 import { knowFrom } from "../know";
 import { savingsAccount } from "../rule-engine";
-import type { LedgerRow, RawRow } from "../types";
+import type { RawRow } from "../types";
 import type { Db, Statement } from "./client";
-import { decidedRow, setRow, swapEvent } from "./row-change";
+import { setRow, swapEvent } from "./row-change";
 import { decisions, judgeFields, load, thingInsert, thingUpdate, thingsOf, undoBatch, write } from "./core";
-import { alreadySynced } from "../bank/sync";
+import { alreadyHave, importStep, type ImportRow } from "../steps/import";
+import { stepContext } from "../steps/context";
+import { changeStatements } from "./postgres-store";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -75,13 +77,6 @@ export function rowStore(db: Db) {
     return groupOf(thingsOf(await load(db), "event").find((t) => t.id === newId)!);
   }
 
-  /** Import ids of these rows that tally already has: the same id, or (for a statement) the same line from the bank sync. */
-  async function alreadyHave(rows: RawRow[]) {
-    const facts = (await load(db)).core.facts;
-    const ids = new Set(facts.filter((x) => x.type === "bank" && x.externalId).map((x) => x.externalId!));
-    return new Set([...rows.filter((r) => ids.has(r.importId)).map((r) => r.importId), ...alreadySynced(rows, facts)]);
-  }
-
   return {
     getTxn,
     listTxns,
@@ -132,40 +127,27 @@ export function rowStore(db: Db) {
       return (await getTxn(id))!;
     },
 
-    alreadyHave,
+    alreadyHave: async (rows: RawRow[]) => alreadyHave((await load(db)).core, rows),
 
     /**
      * Bank lines in, as facts: what the bank said, nothing decided. The rules step of the pipeline decides them
      * (see core/pipeline.ts). A row that already carries a decision (demo data, tests) keeps it, made by "import".
      */
-    async importRows(rows: (RawRow & Partial<Pick<LedgerRow, "kind" | "category" | "to" | "share" | "needsReview" | "about">>)[]) {
-      const l = await load(db);
-      const existing = await alreadyHave(rows);
-      const fresh: typeof rows = [];
-      for (const r of rows) if (!existing.has(r.importId)) (existing.add(r.importId), fresh.push(r));
+    async importRows(rows: ImportRow[]) {
+      const { perRow, skipped } = importStep((await load(db)).core, rows, stepContext());
       const errors: string[] = [];
       let created = 0;
-      const cats = new Set(thingsOf(l, "category").map((t) => t.name));
-      for (let i = 0; i < fresh.length; i += 100) {
-        const chunk = fresh.slice(i, i + 100);
-        const stmts: Statement[] = [];
-        for (const r of chunk) {
-          const id = crypto.randomUUID();
-          const data = Object.fromEntries(Object.entries({ bankText: r.name || "(no description)", origAmount: r.amount, origCurrency: r.currency, fee: r.fee || null, bankType: r.bankType || null, bankNotes: (!r.kind && r.notes) || null }).filter(([, v]) => v != null && v !== ""));
-          stmts.push({
-            text: "insert into facts (id, type, source, external_id, account, date, amount, currency, data) values ($1, 'bank', 'import', $2, $3, $4, $5, 'EUR', $6::jsonb)",
-            params: [id, r.importId, r.account, r.date, r.amountEur, JSON.stringify(data)],
-          });
-          if (r.kind) stmts.push(...decidedRow(id, "import", { ...r, kind: r.kind }, cats));
-        }
+      for (let i = 0; i < perRow.length; i += 100) {
+        const chunk = perRow.slice(i, i + 100);
         try {
-          await write(db, stmts);
+          await write(db, changeStatements(chunk.flat()));
           created += chunk.length;
         } catch (e) {
-          errors.push(`${chunk[0].date}…: ${(e as Error).message}`);
+          const first = chunk[0]![0]!;
+          errors.push(`${first.op === "addFact" ? first.fact.date : ""}…: ${(e as Error).message}`);
         }
       }
-      return { created, skipped: rows.length - fresh.length, errors };
+      return { created, skipped, errors };
     },
 
     matchTransfers,
