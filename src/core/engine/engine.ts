@@ -8,8 +8,10 @@
  *
  * Whatever stays unsure goes to the Inbox with a recommended answer.
  */
-import type { Db, Statement } from "../db/client";
-import { decisions, judge, judgeFields, load, thingInsert, thingUpdate, thingsOf, undoBatch, write, type Decision, type Loaded } from "../db/core";
+import type { Db } from "../db/client";
+import type { Change } from "../store";
+import { load, write, type Loaded } from "../db/core";
+import { decisions, judge, judgeFields, thingInsert, thingUpdate, thingsOf, undoBatch, type Decision } from "../view";
 import type { NeonStore } from "../db/neon-store";
 import { setRow } from "../db/row-change";
 import type { Maker } from "../project";
@@ -197,7 +199,7 @@ export async function askModel(ai: AiOptions, rows: Txn[], categories: string[],
 }
 
 /** A sure answer about an open row: one decision that files it and takes it out of the Inbox. */
-const apply = (l: Loaded, t: Txn, v: { kind: Kind; category: string | null; to: string | null }, step: "history" | "model", confidence: number, reason: string): Statement[] => {
+const apply = (l: Loaded, t: Txn, v: { kind: Kind; category: string | null; to: string | null }, step: "history" | "model", confidence: number, reason: string): Change[] => {
   const batch = crypto.randomUUID();
   return [...judgeFields({ id: t.id, by: step, batch, confidence, reason }, v), ...setRow(l, t, { review: null }, step, { batch, confidence, reason })];
 };
@@ -283,7 +285,7 @@ export async function detectRecurring(db: Db, today = new Date().toISOString().s
   const l = await load(db);
   const found = findRecurring(l.rows.filter((t) => t.date >= since && t.kind === "Spend" && (t.amountEur ?? 0) <= 0), today, categoryTags(l.things));
   const known = new Map(thingsOf(l, "merchant").map((t) => [t.key, t]));
-  const stmts: Statement[] = found.map((f) => {
+  const stmts: Change[] = found.map((f) => {
     const cur = known.get(f.merchant);
     const was = cur?.data.recurring ?? {};
     const recurring = { ...was, amount: f.amount, amountSeen: was.amountSeen ?? f.amount, category: f.category, firstDate: was.firstDate ?? f.firstDate, lastDate: f.lastDate, nextDate: f.nextDate, hits: f.hits, status: was.status ?? "suggested" };

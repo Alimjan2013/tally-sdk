@@ -119,7 +119,7 @@ export async function deleteTrip(db: Db, id: string) {
   const l = await load(db);
   if (!l.things.some((t) => t.id === id && t.type === "event")) throw new Error("No such trip.");
   const rows = l.rows.filter((t) => t.trip === id);
-  await write(db, [...rows.flatMap((t) => setRow(l, t, { events: swapEvent(l, l.current("fact", t.id, "events")?.value ?? [], "trip", null) }, "you")), { text: "delete from things where id = $1", params: [id] }]);
+  await write(db, [...rows.flatMap((t) => setRow(l, t, { events: swapEvent(l, l.current("fact", t.id, "events")?.value ?? [], "trip", null) }, "you")), { op: "removeThing", id }]);
   return { rows: rows.length };
 }
 

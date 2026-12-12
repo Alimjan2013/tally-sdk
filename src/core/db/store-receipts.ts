@@ -5,8 +5,10 @@ import { rowNameFor } from "../row-name";
 import type { Document, Maker } from "../project";
 import type { Txn } from "../report";
 import { accountsFrom } from "../know";
-import type { Db, Statement } from "./client";
-import { judge, load, write, type Loaded } from "./core";
+import type { Db } from "./client";
+import type { Change } from "../store";
+import { load, write, type Loaded } from "./core";
+import { judge } from "../view";
 import { docWindow, pickRow, scoreRows, type DocKind, type MatchDoc, type ScoredRow } from "../engine/receipt-match";
 import type { rowStore } from "./store-rows";
 import { setRow } from "./row-change";
@@ -38,7 +40,7 @@ export function receiptStore(db: Db, f: typeof fetch | undefined, { getTxn, list
   }
 
   /** A new document fact, its lines with fresh ids. */
-  function docStatement(id: string, req: SaveRequest, items: { item: string; price: number; discount?: boolean; subCategory?: string }[], extra: { currency?: string; total: number; guessed: boolean }): Statement {
+  function docFact(id: string, req: SaveRequest, items: { item: string; price: number; discount?: boolean; subCategory?: string }[], extra: { currency?: string; total: number; guessed: boolean }): Change {
     const data = Object.fromEntries(
       Object.entries({
         store: req.store ?? null,
@@ -54,15 +56,12 @@ export function receiptStore(db: Db, f: typeof fetch | undefined, { getTxn, list
         items: items.map((i, line) => ({ id: crypto.randomUUID(), line, item: i.item || "(item)", price: i.price, discount: !!i.discount, subCategory: i.subCategory || "Other" })),
       }).filter(([, v]) => v !== null),
     );
-    return {
-      text: "insert into facts (id, type, source, external_id, date, amount, currency, data) values ($1, 'document', $2, $3, $4, $5, $6, $7::jsonb)",
-      params: [id, req.source ?? "web", id, req.date, extra.total, extra.currency ?? "EUR", JSON.stringify(data)],
-    };
+    return { op: "addFact", fact: { id, type: "document", source: req.source ?? "web", externalId: id, date: req.date, amount: extra.total, currency: extra.currency ?? "EUR", data } };
   }
 
   async function saveReceipt(req: SaveRequest) {
     const l = await load(db);
-    const stmts: Statement[] = [];
+    const stmts: Change[] = [];
     const removedIds: string[] = [];
     const row = req.ledgerRow ? l.rows.find((r) => r.id === req.ledgerRow) : undefined;
     if (req.ledgerRow) {
@@ -84,7 +83,7 @@ export function receiptStore(db: Db, f: typeof fetch | undefined, { getTxn, list
     }
     const total = req.total ?? itemsSum(req.items);
     const receiptId = crypto.randomUUID();
-    stmts.push(docStatement(receiptId, req, items, { currency, total, guessed: !req.ledgerRow && !!req.dateGuessed }));
+    stmts.push(docFact(receiptId, req, items, { currency, total, guessed: !req.ledgerRow && !!req.dateGuessed }));
     let share: number | undefined;
     let renamed: string | undefined;
     if (req.ledgerRow && items.length) {
@@ -211,16 +210,15 @@ export function receiptStore(db: Db, f: typeof fetch | undefined, { getTxn, list
   }
 
   /** Puts a waiting document on a bank row: its prices in euros, note, 1/N share and a clearer name; one decision (undo takes it all back). */
-  function linkStatements(l: Loaded, r: WaitingReceipt & { doc: Document }, row: Txn, d: { step: Maker; confidence: number | null; reason: string }): Statement[] {
+  function linkChanges(l: Loaded, r: WaitingReceipt & { doc: Document }, row: Txn, d: { step: Maker; confidence: number | null; reason: string }): Change[] {
     const batch = crypto.randomUUID();
     const items = r.currency ? scaleTo(r.items, Math.abs(row.amountEur ?? 0)) : r.items;
     const prices = new Map(r.items.map((i, n) => [(i as any).id as string, items[n].price]));
-    const data = { ...r.doc, items: r.doc.items.map((i) => ({ ...i, price: prices.get(i.id) ?? i.price })) };
-    const stmts: Statement[] = [
-      {
-        text: "update facts set data = jsonb_set(data, '{items}', $2::jsonb) - 'dateGuessed', date = case when (data ->> 'dateGuessed')::boolean then $3::date else date end, updated_at = now() where id = $1",
-        params: [r.doc.id, JSON.stringify(data.items.map(({ id, item, price, discount, subCategory }, line) => ({ id, line, item, price, discount, subCategory }))), row.date],
-      },
+    const fact = l.core.facts.find((x) => x.id === r.doc.id)!;
+    const { dateGuessed, ...data } = fact.data;
+    data.items = r.doc.items.map(({ id, item, price, discount, subCategory }, line) => ({ id, line, item, price: prices.get(id) ?? price, discount, subCategory }));
+    const stmts: Change[] = [
+      { op: "setFact", id: fact.id, set: { data, ...(dateGuessed ? { date: row.date } : {}) } },
       judge({ id: r.doc.id, field: "entry", value: row.id, by: d.step, batch, confidence: d.confidence, reason: d.reason }),
     ];
     const next: Record<string, unknown> = {};
@@ -261,7 +259,7 @@ export function receiptStore(db: Db, f: typeof fetch | undefined, { getTxn, list
       if (dryRun) continue;
       const l = await load(db);
       const row = l.rows.find((x) => x.id === pick.row.id)!;
-      await write(db, linkStatements(l, r, row, { step: "receipt", confidence: pick.confidence, reason: pick.row.why.join(", ") }));
+      await write(db, linkChanges(l, r, row, { step: "receipt", confidence: pick.confidence, reason: pick.row.why.join(", ") }));
     }
     return { waiting: waiting.length, linked, stillWaiting, waitingIds, suggestions };
   }
@@ -285,7 +283,7 @@ export function receiptStore(db: Db, f: typeof fetch | undefined, { getTxn, list
     const t = UUID.test(txnId) ? l.rows.find((x) => x.id === txnId) : undefined;
     if (!t || t.amountEur == null) throw new Error("No such payment.");
     if (t.receiptItems) throw new Error("That payment already has a document.");
-    await write(db, linkStatements(l, r, t, { step: "you", confidence: null, reason: "You picked this payment" }));
+    await write(db, linkChanges(l, r, t, { step: "you", confidence: null, reason: "You picked this payment" }));
     return (await getTxn(t.id))!;
   }
 

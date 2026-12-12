@@ -3,7 +3,8 @@ import { accountData, rowBalanceNames, type AccountDef } from "../accounts";
 import { fetchRates, makeSnapshot, oldestBase, summarize, type BalanceRow, type Snapshot, type StatementBalance } from "../balances";
 import { accountsFrom } from "../know";
 import type { Db } from "./client";
-import { judge, load, thingInsert, thingsOf, write } from "./core";
+import { load, write } from "./core";
+import { judge, thingInsert, thingsOf } from "../view";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -39,13 +40,11 @@ export function balanceStore(db: Db, f?: typeof fetch) {
   }
 
   const snapData = (s: { expected: number | null; gap: number | null; note?: string }) =>
-    JSON.stringify(Object.fromEntries(Object.entries({ expected: s.expected, gap: s.gap, note: s.note || null }).filter(([, v]) => v != null)));
+    Object.fromEntries(Object.entries({ expected: s.expected, gap: s.gap, note: s.note || null }).filter(([, v]) => v != null));
 
   async function createSnapshot(s: Omit<Snapshot, "id" | "created">): Promise<Snapshot> {
     const id = crypto.randomUUID();
-    await write(db, [
-      { text: "insert into facts (id, type, source, account, date, amount, currency, data) values ($1, 'balance', $2, $3, $4, $5, $6, $7::jsonb)", params: [id, s.source, s.account, s.date, s.balance, s.currency, snapData(s)] },
-    ]);
+    await write(db, [{ op: "addFact", fact: { id, type: "balance", source: s.source, account: s.account, date: s.date, amount: s.balance, currency: s.currency, data: snapData(s) } }]);
     return (await load(db)).snapshots.find((x) => x.id === id)!;
   }
 
@@ -80,7 +79,7 @@ export function balanceStore(db: Db, f?: typeof fetch) {
         const changedBalance = !!dup && Math.abs(dup.balance - x.balance) >= 0.005;
         if (!dryRun && !dup) snaps.push(await createSnapshot(snap));
         else if (!dryRun && changedBalance) {
-          await write(db, [{ text: "update facts set amount = $2, data = $3::jsonb, updated_at = now() where id = $1", params: [dup!.id, snap.balance, snapData({ ...snap, note: dup!.note })] }]);
+          await write(db, [{ op: "setFact", id: dup!.id, set: { amount: snap.balance, data: snapData({ ...snap, note: dup!.note }) } }]);
           Object.assign(dup!, { balance: snap.balance, expected: snap.expected, gap: snap.gap });
         }
         out.push({ ...snap, saved: !dryRun && (!dup || changedBalance) });

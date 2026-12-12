@@ -23,13 +23,13 @@ describe("what you told tally is data, not code", () => {
     const db = await testDb();
     const store = neonStore(db);
     // The test owner's rules are its data (test/helpers/pglite.ts); names come from the people you add.
-    await write(db, [{ text: `insert into things (type, name, data) values ('person', 'Me', '{"relation": "me", "aliases": ["Matti Meikalainen"]}')` }]);
+    await write(db, [{ op: "putThing", thing: { type: "person", name: "Me", data: { relation: "me", aliases: ["Matti Meikalainen"] } } }]);
     const know = await store.know();
     expect(classify(raw("Prisma Kamppi", -5), know)).toMatchObject({ category: "Groceries & Food", needsReview: false });
     expect(classify(raw("Transfer to MEIKALAINEN MATTI", -50, { bankType: "Transfer" }), know)).toMatchObject({ kind: "Move", notes: "Own account" });
     expect(classify(raw("Payment from EXAMPLE EMPLOYER OY", 3000, { account: "S-Pankki", bankType: "" }), know)).toMatchObject({ kind: "Earn", category: "Salary" });
 
-    await write(db, [{ text: `insert into things (type, key, name, data) values ('rule', 'kiosk', 'kiosk', '{"list": "category", "order": -1, "pattern": "kiosk", "category": "Snacks"}')` }]);
+    await write(db, [{ op: "putThing", thing: { type: "rule", key: "kiosk", name: "kiosk", data: { list: "category", order: -1, pattern: "kiosk", category: "Snacks" } } }]);
     expect(classify(raw("Kiosk 24", -2), await store.know())).toMatchObject({ category: "Snacks" });
   });
 

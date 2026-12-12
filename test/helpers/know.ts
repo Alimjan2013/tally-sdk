@@ -4,7 +4,8 @@ import { knowFrom } from "../../src/core/know";
 import { NOBODY, type Know } from "../../src/core/rule-engine";
 import { FI_ANSWERS, fiThings } from "./fi-pack";
 import type { Db } from "../../src/core/db/client";
-import { thingInsert, write } from "../../src/core/db/core";
+import { write } from "../../src/core/db/core";
+import { thingInsert } from "../../src/core/view";
 import { neonStore } from "../../src/core/db/neon-store";
 
 /** The test household as a user who told tally these names and these rules (made-up names). */

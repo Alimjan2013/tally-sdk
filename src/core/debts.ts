@@ -14,7 +14,8 @@
 import { addDays } from "./util";
 import { r2 } from "./util";
 import type { Db } from "./db/client";
-import { judge, load, undoBatch, undoJudgment, write, type Loaded } from "./db/core";
+import { load, write, type Loaded } from "./db/core";
+import { judge, undoBatch, undoJudgment } from "./view";
 import { setRow } from "./db/row-change";
 import type { Maker } from "./project";
 import { bankText, type Txn } from "./report";

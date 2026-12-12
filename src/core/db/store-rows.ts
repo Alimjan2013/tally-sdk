@@ -6,12 +6,13 @@ import type { Txn } from "../report";
 import { knowFrom } from "../know";
 import { savingsAccount } from "../rule-engine";
 import type { RawRow } from "../types";
-import type { Db, Statement } from "./client";
+import type { Db } from "./client";
+import type { Change } from "../store";
 import { setRow, swapEvent } from "./row-change";
-import { decisions, judgeFields, load, thingInsert, thingUpdate, thingsOf, undoBatch, write } from "./core";
+import { load, write } from "./core";
+import { decisions, judgeFields, thingInsert, thingUpdate, thingsOf, undoBatch } from "../view";
 import { alreadyHave, importStep, type ImportRow } from "../steps/import";
 import { stepContext } from "../steps/context";
-import { changeStatements } from "./postgres-store";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -51,7 +52,7 @@ export function rowStore(db: Db) {
     const first = l.rows.filter((t) => joint.has(t.account ?? "")).map((t) => t.date).sort()[0];
     const plan = planMatch(cands, first ? `${first.slice(0, 7)}-01` : null, know);
     if (!dryRun) {
-      const s: Statement[] = [];
+      const s: Change[] = [];
       const byId = new Map(l.rows.map((t) => [t.id, t]));
       // Each change is one decision of the transfer step (undo puts the row back as it was).
       const dec = (id: string, next: Record<string, unknown>, reason: string) => s.push(...setRow(l, byId.get(id)!, next, "transfer", { batch: crypto.randomUUID(), confidence: 1, reason }));
@@ -108,7 +109,7 @@ export function rowStore(db: Db) {
         if (patch.trip !== undefined) events = swapEvent(l, events, "trip", patch.trip);
         next.events = events.length ? events : null;
       }
-      const stmts: Statement[] = [];
+      const stmts: Change[] = [];
       // Putting a row back to "needs review" (Undo in the Inbox) takes back your last answer about it.
       if (patch.needsReview === true) {
         const last = decisions(l).find((d) => d.txnId === id && d.step === "you" && !d.undone && d.applied && "kind" in d.result);
@@ -140,7 +141,7 @@ export function rowStore(db: Db) {
       for (let i = 0; i < perRow.length; i += 100) {
         const chunk = perRow.slice(i, i + 100);
         try {
-          await write(db, changeStatements(chunk.flat()));
+          await write(db, chunk.flat());
           created += chunk.length;
         } catch (e) {
           const first = chunk[0]![0]!;

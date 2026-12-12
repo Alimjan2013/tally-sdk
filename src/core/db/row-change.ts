@@ -1,8 +1,9 @@
 /** How a change to a bank row becomes judgments: only the fields that changed, made by you or a step. */
 import type { Txn } from "../report";
 import type { Maker } from "../project";
-import type { Statement } from "./client";
-import { changed, judgeFields, type Loaded } from "./core";
+import type { Change } from "../store";
+import { type Loaded } from "./core";
+import { changed, judgeFields } from "../view";
 
 /** A bank row's judged fields as they stand (the values a new judgment is compared with). */
 export function fieldsOf(l: Loaded, t: Txn): Record<string, unknown> {
@@ -20,7 +21,7 @@ export function fieldsOf(l: Loaded, t: Txn): Record<string, unknown> {
 }
 
 /** Judgments for the fields of a row that change (each a new judgment by `by`, in `batch` when given). */
-export function setRow(l: Loaded, t: Txn, next: Record<string, unknown>, by: Maker, o: { batch?: string; confidence?: number | null; reason?: string } = {}): Statement[] {
+export function setRow(l: Loaded, t: Txn, next: Record<string, unknown>, by: Maker, o: { batch?: string; confidence?: number | null; reason?: string } = {}): Change[] {
   return judgeFields({ id: t.id, by, batch: o.batch ?? null, confidence: o.confidence, reason: o.reason }, changed(fieldsOf(l, t), next));
 }
 

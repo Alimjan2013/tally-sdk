@@ -16,7 +16,6 @@
 import { daysBefore } from "./util";
 import { load, write } from "./db/core";
 import type { Db } from "./db/client";
-import { changeStatements } from "./db/postgres-store";
 import type { NeonStore } from "./db/neon-store";
 import { stepContext } from "./steps/context";
 import { rulesStep } from "./steps/rules";
@@ -59,6 +58,6 @@ export async function runPipeline(store: NeonStore, o: PipelineOptions = {}): Pr
 /** The rules step (core/steps/rules.ts) on the database, saved in chunks of rows: a row's decision is never split, and a failed chunk is simply decided on the next run. */
 export async function decideNewRows(db: Db) {
   const { perRow, summary } = rulesStep((await load(db)).core, stepContext());
-  for (let i = 0; i < perRow.length; i += 100) await write(db, changeStatements(perRow.slice(i, i + 100).flat()));
+  for (let i = 0; i < perRow.length; i += 100) await write(db, perRow.slice(i, i + 100).flat());
   return summary;
 }

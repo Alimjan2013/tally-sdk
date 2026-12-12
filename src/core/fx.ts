@@ -12,8 +12,10 @@
  * The value is a judgment (field "eur"): the fact stays as the bank sent it.
  */
 import { r2 } from "./util";
-import { judge, load, write } from "./db/core";
-import type { Db, Statement } from "./db/client";
+import { load, write } from "./db/core";
+import { judge } from "./view";
+import type { Db } from "./db/client";
+import type { Change } from "./store";
 import type { Fact } from "./project";
 
 export const CONVERSION = /\bconverted ([\d,.]+) ([a-z]{3}) to ([\d,.]+) ([a-z]{3})\b/i;
@@ -98,7 +100,7 @@ export async function valueForeignRows(db: Db) {
   const l = await load(db);
   const values = foreignValues(l.core.facts, (f) => f.amount ?? (l.current("fact", f.id, "eur")?.by === "you" ? l.current("fact", f.id, "eur")!.value : null));
   const out = { valued: 0, changed: 0, noValue: 0 };
-  const stmts: Statement[] = [];
+  const stmts: Change[] = [];
   for (const f of l.core.facts) {
     if (f.type !== "bank" || f.amount != null || !values.has(f.id)) continue;
     const eur = values.get(f.id)!;

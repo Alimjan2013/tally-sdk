@@ -2,8 +2,10 @@
 import { merchantRulesOf, type MerchantRule } from "../merchant-rules";
 import { knowFrom, ruleItems, type RuleItem } from "../know";
 import type { CategoryAnswer } from "../report";
-import type { Db, Statement } from "./client";
-import { judge, load, thingInsert, thingUpdate, thingsOf, write } from "./core";
+import type { Db } from "./client";
+import type { Change } from "../store";
+import { load, write } from "./core";
+import { judge, thingInsert, thingUpdate, thingsOf } from "../view";
 
 /** A category's role (category thing data); a field set to false or null is taken off. */
 export interface CategoryRole {
@@ -29,7 +31,7 @@ export function settingsStore(db: Db) {
       const cur = cats.find((t) => t.name === name);
       const data: Record<string, unknown> = { ...(cur?.data ?? {}) };
       for (const k of ["apart", "everyday", "answer"] as const) if (k in set) set[k] ? (data[k] = set[k]) : delete data[k];
-      const stmts: Statement[] = [];
+      const stmts: Change[] = [];
       // One category per answer: giving it to this one takes it from any other.
       if (set.answer) for (const t of cats) if (t.name !== name && t.data.answer === set.answer) { const { answer: _a, ...rest } = t.data; stmts.push(thingUpdate(t.id, { data: rest })); }
       stmts.push(cur ? thingUpdate(cur.id, { data }) : thingInsert({ type: "category", key: name, name, data }));
@@ -45,7 +47,7 @@ export function settingsStore(db: Db) {
       const items = ruleItems((await load(db)).things);
       const cur = items.find((r) => r.id === id);
       if (!cur) return null;
-      const stmts: Statement[] = [];
+      const stmts: Change[] = [];
       if (set.on !== undefined) stmts.push(thingUpdate(id, { archived: !set.on }));
       if (set.move) {
         // Renumber the list 0..n in its shown order, with this rule swapped with its neighbour.
