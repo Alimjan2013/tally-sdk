@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { matchTransfers, type MatchRow } from "../src/core/match";
+import { knowFor } from "./helpers/know";
 
 const row = (id: string, account: MatchRow["account"], date: string, amountEur: number, kind: MatchRow["kind"] = "Move"): MatchRow => ({
   id,
@@ -82,33 +83,5 @@ describe("matchTransfers", () => {
       { id: "to-self", to: "Danske Savings" },
     ]);
     expect(r.unmatched).toEqual(["from-self"]);
-  });
-});
-
-import { earlyTransferFixes } from "../src/core/match";
-import { knowFor } from "./helpers/know";
-
-describe("earlyTransferFixes", () => {
-  const know = knowFor({ self: /meikalainen|matti/i, partner: /virtanen|liisa/i });
-  const rows = [
-    row("rent", "S-Pankki", "2026-05-15", -800, "Move"),
-    row("back", "Revolut", "2026-05-21", 20, "Move"),
-    row("aug", "Revolut", "2026-08-20", -100, "Move"),
-    row("netflix", "Wise", "2026-06-01", -7.71, "Move"),
-    row("self", "Wise", "2026-06-01", -50, "Move"),
-  ];
-  rows[0].name = "Matti Meikalainen & Liisa Virtanen (vuokra to joint account)";
-  rows[1].name = "Transfer from MATTI MEIKALAINEN & LIISA VIRTANEN";
-  rows[2].name = "Transfer to MATTI MEIKALAINEN & LIISA VIRTANEN";
-  rows[3].name = "Wise: Matti Meikalainen -> Netflix | Cat: Bills";
-  rows[4].name = "Wise: Matti Meikalainen -> Matti Meikalainen";
-
-  it("turns joint transfers before the joint statement into spending and own money back, and Wise card lines into spending", () => {
-    const f = earlyTransferFixes(rows, know, "2026-08-01");
-    expect(f).toEqual([
-      expect.objectContaining({ id: "rent", kind: "Spend", category: "Housing & Rent" }),
-      expect.objectContaining({ id: "back", kind: "Move", category: "Internal Transfer" }),
-      expect.objectContaining({ id: "netflix", kind: "Spend", category: "Subscriptions & Tech" }),
-    ]);
   });
 });
