@@ -1,0 +1,265 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { DEMO_ACCOUNTS } from "../src/core/demo";
+import { recentAuto, undoDecision } from "../src/core/engine/engine";
+import { aliasHit, createPerson, jointSplit, updatePerson, type Person } from "../src/core/people";
+import { createTrip, deleteTrip, listTrips, summarizeTrip, tagRows, validateTrip } from "../src/core/trips";
+import { addManual, assignRow, balances, listDebts, matchMoneyIn, removeDebt, settleRepayments, splitParts, splitTrip, splitRow, type Debt } from "../src/core/debts";
+import type { Txn } from "../src/core/report";
+import { myAmount } from "../src/core/report";
+import { neonStore } from "../src/core/db/neon-store";
+import { testDb } from "./helpers/pglite";
+
+const txn = (id: string, date: string, amountEur: number, name: string, extra: Partial<Txn> = {}): Txn => ({
+  id, date, name, account: "Revolut", amountEur, kind: "Spend", category: "Transport & Travel", share: 1, needsReview: false, notes: "", matched: false, ...extra,
+});
+const person = (id: string, name: string, aliases: string[] = [], relation: Person["relation"] = "friend"): Person => ({ id, name, relation, aliases, notes: "", archived: false });
+const entry = (personId: string, amount: number, extra: Partial<Debt> = {}): Debt => ({
+  id: `${personId}-${amount}`, personId, txnId: null, kind: "split", amount, weight: 1, source: "you", note: "", date: "2026-11-20", name: "Hotel", rowAmount: null, ...extra,
+});
+
+describe("splitting a cost", () => {
+  it("gives each person their part in cents and keeps the rest (and any rounding) with you", () => {
+    expect(splitParts(100, [{ personId: "a", weight: 1 }, { personId: "b", weight: 1 }], 1)).toEqual({
+      parts: [{ personId: "a", weight: 1, amount: 33.33 }, { personId: "b", weight: 1, amount: 33.33 }],
+      mine: 33.34,
+      share: 0.3334,
+    });
+    expect(splitParts(4000, [{ personId: "a", weight: 2 }, { personId: "b", weight: 1 }], 1).parts.map((p) => p.amount)).toEqual([2000, 1000]);
+  });
+
+  it("adds up balances per person, biggest debt first", () => {
+    const b = balances([person("a", "A"), person("b", "B")], [entry("a", 100), entry("a", -60, { kind: "repaid" }), entry("b", 500), entry("b", -520, { kind: "repaid" })]);
+    expect(b.map((x) => [x.name, x.owes])).toEqual([["A", 40], ["B", -20]]);
+  });
+
+  it("sums a trip's parts per person from the split rows", () => {
+    const group = { id: "g", name: "Trip", start: "2026-12-15", end: "2026-12-24", notes: "" };
+    const rows = [txn("f", "2026-11-11", -1600, "Flights", { share: 0.5 }), txn("h", "2026-11-20", -2400, "Hotel", { share: 0.5 })];
+    const t = summarizeTrip(group, rows, [entry("a", 800, { txnId: "f" }), entry("a", 1200, { txnId: "h" }), entry("a", 99, { txnId: "other" })], [person("a", "Friend A")]);
+    expect(t).toMatchObject({ total: 4000, myShare: 2000, netCost: 2000, parts: [{ personId: "a", name: "Friend A", amount: 2000 }] });
+  });
+});
+
+describe("trips are tags", () => {
+  it("counts your part by what was bought, and refunds tagged to the trip come off", () => {
+    const trip = { id: "t", name: "Trip", start: null, end: null, notes: "" };
+    const rows = [
+      txn("f", "2026-09-01", -400, "Flights", { share: 0.5 }),
+      txn("d", "2026-12-16", -60, "Dinner", { category: "Dining" }),
+      txn("r", "2026-12-20", 20, "Refund", { kind: "Spend", category: "Dining" }),
+      txn("x", "2026-12-17", 50, "From a friend", { kind: "Move", to: "person", category: null }),
+    ];
+    const t = summarizeTrip(trip, rows, [], []);
+    expect(t).toMatchObject({ total: 460, myShare: 260, netCost: 240 });
+    expect(t.byCategory).toEqual([{ category: "Transport & Travel", amount: 200 }, { category: "Dining", amount: 40 }]);
+    expect(t.rows.map((r) => r.id)).toEqual(["f", "d", "x", "r"]);
+  });
+
+  it("checks names and dates", () => {
+    expect(validateTrip({ name: " Lisbon ", start: "2026-12-15", end: "2026-12-24" }, true)).toEqual({ name: "Lisbon", start: "2026-12-15", end: "2026-12-24" });
+    expect(validateTrip({ start: "2026-12-15" }, true)).toMatch(/name/);
+    expect(validateTrip({ name: "X", start: "2026-12-24", end: "2026-12-15" }, true)).toMatch(/end/);
+    expect(validateTrip({ start: "15.12.2026" }, false)).toMatch(/YYYY-MM-DD/);
+    expect(validateTrip({}, false)).toBe("nothing to change");
+  });
+});
+
+describe("matching money in to a person", () => {
+  const people = [person("a", "A", ["Matti Korhonen"]), person("b", "B", ["Maija Virtanen"])];
+  it("knows a name in any word order", () => {
+    expect(aliasHit("Transfer from MAIJA VIRTANEN", "Virtanen Maija")).toBe(true);
+    expect(aliasHit("Transfer from MAIJA VIRTANEN", "Ma")).toBe(false);
+    expect(aliasHit("Apple Pay deposit by *3333", "*3333")).toBe(true);
+  });
+
+  it("takes the bank's name when that person owes you, whatever the amount", () => {
+    const bals = balances(people, [entry("a", 980.11), entry("b", 500)]);
+    expect(matchMoneyIn(txn("x", "2026-12-01", 120, "Transfer from MAIJA VIRTANEN"), people, bals)).toMatchObject({ personId: "b", confidence: 0.97 });
+    // A name of someone who owes nothing decides nothing.
+    expect(matchMoneyIn(txn("x", "2026-12-01", 120, "Transfer from MAIJA VIRTANEN"), people, balances(people, [entry("a", 980.11)]))).toBeNull();
+  });
+
+  it("with no name, takes money that is exactly one person's balance or one of their parts", () => {
+    const bals = balances(people, [entry("a", 300), entry("a", 680.11), entry("b", 500)]);
+    expect(matchMoneyIn(txn("x", "2026-12-01", 980.11, "MobilePay"), people, bals)).toMatchObject({ personId: "a", confidence: 0.9 });
+    expect(matchMoneyIn(txn("x", "2026-12-01", 680.11, "MobilePay"), people, bals)).toMatchObject({ personId: "a" });
+    expect(matchMoneyIn(txn("x", "2026-12-01", 980.1, "MobilePay"), people, bals)).toBeNull();
+    expect(matchMoneyIn(txn("x", "2026-12-01", -980.11, "MobilePay"), people, bals)).toBeNull();
+  });
+
+  it("never takes money from before the person owed you anything", () => {
+    const bals = balances(people, [entry("b", 1049, { date: "2026-11-05" })]);
+    expect(matchMoneyIn(txn("x", "2026-08-10", 300, "Transfer from MAIJA VIRTANEN"), people, bals)).toBeNull();
+    expect(matchMoneyIn(txn("x", "2026-11-04", 1049, "Transfer from MAIJA VIRTANEN"), people, bals)).toMatchObject({ personId: "b" });
+  });
+
+  it("leaves it when two people owe the same and no name decides", () => {
+    expect(matchMoneyIn(txn("x", "2026-12-01", 500, "MobilePay"), people, balances(people, [entry("a", 500), entry("b", 500)]))).toEqual({ ambiguous: true });
+  });
+});
+
+describe("the ledger on Postgres", () => {
+  let db: Awaited<ReturnType<typeof testDb>>;
+  let groupId: string;
+  let a: Person;
+  let b: Person;
+  let c: Person;
+  let flight: string;
+  let hotel: string;
+  let n = 0;
+  const insertTxn = async (date: string, amount: number, name: string, extra: { trip?: string; account?: string; kind?: string; category?: string | null; needsReview?: boolean } = {}) => {
+    const importId = `t${++n}`;
+    const { trip, ...rest } = extra;
+    await neonStore(db).importRows([{ importId, date, name, amount, currency: "EUR", amountEur: amount, fee: 0, bankType: "", account: "Revolut", kind: "Spend", category: "Transport & Travel", share: 1, needsReview: false, ...rest } as any]);
+    const [r] = await db.query("select id::text from facts where external_id = $1", [importId]);
+    if (trip) await tagRows(db, trip, [r.id]);
+    return r.id as string;
+  };
+  const rows = () => neonStore(db).listTxns("0001-01-01", "9999-12-31");
+  const rowOf = async (id: string) => (await rows()).find((r) => r.id === id)!;
+  const owes = async (p: Person) => (await listDebts(db)).filter((d) => d.personId === p.id).reduce((s, d) => s + d.amount, 0);
+  const shareOf = async (id: string) => (await rowOf(id)).share;
+
+  beforeEach(async () => {
+    db = await testDb();
+    ({ id: groupId } = await createTrip(db, { name: "Lisbon", start: "2026-12-15", end: "2026-12-24" }));
+    flight = await insertTxn("2026-11-11", -1600, "Norwegian", { trip: groupId });
+    hotel = await insertTxn("2026-11-20", -2400, "Kora Tigot", { trip: groupId });
+    a = await createPerson(db, { name: "Friend A", aliases: ["Matti Korhonen"] });
+    b = await createPerson(db, { name: "Friend B" });
+    c = await createPerson(db, { name: "Friend C" });
+  });
+
+  it("splits a trip: your share drops to your part, the rest is owed to you", async () => {
+    await splitTrip(db, groupId, { people: [{ personId: a.id, weight: 2 }, { personId: b.id, weight: 1 }, { personId: c.id, weight: 1 }], myWeight: 1 });
+    expect(await shareOf(flight)).toBe(0.2);
+    expect(await owes(a)).toBe(1600);
+    expect(await owes(b)).toBe(800);
+    const trip = (await listTrips(db))[0];
+    expect(trip).toMatchObject({ total: 4000, myShare: 800, netCost: 800 });
+    expect(trip.parts.find((p) => p.personId === a.id)?.amount).toBe(1600);
+    // Splitting again replaces the old split; nobody makes it all yours again.
+    await splitRow(db, flight, { people: [], myWeight: 1 });
+    expect(await shareOf(flight)).toBe(1);
+    expect(await owes(a)).toBe(960);
+  });
+
+  it("tags rows by hand, suggests untagged costs from the trip's dates, and deleting the trip only drops the tag", async () => {
+    const dinner = await insertTxn("2026-12-16", -80, "Restaurante", { category: "Dining" });
+    await insertTxn("2026-12-30", -10, "After the trip");
+    let trip = (await listTrips(db))[0];
+    expect(trip.suggested.map((r) => r.id)).toEqual([dinner]);
+    const { before } = await tagRows(db, groupId, [dinner]);
+    expect(before).toEqual([{ id: dinner, trip: null }]);
+    trip = (await listTrips(db))[0];
+    expect(trip.suggested).toEqual([]);
+    expect(trip.myShare).toBe(4080);
+    expect(trip.byCategory[1]).toEqual({ category: "Dining", amount: 80 });
+    await tagRows(db, null, [dinner]);
+    expect((await listTrips(db))[0].myShare).toBe(4000);
+    expect(await deleteTrip(db, groupId)).toEqual({ rows: 2 });
+    expect((await rows()).filter((r) => r.trip)).toEqual([]);
+    expect(await rows()).toHaveLength(4);
+  });
+
+  it("files a repayment from money in, which counts 0, and undo puts the row back", async () => {
+    await splitTrip(db, groupId, { people: [{ personId: a.id, weight: 2 }, { personId: b.id, weight: 1 }, { personId: c.id, weight: 1 }], myWeight: 1 });
+    const row = await insertTxn("2026-12-02", 1600, "VIPPS MOBILEPAY AS", { kind: "Spend", category: null, needsReview: true });
+    await insertTxn("2026-12-03", 800, "Salary", { kind: "Earn", category: "Salary", account: "S-Pankki" });
+    const res = await settleRepayments(db, "2026-12-05");
+    // The salary is 800, what B owes, but filed income is never taken for a repayment.
+    expect(res.settled).toBe(1);
+    expect(await rowOf(row)).toMatchObject({ kind: "Move", to: "person", category: null, needsReview: false });
+    expect(myAmount(txn(row, "2026-12-02", 1600, "x", { kind: "Move", to: "person" }))).toBe(0);
+    expect(await owes(a)).toBe(0);
+
+    const mine = (await recentAuto(db)).find((d) => d.txnId === row)!;
+    expect(mine.step).toBe("settle");
+    await undoDecision(db, mine.id);
+    expect(await rowOf(row)).toMatchObject({ kind: "Spend", category: null, needsReview: true });
+    expect(await owes(a)).toBe(1600);
+    // An undone settle-up is not made again.
+    await settleRepayments(db, "2026-12-05");
+    expect(await owes(a)).toBe(1600);
+  });
+
+  it("takes a named repayment of any size, and an overpayment means you owe them", async () => {
+    await splitTrip(db, groupId, { people: [{ personId: a.id, weight: 1 }, { personId: b.id, weight: 1 }, { personId: c.id, weight: 1 }], myWeight: 1 });
+    await insertTxn("2026-11-17", 475, "Transfer from MATTI JUHANI KORHONEN", { kind: "Spend", category: "Trip" });
+    await insertTxn("2026-11-27", 540, "Transfer from MATTI JUHANI KORHONEN", { kind: "Spend", category: "Trip" });
+    expect((await settleRepayments(db, "2026-12-01")).settled).toBe(2);
+    expect(await owes(a)).toBe(-15);
+  });
+
+  it("lets you say who paid or who you lent to, and take it back", async () => {
+    const back = await insertTxn("2026-11-29", 120.75, "Revolut France", { kind: "Spend", category: "Trip" });
+    const { id } = await assignRow(db, back, b.id);
+    expect(await owes(b)).toBe(-120.75);
+    await removeDebt(db, id);
+    expect(await owes(b)).toBe(0);
+    expect(await rowOf(back)).toMatchObject({ kind: "Spend", category: "Trip" });
+
+    const loan = await insertTxn("2026-06-03", -100, "Transfer to PARTNER", { kind: "Spend", category: "Other Expense" });
+    expect(await assignRow(db, loan, b.id)).toMatchObject({ kind: "lent" });
+    expect(await owes(b)).toBe(100);
+    // A split cost can't also be a loan.
+    await splitRow(db, flight, { people: [{ personId: a.id, weight: 1 }], myWeight: 1 });
+    await expect(assignRow(db, flight, a.id)).rejects.toThrow(/split/);
+  });
+
+  it("takes a split off for one person, and your share goes back up", async () => {
+    await splitRow(db, hotel, { people: [{ personId: a.id, weight: 1 }, { personId: b.id, weight: 1 }, { personId: c.id, weight: 1 }], myWeight: 1 });
+    expect(await shareOf(hotel)).toBe(0.25);
+    const d = (await listDebts(db)).find((x) => x.personId === c.id)!;
+    await removeDebt(db, d.id);
+    expect(await shareOf(hotel)).toBeCloseTo(1 / 3, 3);
+    expect(await owes(c)).toBe(0);
+    expect(await owes(a)).toBe(800);
+  });
+
+  it("writes down a debt with no bank row, and leaves rows you filed yourself alone", async () => {
+    await addManual(db, a.id, 25, "Concert tickets");
+    expect(await owes(a)).toBe(25);
+    const row = await insertTxn("2026-12-02", 25, "Transfer from MATTI KORHONEN", { kind: "Spend", category: "Other Income", needsReview: true });
+    await neonStore(db).updateTxn(row, { kind: "Spend", category: "Other Income" });
+    expect((await settleRepayments(db, "2026-12-05")).settled).toBe(0);
+  });
+
+  it("re-checks when names change", async () => {
+    await splitRow(db, hotel, { people: [{ personId: b.id, weight: 1 }], myWeight: 1 });
+    await updatePerson(db, b.id, { aliases: ["Maija Virtanen"] });
+    const row = await insertTxn("2026-11-16", 420, "Payment from MAIJA VIRTANEN", { kind: "Spend", category: "Trip" });
+    expect((await settleRepayments(db, "2026-12-01")).settled).toBe(1);
+    expect((await listDebts(db)).find((d) => d.txnId === row && d.kind === "repaid")?.personId).toBe(b.id);
+  });
+});
+
+describe("joint account", () => {
+  it("splits top-ups between you, your partner and unknown", () => {
+    const people = [person("me", "Robin", ["Robin Example"], "me"), person("p", "Partner", ["Sam Example"], "partner")];
+    const rows = [
+      txn("1", "2026-11-04", 50, "Transfer from EXAMPLE ROBIN", { account: "Revolut Joint", kind: "Move" }),
+      txn("2", "2026-11-04", 50, "Transfer from SAM EXAMPLE", { account: "Revolut Joint", kind: "Move" }),
+      txn("3", "2026-11-10", 800, "Google Pay deposit by *4444", { account: "Revolut Joint", kind: "Move" }),
+      txn("4", "2026-11-11", -80, "Prisma", { account: "Revolut Joint", kind: "Spend" }),
+      txn("5", "2026-10-20", 100, "Transfer from SAM EXAMPLE", { account: "Revolut Joint", kind: "Move" }),
+    ];
+    const j = jointSplit(rows, people, [], DEMO_ACCOUNTS);
+    expect(j.months).toEqual([
+      { month: "2026-11", you: 50, partner: 50, unknown: 800, spent: 80 },
+      { month: "2026-10", you: 0, partner: 100, unknown: 0, spent: 0 },
+    ]);
+    expect([j.you, j.partner, j.unknown]).toEqual([50, 150, 800]);
+    expect(j.unknownRows.map((r) => r.id)).toEqual(["3"]);
+  });
+
+  it("counts a nameless top-up as yours when the same amount left your own account within a day, once", () => {
+    const rows = [
+      txn("1", "2026-10-15", 700, "Open banking deposit", { account: "Revolut Joint", kind: "Move" }),
+      txn("2", "2026-10-15", 700, "Open banking deposit", { account: "Revolut Joint", kind: "Move" }),
+      txn("3", "2026-10-20", 700, "Open banking deposit", { account: "Revolut Joint", kind: "Move" }),
+    ];
+    const j = jointSplit(rows, [], [{ id: "o", date: "2026-10-14", amountEur: -700 }], DEMO_ACCOUNTS);
+    expect([j.you, j.unknown]).toEqual([700, 1400]);
+  });
+});

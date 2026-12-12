@@ -1,0 +1,270 @@
+import { chatReply } from "./helpers/openai";
+import { beforeEach, describe, expect, it } from "vitest";
+import { neonStore } from "../src/core/db/neon-store";
+import { classifyOpen, detectRecurring, historyFor, learnRule, listRecurring, recentAuto, suggestionsFor, undoDecision } from "../src/core/engine/engine";
+import { findRecurring } from "../src/core/report";
+import { docWindow, merchantFit, pickRow, refFound, scoreRows } from "../src/core/engine/receipt-match";
+import type { Txn } from "../src/core/report";
+import type { LedgerRow } from "../src/core/types";
+import { testDb } from "./helpers/pglite";
+import { decideNewRows } from "../src/core/pipeline";
+
+const txn = (id: string, date: string, amountEur: number, name: string, extra: Partial<Txn> = {}): Txn => ({
+  id,
+  date,
+  name,
+  account: "S-Pankki",
+  amountEur,
+  kind: "Spend",
+  category: null,
+  share: 1,
+  needsReview: false,
+  notes: "",
+  matched: false,
+  receiptItems: 0,
+  ...extra,
+});
+
+const row = (importId: string, date: string, amount: number, name: string, extra: Partial<LedgerRow> = {}): LedgerRow => ({
+  importId,
+  account: "Revolut",
+  date,
+  name,
+  amount,
+  currency: "EUR",
+  amountEur: amount,
+  fee: 0,
+  bankType: "Card Payment",
+  kind: "Spend",
+  category: "Groceries & Food",
+  share: 1,
+  needsReview: false,
+  ...extra,
+});
+
+describe("receipt matching by score (#76)", () => {
+  it("links the Moi Mobiili invoice dated 11-14 to the charge on 11-19, not the same amount on the joint account", () => {
+    const rows = [txn("moi", "2026-11-19", -22, "PTL*Moi Mobiili"), txn("mp", "2026-11-22", -22, "MobilePay", { account: "Revolut Joint" })];
+    const doc = { date: "2026-11-14", total: 22, store: "Moi Mobiili Oy", kind: "invoice" as const };
+    const scored = scoreRows(rows, doc);
+    expect(scored[0].id).toBe("moi");
+    expect(scored[0].why).toContain("same merchant");
+    expect(pickRow(scored)?.row.id).toBe("moi");
+    // Also when the document's kind wasn't saved (documents from before this change).
+    expect(pickRow(scoreRows(rows, { ...doc, kind: null }))?.row.id).toBe("moi");
+  });
+
+  it("picks the subscription whose merchant matches when two have the same amount", () => {
+    const rows = [txn("spotify", "2026-11-03", -10.99, "Spotify P2A9C1"), txn("netflix", "2026-11-04", -10.99, "NETFLIX.COM")];
+    const pick = pickRow(scoreRows(rows, { date: "2026-11-03", total: 10.99, store: "Spotify AB", kind: "invoice" }));
+    expect(pick?.row.id).toBe("spotify");
+  });
+
+  it("asks when two payments fit equally", () => {
+    const rows = [txn("a", "2026-11-03", -12, "Kiosk"), txn("b", "2026-11-03", -12, "Cafe")];
+    expect(pickRow(scoreRows(rows, { date: "2026-11-03", total: 12, store: "Something", kind: "receipt" }))).toBeNull();
+  });
+
+  it("still links the one exact payment for a shop receipt, as before", () => {
+    const rows = [txn("a", "2026-11-05", -23.47, "K MARKET KAMPPI"), txn("b", "2026-11-05", -9, "Alepa")];
+    expect(pickRow(scoreRows(rows, { date: "2026-11-04", total: 23.47, store: "Lidl", kind: "receipt" }))?.row.id).toBe("a");
+  });
+
+  it("uses the reference number, the due date and the booking window", () => {
+    expect(refFound("RF18 1234 5678", "Tilisiirto RF18 12345678 Avara")).toBe(true);
+    expect(merchantFit("Moi Mobiili Oy", "PTL*Moi Mobiili")).toBe(1);
+    expect(merchantFit("Lidl", "Prisma")).toBe(0);
+    expect(docWindow({ date: "2026-11-01", kind: "invoice", dueDate: "2026-11-20" })).toEqual({ from: "2026-10-29", to: "2026-11-27" });
+    const rows = [txn("rent", "2026-11-20", -1405, "Tilisiirto Avara RF18 12345678")];
+    const s = scoreRows(rows, { date: "2026-11-01", total: 1405, store: "Avara", kind: "invoice", dueDate: "2026-11-20", ref: "RF18 1234 5678" });
+    expect(s[0].why).toEqual(expect.arrayContaining(["reference number matches", "paid on the due date"]));
+    // A row that already has a document, or is outside the window, is left out.
+    expect(scoreRows([txn("x", "2026-11-19", -22, "Moi", { receiptItems: 1 })], { date: "2026-11-14", total: 22, kind: "invoice" })).toEqual([]);
+    expect(scoreRows([txn("x", "2026-11-25", -22, "Moi")], { date: "2026-11-14", total: 22, kind: "receipt" })).toEqual([]);
+  });
+});
+
+describe("recurring payments", () => {
+  it("finds a monthly subscription, not the grocery shop", () => {
+    const rows = [
+      ...["2026-08-03", "2026-09-03", "2026-10-03", "2026-11-03"].map((d, i) => txn(`s${i}`, d, -10.99, "Spotify P1234", { category: "Subscriptions & Tech" })),
+      ...["2026-08-01", "2026-08-09", "2026-09-02", "2026-10-05", "2026-11-07"].map((d, i) => txn(`l${i}`, d, -20 - i * 7, "Lidl")),
+    ];
+    const found = findRecurring(rows, "2026-11-30");
+    expect(found.map((f) => f.merchant)).toEqual(["spotify"]);
+    expect(found[0]).toMatchObject({ amount: 10.99, nextDate: "2026-12-03", hits: 4 });
+    // Stopped 3 months ago: not recurring any more.
+    expect(findRecurring(rows, "2027-03-01")).toEqual([]);
+  });
+});
+
+describe("history", () => {
+  it("guesses from earlier rows of the same merchant", () => {
+    const rows = [txn("a", "2026-10-01", -5, "ALEPA KAMPPI", { category: "Groceries & Food" }), txn("b", "2026-10-08", -6, "Alepa Kamppi", { category: "Groceries & Food" })];
+    expect(historyFor(rows, txn("n", "2026-11-01", -7, "ALEPA KAMPPI", { needsReview: true }))).toMatchObject({ category: "Groceries & Food", count: 2, agree: 1 });
+  });
+});
+
+describe("engine on the Neon store", () => {
+  let store: ReturnType<typeof neonStore>;
+  beforeEach(async () => {
+    store = neonStore(await testDb(), { fetch: (async () => new Response("{}", { status: 500 })) as any });
+  });
+
+  const openRow = (id: string, date: string, amount: number, name: string) => row(id, date, amount, name, { category: null, needsReview: true });
+
+  /** A fake OpenAI: answers with what `answer` returns for each payment. */
+  const fakeAi = (answer: (p: any) => { kind: string; category: string | null; confidence: number; reason: string }) => {
+    const calls: any[] = [];
+    const f = (async (_url: string, init: any) => {
+      const payload = JSON.parse(JSON.parse(init.body).messages[1].content);
+      calls.push(payload);
+      const answers = payload.payments.map((p: any) => ({ id: p.id, ...answer(p) }));
+      return chatReply(JSON.stringify({ answers }));
+    }) as unknown as typeof fetch;
+    return { ai: { apiKey: "k", model: "m", fetch: f }, calls };
+  };
+
+  it("files from earlier rows, applies sure model answers and keeps unsure ones as suggestions", async () => {
+    await store.importRows([
+      ...["2026-09-01", "2026-10-01", "2026-10-15"].map((d, i) => row(`alepa${i}`, d, -5, "ALEPA KAMPPI")),
+      row("cafe0", "2026-10-02", -4, "Cafe Regatta", { category: "Dining & Cafes" }),
+      openRow("alepa-new", "2026-11-02", -6, "ALEPA KAMPPI"),
+      openRow("kiosk", "2026-11-03", -3, "R-KIOSKI 123"),
+      openRow("odd", "2026-11-04", -40, "XYZ HOLDINGS"),
+      row("partner", "2026-11-05", -50, "Partner Name", { needsReview: true, category: null, notes: "Paid to partner: shared cost or gift?", about: "person-out" }),
+    ]);
+    const { ai, calls } = fakeAi((p) =>
+      /KIOSKI/.test(p.bankText) ? { kind: "Spend", category: "Groceries & Food", confidence: 0.93, reason: "R-Kioski is a kiosk chain." } : { kind: "Spend", category: "Dining & Cafes", confidence: 0.4, reason: "Unclear." },
+    );
+    const res = await classifyOpen(store.db, ai, { today: "2026-11-30" });
+    expect(res).toMatchObject({ byHistory: 1, byModel: 1, suggested: 1 });
+    // The partner payment is a question about people: never sent to the model.
+    expect(calls[0].payments.map((p: any) => p.bankText).sort()).toEqual(["R-KIOSKI 123", "XYZ HOLDINGS"]);
+    const rows = await store.listTxns("2026-11-01", "2026-11-30");
+    const by = (n: string) => rows.find((r) => r.name === n)!;
+    expect(by("ALEPA KAMPPI")).toMatchObject({ category: "Groceries & Food", needsReview: false });
+    expect(by("R-KIOSKI 123")).toMatchObject({ category: "Groceries & Food", needsReview: false });
+    expect(by("XYZ HOLDINGS").needsReview).toBe(true);
+    const sug = await suggestionsFor(store.db);
+    expect(sug[by("XYZ HOLDINGS").id]).toMatchObject({ category: "Dining & Cafes", confidence: 0.4, step: "model" });
+
+    // Asked once: the next run doesn't ask about the unsure row again.
+    await classifyOpen(store.db, ai, { today: "2026-11-30" });
+    expect(calls).toHaveLength(1);
+
+    // Undo the model's answer: the row is back in the Inbox as it was.
+    const auto = await recentAuto(store.db);
+    const model = auto.find((a) => a.step === "model")!;
+    expect(model.row?.name).toBe("R-KIOSKI 123");
+    await undoDecision(store.db, model.id);
+    expect((await store.listTxns("2026-11-01", "2026-11-30")).find((r) => r.name === "R-KIOSKI 123")).toMatchObject({ needsReview: true, category: null });
+    await expect(undoDecision(store.db, model.id)).rejects.toThrow(/Already/);
+  });
+
+  it("learns a rule after the same answer twice", async () => {
+    await store.importRows([openRow("a", "2026-11-02", -6, "GC MARKET 1"), openRow("b", "2026-11-09", -8, "GC Market 2"), openRow("c", "2026-11-12", -9, "GC MARKET")]);
+    const rows = await store.listTxns("2026-11-01", "2026-11-30");
+    const [r1, r2] = rows.filter((r) => r.name !== "GC MARKET");
+    await store.updateTxn(r1.id, { kind: "Spend", category: "Groceries & Food", needsReview: false });
+    expect(await learnRule(store, r1.id)).toBeNull();
+    // An answer you took back (Undo) doesn't count.
+    await store.updateTxn(r2.id, { kind: "Spend", category: "Groceries & Food", needsReview: false });
+    await store.updateTxn(r2.id, { kind: "Spend", category: null, needsReview: true });
+    expect(await learnRule(store, r1.id)).toBeNull();
+    await store.updateTxn(r2.id, { kind: "Spend", category: "Groceries & Food", needsReview: false });
+    const rule = await learnRule(store, r2.id);
+    expect(rule).toMatchObject({ merchant: "gc market", category: "Groceries & Food", source: "learned" });
+    expect((await store.listRules())[0].source).toBe("learned");
+    // Already covered: no second rule.
+    expect(await learnRule(store, r2.id)).toBeNull();
+  });
+
+  it("links a waiting invoice by score, records why, offers suggestions, and undoes the link", async () => {
+    const items = [{ item: "Phone plan", price: 22, discount: false, subCategory: "Services" }];
+    const saved = await store.saveReceipt({ date: "2026-11-14", ledgerRow: null, items, replace: false, store: "Moi Mobiili Oy", total: 22, note: "Mobile subscription November", docKind: "invoice" });
+    await store.importRows([row("moi", "2026-11-19", -22, "PTL*Moi Mobiili", { account: "S-Pankki" }), row("mp", "2026-11-22", -22, "MobilePay", { account: "Revolut Joint", share: 0.5 })]);
+    const res = await store.linkWaitingReceipts();
+    expect(res.linked).toHaveLength(1);
+    expect(res.linked[0]).toMatch(/PTL\*Moi Mobiili.*same merchant/);
+    const moi = (await store.listTxns("2026-11-01", "2026-11-30")).find((r) => r.amountEur === -22 && r.account === "S-Pankki")!;
+    expect(moi).toMatchObject({ receiptItems: 1, name: "Moi Mobiili Oy – Mobile subscription November" });
+    const [dec] = await recentAuto(store.db);
+    expect(dec).toMatchObject({ step: "receipt", result: { link: saved.receiptId } });
+
+    await undoDecision(store.db, dec.id);
+    const back = (await store.listTxns("2026-11-01", "2026-11-30")).find((r) => r.id === moi.id)!;
+    expect(back).toMatchObject({ receiptItems: 0, name: "PTL*Moi Mobiili", notes: "" });
+    const waiting = await store.waitingWithSuggestions();
+    expect(waiting[0].suggestions[0].id).toBe(moi.id);
+    // You pick the payment yourself.
+    expect((await store.linkReceipt(saved.receiptId!, moi.id)).receiptItems).toBe(1);
+  });
+
+  it("tracks recurring payments", async () => {
+    await store.importRows(["2026-08-03", "2026-09-03", "2026-10-03", "2026-11-03"].map((d, i) => row(`s${i}`, d, -10.99, "Spotify P1234", { category: "Subscriptions & Tech" })));
+    await detectRecurring(store.db, "2026-11-30");
+    await detectRecurring(store.db, "2026-11-30");
+    const [r] = await listRecurring(store.db);
+    expect(r).toMatchObject({ merchant: "spotify", amount: 10.99, amountSeen: 10.99, status: "suggested", nextDate: "2026-12-03" });
+  });
+
+  it("records who decided: the rows' own decision ('import'), your rules in the pipeline ('rule')", async () => {
+    await store.saveRule({ merchant: "prisma", kind: "Spend", category: "Groceries & Food", share: null });
+    const { kind: _k, category: _c, share: _s, needsReview: _n, ...prisma } = row("b", "2026-11-03", -7, "Prisma");
+    await store.importRows([row("a", "2026-11-02", -6, "Lidl"), prisma, openRow("c", "2026-11-04", -8, "Unknown")]);
+    expect(await decideNewRows(store.db)).toMatchObject({ decided: 1 });
+    const steps = await store.db.query("select distinct by from judgments where batch is not null order by by");
+    expect(steps.map((s) => s.by)).toEqual(["import", "rule"]);
+  });
+});
+
+describe("Decisions API", () => {
+  it("reads choice answers in the shapes the docs show", async () => {
+    const { readChoice } = await import("../src/core/engine/engine");
+    expect(readChoice({ type: "choice", name: "x", choice: "Groceries & Food", probabilities: { "Groceries & Food": 0.93, "Dining & Cafes": 0.05 } })).toEqual({ value: "Groceries & Food", p: 0.93, next: { value: "Dining & Cafes", p: 0.05 } });
+    expect(readChoice({ type: "choice", name: "x", probabilities: [{ value: "Health", probability: 0.6 }, { value: "Fees", probability: 0.4 }] })).toMatchObject({ value: "Health", p: 0.6 });
+    expect(readChoice({ type: "choice", name: "x", choice: { value: "Fees", confidence: 0.81 } })).toMatchObject({ value: "Fees", p: 0.81 });
+    expect(readChoice({ type: "refusal", name: "x" })).toBeNull();
+  });
+
+  it("files with the Decisions API when it is set up, and falls back to the chat model when it fails", async () => {
+    const store = neonStore(await testDb(), { fetch: (async () => new Response("{}", { status: 500 })) as any });
+    await store.importRows([
+      row("c0", "2026-10-02", -4, "Cafe Regatta", { category: "Dining & Cafes" }),
+      row("g0", "2026-10-03", -14, "Lidl"),
+      row("k", "2026-11-03", -3, "R-KIOSKI 123", { category: null, needsReview: true }),
+      row("x", "2026-11-04", -40, "XYZ HOLDINGS", { category: null, needsReview: true }),
+    ]);
+    const bodies: any[] = [];
+    const f = (async (url: string, init: any) => {
+      const body = JSON.parse(init.body);
+      bodies.push({ url, body });
+      const answers = body.questions.map((q: any) =>
+        /KIOSKI/.test(q.instructions)
+          ? { type: "choice", name: q.name, choice: "Groceries & Food", probabilities: { "Groceries & Food": 0.95, "Dining & Cafes": 0.05 } }
+          : { type: "choice", name: q.name, choice: "Dining & Cafes", probabilities: { "Dining & Cafes": 0.55, "Groceries & Food": 0.45 } },
+      );
+      return new Response(JSON.stringify({ model: body.model, answers }));
+    }) as unknown as typeof fetch;
+    const res = await classifyOpen(store.db, { apiKey: "k", decisionsModel: "gpt-6-luna", fetch: f }, { today: "2026-11-30" });
+    expect(res).toMatchObject({ byModel: 1, suggested: 1 });
+    expect(bodies[0].url).toBe("https://api.openai.com/v1/decisions");
+    expect(bodies[0].body).toMatchObject({ model: "gpt-6-luna", questions: [{ type: "choice" }, { type: "choice" }] });
+    expect(bodies[0].body.questions[0].choices.map((c: any) => c.value)).toContain("Not a purchase");
+    const sug = await suggestionsFor(store.db);
+    expect(Object.values(sug)[0]).toMatchObject({ category: "Dining & Cafes", confidence: 0.55, reason: "Dining & Cafes 55%, next Groceries & Food 45%" });
+
+    // Decisions API down: the chat model answers instead.
+    const store2 = neonStore(await testDb(), { fetch: (async () => new Response("{}", { status: 500 })) as any });
+    await store2.importRows([row("c0", "2026-10-02", -4, "Cafe Regatta", { category: "Dining & Cafes" }), row("k", "2026-11-03", -3, "R-KIOSKI 123", { category: null, needsReview: true })]);
+    const f2 = (async (url: string, init: any) => {
+      if (url.endsWith("/decisions")) return new Response("nope", { status: 404 });
+      const p = JSON.parse(JSON.parse(init.body).messages[1].content);
+      return chatReply(JSON.stringify({ answers: p.payments.map((x: any) => ({ id: x.id, kind: "Spend", category: "Dining & Cafes", confidence: 0.5, reason: "?" })) }));
+    }) as unknown as typeof fetch;
+    const r2 = await classifyOpen(store2.db, { apiKey: "k", decisionsModel: "gpt-6-luna", fetch: f2 }, { today: "2026-11-30" });
+    expect(r2).toMatchObject({ suggested: 1 });
+    expect(r2.modelError).toMatch(/decisions 404/);
+  });
+});

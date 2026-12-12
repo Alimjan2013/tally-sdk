@@ -1,1 +1,69 @@
 # tally-sdk
+
+The finance core behind [tally](https://github.com/Alimjan2013/tally): it reads bank lines, decides what each one is with rules that are a user's own data, and works out what every row cost you after shares, refunds and debts. It runs on Cloudflare Workers with Postgres (Neon) and has no UI.
+
+Nothing personal is in the code. Accounts, people, merchants, categories and rules are rows a user adds, and a new user starts empty.
+
+## Use it
+
+```jsonc
+// package.json of your app
+"dependencies": { "@is-ali/tally-sdk": "github:Alimjan2013/tally-sdk#v0.1.0" }
+```
+
+Not on npm yet. Pin a tag; `main` can change at any time.
+
+The package ships TypeScript source, not built JavaScript, so the app has to bundle it. Today it needs **Vite** (with `@cloudflare/vite-plugin` for a Worker): `src/worker/migrate.ts` loads `migrations/*.sql` with `import.meta.glob`, so a deploy carries its own schema and applies it on start.
+
+Every file is importable by its path (`@is-ali/tally-sdk/core/report`, `@is-ali/tally-sdk/worker/api`, ...). A smaller public API is planned; until then, treat anything you import as subject to change between minor versions.
+
+## How it works
+
+```
+bank CSV / bank API (Enable Banking) / receipt photo or email
+  source per bank format           src/sources, contract in src/spec/source.ts
+  facts: lines as the bank said     src/core/ingest.ts
+  one pipeline of deciders          src/core/pipeline.ts
+    each writes judgments (newest wins, every one can be undone)
+  project facts + judgments + things into rows   src/core/project.ts
+  reports: every number is a sum of parts       src/core/report.ts
+Postgres                            src/core/db, schema in migrations/
+```
+
+Each row gets one of three kinds: **Spend**, **Earn** or **Move** (a Move has a `to`: your own account, savings or investments, or a person). What a row cost you is `myAmount` = amount × your share (`src/core/report.ts`).
+
+| Folder | What's in it |
+|---|---|
+| `src/spec` | the Source contract (`SourceV1`) every bank reader follows |
+| `src/sources` | one reader per bank file format (Revolut, Wise, S-Pankki) |
+| `src/core` | rules, ingest, pipeline, report and share math, balances, debts, trips, receipts |
+| `src/core/db` | the Postgres store, migrations runner, backup |
+| `src/worker` | a Hono API (`api.ts` mounts one module per area in `routes/`), sign-in, ingest wiring, self-migrating schema |
+| `src/plugins` | optional: `ask` (questions about your money, OpenAI) and `notion-mirror` (read-only copy to Notion) |
+| `migrations` | SQL; `0000_schema.sql` is the whole schema, later changes are new numbered files |
+| `scripts` | `db-migrate.ts` and `seed-demo.ts`, run by hand with `DATABASE_URL` set |
+
+Multi-user: every table has `owner_id` with Postgres row-level security; each request runs as one user (`asUser` in `src/core/db/client.ts`). A new table needs `owner_id` and RLS too.
+
+## Environment (Worker)
+
+`DATABASE_URL` (Postgres), `API_TOKEN` (bearer token for scripts), optional `NEON_AUTH_URL` + `ALLOWED_EMAILS` (account sign-in through Neon Auth / Better Auth, each deployment brings its own), `OPENAI_API_KEY` (receipt reading, Ask), Enable Banking keys for bank sync, an R2 bucket `BACKUPS`. See `src/worker/context.ts`.
+
+## Develop
+
+```sh
+bun install
+bun run typecheck
+bun run test          # vitest; database tests use PGlite in memory
+bun run fallow        # dead code, duplication, complexity
+```
+
+`test/architecture.test.ts` holds the rules a check can catch (no UI, plugins only wired in `worker/api.ts`, judgments never updated or deleted, migrations additive, docs match the repo).
+
+## Releases
+
+Tag `vX.Y.Z` on `main`. The tally app moves to a new tag in its own pull request, so a change here reaches the live app only when that PR merges.
+
+## License
+
+MIT
