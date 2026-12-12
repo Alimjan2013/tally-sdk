@@ -1,0 +1,135 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+// Only public entries: what someone using the package can import.
+import { createTally, memoryStore } from "../src/index";
+import { postgresStore } from "../src/postgres";
+import { csv, parseRevolut, parseSPankki } from "../src/sources/public";
+import { loadCore } from "../src/core/db/core-store";
+import { neonStore } from "../src/core/db/neon-store";
+import { decideNewRows } from "../src/core/pipeline";
+import type { Core } from "../src/core/project";
+import { testDb } from "./helpers/pglite";
+
+const fixture = (f: string) => readFileSync(new URL(`./fixtures/${f}`, import.meta.url), "utf8");
+
+// A bank that writes 03.11.2026 and 2.400,00 (made-up lines; two identical ones are two purchases).
+const BANK_CSV = `Booking date,Text,Amount
+03.11.2026,CORNER GROCER 12,"-12,50"
+04.11.2026,Example Employer Oy salary,"2.400,00"
+05.11.2026,Pizza Place,"-18,00"
+05.11.2026,Pizza Place,"-18,00"
+07.11.2026,Transfer to savings,"-300,00"
+`;
+
+describe("headless: a bank CSV to a monthly report, no database, no UI", () => {
+  const tellAndImport = async (tally: ReturnType<typeof createTally>) => {
+    await tally.tell({
+      accounts: [{ name: "Main card" }, { name: "Savings", kind: "savings", ledger: false }],
+      categories: ["Groceries", "Dining", "Salary"],
+      rules: [
+        { id: "salary", when: { name: "employer", direction: "in" }, then: { kind: "Earn", category: "Salary" } },
+        { id: "saving", when: { name: "savings" }, then: { kind: "Move", to: "Savings" } },
+        { id: "spend", when: {}, then: { kind: "Spend", category: "@merchant", review: "noCategory" } },
+      ],
+      categoryRules: [{ pattern: "grocer", category: "Groceries" }, { pattern: "pizza", category: "Dining" }],
+    });
+    const rows = csv(BANK_CSV, { account: "Main card", date: "Booking date", amount: "Amount", text: "Text", dateOrder: "dmy", decimal: "," });
+    return { rows, imported: await tally.import(rows) };
+  };
+
+  it("reads the file with your column map, decides with your rules, and reports the month", async () => {
+    const tally = createTally({ store: memoryStore() });
+    const { rows, imported } = await tellAndImport(tally);
+    expect(rows.map((r) => [r.date, r.amount])).toEqual([["2026-11-03", -12.5], ["2026-11-04", 2400], ["2026-11-05", -18], ["2026-11-05", -18], ["2026-11-07", -300]]);
+    expect(imported).toEqual({ created: 5, skipped: 0 });
+    expect(await tally.import(rows)).toEqual({ created: 0, skipped: 5 });
+
+    expect((await tally.run()).rules).toMatchObject({ decided: 5, needsReview: 0 });
+    const decided = (await tally.rows()).sort((a, b) => a.date.localeCompare(b.date));
+    expect(decided.map((r) => [r.kind, r.category ?? r.to])).toEqual([["Spend", "Groceries"], ["Earn", "Salary"], ["Spend", "Dining"], ["Spend", "Dining"], ["Move", "Savings"]]);
+
+    const nov = await tally.report("2026-11");
+    expect(nov).toMatchObject({ month: "2026-11", income: 2400, spending: 48.5 });
+    // Running again decides nothing new.
+    expect((await tally.run()).rules).toMatchObject({ decided: 0 });
+  });
+
+  it("undo takes a decision back, and the next run decides the row again", async () => {
+    const tally = createTally({ store: memoryStore() });
+    await tellAndImport(tally);
+    await tally.run();
+    const batch = (await tally.store.load()).judgments.find((j) => j.field === "category" && j.value === "Groceries")!.batch!;
+    await tally.undo(batch);
+    expect((await tally.rows()).find((r) => r.name.startsWith("CORNER"))?.kind ?? null).toBeNull();
+    expect((await tally.run()).rules).toMatchObject({ decided: 1 });
+  });
+
+  it("the same script on the Postgres store gives the same report", async () => {
+    const mem = createTally({ store: memoryStore() });
+    const pg = createTally({ store: postgresStore(await testDb({ empty: true })) });
+    for (const t of [mem, pg]) await tellAndImport(t), await t.run();
+    expect(await pg.report()).toEqual(await mem.report());
+  });
+});
+
+describe("headless: what a first-time user gets wrong is said, not swallowed", () => {
+  const setup = async () => {
+    const tally = createTally({ store: memoryStore() });
+    await tally.tell({ accounts: [{ name: "Main card" }], rules: [{ id: "rent", when: { name: "rent" }, then: { kind: "Spend", category: "Rent" } }, { id: "spend", when: {}, then: { kind: "Spend", category: "Other" } }] });
+    return tally;
+  };
+  const file = (currency: string) => `Date,Text,Amount,Currency\n2026-11-03,Landlord rent,-900,EUR\n2026-11-04,Hotel abroad,-100,${currency}\n`;
+  const cols = { account: "Main card", date: "Date", amount: "Amount", text: "Text", currency: "Currency" };
+
+  it("a line in another currency with no EUR value is marked for review, not left out silently", async () => {
+    const tally = await setup();
+    await tally.import(csv(file("USD"), cols));
+    expect(await tally.run()).toMatchObject({ noEurValue: 1 });
+    const hotel = (await tally.rows()).find((r) => r.name === "Hotel abroad")!;
+    expect(hotel).toMatchObject({ needsReview: true, amountEur: null });
+    expect(hotel.notes).toMatch(/No EUR value/);
+    expect(await tally.run()).toMatchObject({ noEurValue: 0 });
+  });
+
+  it("an account nobody told tally about is refused", async () => {
+    const tally = await setup();
+    await expect(tally.import(csv(file("EUR"), { ...cols, account: "Mian card" }))).rejects.toThrow(/Unknown account "Mian card"/);
+  });
+
+  it("a rule left out of a later tell stops deciding", async () => {
+    const tally = await setup();
+    await tally.tell({ rules: [{ id: "spend", when: {}, then: { kind: "Spend", category: "Other" } }] });
+    await tally.import(csv(file("EUR"), cols));
+    await tally.run();
+    expect((await tally.rows()).find((r) => r.name === "Landlord rent")?.category).toBe("Other");
+  });
+});
+
+describe("headless steps decide exactly what the Worker's pipeline decides", () => {
+  /** Each bank line's decided fields, keyed by import id (fact ids are random per store). */
+  const decided = (core: Core, rows: Awaited<ReturnType<ReturnType<typeof createTally>["rows"]>>) => {
+    const ext = new Map(core.facts.map((f) => [f.id, f.externalId]));
+    return Object.fromEntries(rows.map((r) => [ext.get(r.id), [r.kind, r.category, r.to ?? null, r.share, r.needsReview, r.amountEur, r.notes]]).sort());
+  };
+
+  it("on a household's real-shaped statements (Revolut, S-Pankki)", async () => {
+    const lines = [...parseRevolut(fixture("revolut-personal.csv")), ...parseSPankki(fixture("spankki.csv"))];
+    expect(lines.length).toBeGreaterThan(10);
+
+    // The Worker's way: importRows, then the rules step, on Postgres.
+    const db = await testDb();
+    const seed = await loadCore(db);
+    await neonStore(db).importRows(lines);
+    await decideNewRows(db);
+    const viaWorker = await loadCore(db);
+
+    // The headless way, from the same told things, in memory.
+    const tally = createTally({ store: memoryStore({ things: seed.things }) });
+    await tally.import(lines);
+    await tally.run();
+    const viaTally = await tally.store.load();
+
+    const workerRows = await createTally({ store: memoryStore(viaWorker) }).rows();
+    expect(decided(viaTally, await tally.rows())).toEqual(decided(viaWorker, workerRows));
+  });
+});

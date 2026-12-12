@@ -1,0 +1,71 @@
+/**
+ * Merchant rules you made on the Review page ("From now on, Prisma is Groceries & Food").
+ * Each is a "rule" judgment on the merchant; the pipeline's rules step uses them (core/rules.ts
+ * decideBankRow) so the same shop stops coming back to the Inbox every month.
+ */
+import { merchantKey } from "./report";
+import type { Kind } from "./types";
+import type { Judgment, Maker, SubjectType } from "./project";
+
+export const RULE_KINDS: Kind[] = ["Spend", "Earn", "Move"];
+
+export interface MerchantRule {
+  id: string;
+  /** Merchant key as merchantKey() reads it, e.g. "prisma". */
+  merchant: string;
+  kind: Kind;
+  category: string | null;
+  /** Move only: where the money goes (a savings account, "person"); see isSaving in report.ts. */
+  to?: string | null;
+  /** Your share (0–1), or null to keep what the importer decides (0.5 on the joint account). */
+  share: number | null;
+  created?: string;
+  /** "you" made it, or tally "learned" it from your answers. */
+  source?: "you" | "learned";
+}
+
+export function validateRule(body: any): Omit<MerchantRule, "id"> | string {
+  if (body == null || typeof body !== "object") return "body must be a JSON object";
+  const merchant = typeof body.merchant === "string" ? merchantKey(body.merchant) : "";
+  if (!merchant || merchant.length > 80) return "merchant must be a shop name";
+  if (!RULE_KINDS.includes(body.kind)) return `kind must be one of ${RULE_KINDS.join(", ")}`;
+  const category = body.category ?? null;
+  if (category !== null && (typeof category !== "string" || !category.trim() || category.length > 100 || category.includes(",")))
+    return "category must be a short string without commas, or null";
+  const share = body.share ?? null;
+  if (share !== null && (typeof share !== "number" || share < 0 || share > 1)) return "share must be a number from 0 to 1, or null";
+  const to = body.kind === "Move" ? (body.to ?? null) : null;
+  if (to !== null && (typeof to !== "string" || !to.trim() || to.length > 100)) return "to must be an account name, \"person\", or null";
+  return { merchant, kind: body.kind, category: category ? category.trim() : null, ...(to ? { to: to.trim() } : {}), share };
+}
+
+/** A rule for "kiosk" covers "kiosk corner", but a rule for "kiosk corner" doesn't cover plain "kiosk". */
+export const ruleCovers = (merchant: string, key: string) => !!merchant && !!key && (key === merchant || key.startsWith(`${merchant} `));
+
+/** The rule for this bank line's merchant, if any. Longer (more specific) merchant keys win. */
+export function ruleFor<R extends { merchant: string }>(name: string, rules: R[]): R | null {
+  const key = merchantKey(name);
+  if (!key) return null;
+  return rules.filter((r) => ruleCovers(r.merchant, key)).sort((a, b) => b.merchant.length - a.merchant.length)[0] ?? null;
+}
+
+/** Your merchant rules as they stand: the newest live "rule" judgment of each merchant. */
+export function merchantRulesOf(l: { core: { judgments: Judgment[] }; current(type: SubjectType, id: string, field: string): Judgment | undefined }): MerchantRule[] {
+  const merchants = new Set(l.core.judgments.filter((j) => j.subjectType === "merchant" && j.field === "rule").map((j) => j.subjectId));
+  return [...merchants]
+    .map((m) => l.current("merchant", m, "rule"))
+    .filter((j): j is Judgment => !!j && j.value != null)
+    .map(ruleOf)
+    .sort((a, b) => a.merchant.localeCompare(b.merchant));
+}
+
+const ruleOf = (j: { id: string; subjectId: string; value: any; created: string; by: Maker }): MerchantRule => ({
+  id: j.value.id ?? j.id,
+  merchant: j.subjectId,
+  kind: j.value.kind,
+  category: j.value.category ?? null,
+  ...(j.value.to ? { to: j.value.to } : {}),
+  share: j.value.share ?? null,
+  created: j.created,
+  source: j.by === "history" ? "learned" : "you",
+});

@@ -1,0 +1,49 @@
+{
+  "name": "@is-ali/tally-sdk",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Personal finance core for Cloudflare Workers + Postgres: bank sources, rules as data, judgments, ledger, debts, reports and a Hono API. No UI.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./worker": "./src/worker.ts",
+    "./postgres": "./src/postgres.ts",
+    "./sources": "./src/sources/public.ts",
+    "./plugins/notion-mirror": "./src/plugins/notion-mirror/index.ts",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "fallow": "fallow --summary || true",
+    "fallow:pr": "fallow audit --only dead-code,dupes"
+  },
+  "dependencies": {
+    "@ai-sdk/openai": "^4.0.127",
+    "@neondatabase/serverless": "^1.2.2",
+    "ai": "^7.0.187",
+    "hono": "^4.13.23",
+    "postal-mime": "^4.2.1",
+    "zod": "^4.6.7"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Alimjan2013/tally-sdk.git"
+  },
+  "files": [
+    "src",
+    "scripts",
+    "README.md",
+    "LICENSE"
+  ],
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261129.1",
+    "@electric-sql/pglite": "^0.6.1",
+    "@types/node": "^22.0.0",
+    "fallow": "3.56.0",
+    "typescript": "^5.8.3",
+    "vite": "^8.0.0",
+    "vitest": "^5.1.2"
+  },
+  "sideEffects": false
+}
