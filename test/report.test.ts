@@ -22,29 +22,29 @@ const t = (p: Partial<Txn>): Txn => ({
 describe("buildReport", () => {
   it("counts your share, ignores transfers and exchanges, nets paybacks", () => {
     const rows = [
-      t({ kind: "Earn", amountEur: 2790, category: "Salary" }),
-      t({ account: "Revolut Joint", share: 0.5, amountEur: -1405, category: "Housing & Rent" }),
+      t({ kind: "Earn", amountEur: 3150, category: "Salary" }),
+      t({ account: "Revolut Joint", share: 0.5, amountEur: -1180, category: "Housing & Rent" }),
       t({ amountEur: -50, category: "Groceries & Food" }),
       t({ kind: "Move", amountEur: -800 }),
       t({ kind: "Move", to: "Wise", account: "Wise", amountEur: -500 }),
-      t({ category: "Sent home", account: "Wise", amountEur: -497.5 }),
+      t({ category: "Family support", account: "Wise", amountEur: -420 }),
       t({ kind: "Spend", amountEur: 100 }),
       t({ kind: "Move", to: "Revolut Savings", amountEur: -150 }),
       t({ kind: "Move", to: "Revolut Savings", amountEur: 20 }), // taken back out of savings
       t({ amountEur: -12, needsReview: true }),
     ];
-    const [m] = buildReport(rows, { tags: { apart: ["Sent home"], everyday: [] }, accounts: DEMO_ACCOUNTS }).months;
-    expect(m.income).toBe(2790);
-    expect(m.grossSpending).toBe(702.5 + 50 + 497.5 + 12);
+    const [m] = buildReport(rows, { tags: { apart: ["Family support"], everyday: [] }, accounts: DEMO_ACCOUNTS }).months;
+    expect(m.income).toBe(3150);
+    expect(m.grossSpending).toBe(590 + 50 + 420 + 12);
     expect(m.reimbursements).toBe(100);
-    expect(m.spending).toBe(702.5 + 50 + 497.5 + 12 - 100);
+    expect(m.spending).toBe(590 + 50 + 420 + 12 - 100);
     expect(m.saved).toBe(130);
-    expect(m.net).toBe(2790 - m.spending);
-    expect(m.apart).toBe(497.5);
+    expect(m.net).toBe(3150 - m.spending);
+    expect(m.apart).toBe(420);
     expect(buildReport(rows).months[0].apart).toBe(0); // nothing is apart unless you say so
-    expect(m.household).toEqual({ total: 1405, mine: 702.5 });
+    expect(m.household).toEqual({ total: 1180, mine: 590 });
     expect(m.needsReview).toBe(1);
-    expect(m.byCategory[0]).toEqual({ category: "Housing & Rent", amount: 702.5 });
+    expect(m.byCategory[0]).toEqual({ category: "Housing & Rent", amount: 590 });
     expect(m.byCategory.find((c) => c.category === "Uncategorised")?.amount).toBe(12);
   });
 
@@ -88,7 +88,7 @@ describe("buildReport", () => {
     const r = buildReport(demoTxns());
     expect(r.months).toHaveLength(4);
     expect(r.months.every((m) => m.income > 0 && m.spending > 0)).toBe(true);
-    expect(r.recurring.map((x) => x.merchant)).toEqual(expect.arrayContaining(["Avara Rent", "Spotify", "HSL"]));
+    expect(r.recurring.map((x) => x.merchant)).toEqual(expect.arrayContaining(["Kodit Rent", "Spotify", "HSL"]));
     expect(r.recurring.map((x) => x.merchant)).not.toContain("Prisma");
   });
 });

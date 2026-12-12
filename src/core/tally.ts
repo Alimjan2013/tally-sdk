@@ -11,7 +11,7 @@
  */
 import { acc, accountData, type AccountDef } from "./accounts";
 import { accountsFrom } from "./know";
-import { project, type Core } from "./project";
+import { currentOf, project, type Core, type Thing } from "./project";
 import { buildReport, categoryTags, type CategoryAnswer, type MonthReport, type Report, type Txn } from "./report";
 import type { Rule } from "./rule-engine";
 import { stepContext, type StepContext } from "./steps/context";
@@ -19,7 +19,11 @@ import { importStep, type ImportRow } from "./steps/import";
 import { rulesStep } from "./steps/rules";
 import type { Change, NewThing, Store } from "./store";
 
-/** What you tell tally about yourself. Each kind is kept by name or id, so telling it again replaces it. */
+/**
+ * What you tell tally about yourself. Accounts, categories and people are added or updated by name (never
+ * removed). Each rule list you give replaces that whole list: a rule left out of a later `tell` stops
+ * deciding. A list you leave out stays as it was.
+ */
 export interface Telling {
   /** Your accounts. Only `name` is needed; the rest defaults to an everyday account of yours in EUR. */
   accounts?: (Partial<AccountDef> & Pick<AccountDef, "name">)[];
@@ -35,9 +39,16 @@ export interface Telling {
   savingsRules?: { pattern: string; account: string }[];
 }
 
-function tellingChanges(t: Telling): Change[] {
+function tellingChanges(t: Telling, things: Thing[]): Change[] {
   const put = (thing: NewThing): Change => ({ op: "putThing", thing });
+  const lists = { row: t.rules, category: t.categoryRules, savings: t.savingsRules };
+  const keep = new Set([...(t.rules ?? []).map((r) => r.id), ...(t.categoryRules ?? []).map((r) => `category:${r.pattern}`), ...(t.savingsRules ?? []).map((r) => `savings:${r.pattern}`)]);
+  // A rule of a list given now, but not in it any more, is archived (kept for its history, deciding nothing).
+  const dropped: Change[] = things
+    .filter((x) => x.type === "rule" && !x.archived && lists[x.data.list as keyof typeof lists] && !keep.has(x.key ?? ""))
+    .map((x) => ({ op: "setThing", id: x.id, set: { archived: true } }));
   return [
+    ...dropped,
     ...(t.accounts ?? []).map((a, i) => put({ type: "account", key: a.name, name: a.name, data: accountData(acc({ ledger: true, ...a }), i + 1) })),
     ...(t.categories ?? []).map((c) => {
       const { name, ...data } = typeof c === "string" ? { name: c } : c;
@@ -69,20 +80,36 @@ export function createTally(o: TallyOptions) {
     store,
 
     /** Tell tally about your accounts, categories, people and rules. */
-    tell: (t: Telling) => store.apply(tellingChanges(t)),
+    tell: async (t: Telling) => store.apply(tellingChanges(t, (await store.load()).things)),
 
-    /** Bank lines in, as facts (nothing decided yet). Lines tally already has are left out. */
+    /** Bank lines in, as facts (nothing decided yet). Lines tally already has are left out. Every line's account must be one you told tally about. */
     async import(rows: ImportRow[]) {
-      const { perRow, skipped } = importStep(await store.load(), rows, ctx());
+      const core = await store.load();
+      const known = new Set(accountsFrom(core.things).map((a) => a.name));
+      const unknown = [...new Set(rows.map((r) => r.account).filter((a) => !known.has(a)))];
+      if (unknown.length) throw new Error(`Unknown account ${unknown.map((a) => `"${a}"`).join(", ")}: tell tally about it first (tell({ accounts }))`);
+      const { perRow, skipped } = importStep(core, rows, ctx());
       await store.apply(perRow.flat());
       return { created: perRow.length, skipped };
     },
 
-    /** Decide what nobody has decided yet. For now the rules step; the other pipeline steps follow. */
+    /**
+     * Decide what nobody has decided yet. For now the rules step; the other pipeline steps follow. Amounts are
+     * counted in EUR: a line in another currency with no EUR value can't be counted, so it is marked for review
+     * (never left out silently) and listed in `noEurValue`.
+     */
     async run() {
-      const { perRow, summary } = rulesStep(await store.load(), ctx());
+      const c = ctx();
+      const { perRow, summary } = rulesStep(await store.load(), c);
       await store.apply(perRow.flat());
-      return { rules: summary };
+      const core = await store.load();
+      const current = currentOf(core.judgments);
+      const open = project(core).rows.filter((r) => r.amountEur === null && !current("fact", r.id, "review")?.value);
+      await store.apply(open.flatMap((r): Change[] => [
+        { op: "judge", judgment: { of: r.id, field: "review", value: true, by: "rule", reason: "No EUR value" } },
+        { op: "judge", judgment: { of: r.id, field: "notes", value: [r.notes, `No EUR value for this ${r.origCurrency ?? ""} line: give its EUR amount to count it`].filter(Boolean).join(" · "), by: "rule" } },
+      ]));
+      return { rules: summary, noEurValue: open.length };
     },
 
     /** The rows as tally sees them now, optionally only those from..to ("YYYY-MM-DD", both included). */

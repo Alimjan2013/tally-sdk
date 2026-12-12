@@ -45,7 +45,7 @@ const SYSTEM = `You read payment documents and turn them into structured data. M
 
 kind: receipt (shop or restaurant receipt), invoice (bill, subscription or top-up email), booking (hotel, flight, train, event), transfer (bank transfer or payment details between people or accounts), other.
 
-summary: one short English line a person would want next to the bank row, with the details that matter, e.g. "OpenAI API credit top-up, card *1111", "Hotel Puerto, Lisbon 15–24 Dec, 4 guests, ref ABC123", "Rent December to Avara, ref 1234", "Groceries". No amounts unless they add something.
+summary: one short English line a person would want next to the bank row, with the details that matter, e.g. "OpenAI API credit top-up, card *1111", "Hotel Puerto, Lisbon 3–7 May, 2 guests, ref ABC123", "Rent December to the landlord, ref 1234", "Groceries". No amounts unless they add something.
 
 incoming: true only if the money was received by the person who sent the document (a transfer to them). Purchases, bills and bookings are false.
 

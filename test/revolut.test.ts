@@ -48,8 +48,8 @@ describe("joint Revolut", () => {
 
   it("counts joint spending at 50% and contributions as transfers", () => {
     const s = summarize(rows);
-    expect(s.expenses).toBeCloseTo(-(1405 + 23.35 + 95.8) / 2, 2);
-    expect(s.byCategory["Housing & Rent"]).toBe(-702.5);
+    expect(s.expenses).toBeCloseTo(-(1180 + 23.35 + 95.8) / 2, 2);
+    expect(s.byCategory["Housing & Rent"]).toBe(-590);
     expect(rows.filter((r) => r.kind === "Move")).toHaveLength(2);
     expect(rows.every((r) => r.share === 0.5)).toBe(true);
   });

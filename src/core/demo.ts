@@ -16,7 +16,7 @@ export const DEMO_ACCOUNTS: AccountDef[] = [
   acc({ name: "Revolut Invest", kind: "invested", balance: true, source: "deposits", note: "Funds and robo-advisor", hint: "Brokerage account + robo-advisor. Moves in and out of Revolut are added; calibrate now and then to catch market gains or losses." }),
   acc({ name: "Revolut Joint", feeApart: true, share: 0.5, joint: true, ledger: true, balance: true, source: "statement", cash: true, ledgerTarget: true, balanceTarget: true, note: "With your partner, 50% yours", hint: "Shared with your partner: half counts to you." }),
   acc({ name: "Wise", ledger: true, balance: true, source: "statement", cash: true, ledgerTarget: true, balanceTarget: true, note: "EUR balance, for changing money", hint: "Only used to change money, so it should stay near zero. Updated from the EUR statement's Running Balance." }),
-  acc({ name: "Danske", kind: "savings", balance: true, source: "deposits", balanceTarget: true, note: "Savings, both accounts summed", hint: "Two savings accounts at the same bank, summed. Transfers you send there are added. Calibrate now and then." }),
+  acc({ name: "Danske", kind: "savings", balance: true, source: "deposits", balanceTarget: true, note: "Savings", hint: "Two savings accounts at the same bank, summed. Transfers you send there are added. Calibrate now and then." }),
   acc({ name: "Nordnet", kind: "invested", ledger: true, balance: true, source: "deposits", balanceTarget: true, note: "Investments", hint: "Deposits (Trustly) are added. Calibrate now and then to catch market gains or losses." }),
   acc({ name: "Danske Savings", kind: "savings", ledger: true, ledgerTarget: true, balanceAs: "Danske" }),
 ];
@@ -25,10 +25,10 @@ export const DEMO_ACCOUNTS: AccountDef[] = [
 type Seed = [day: number, name: string, account: Account, amount: number, kind: Kind, category: string | null, review?: boolean, notes?: string, to?: string];
 
 const MONTH: Seed[] = [
-  [1, "Salary Example Employer Oy", "S-Pankki", 2790, "Earn", "Salary"],
+  [1, "Salary Example Employer Oy", "S-Pankki", 3150, "Earn", "Salary"],
   [2, "To joint account", "S-Pankki", -800, "Move", "Internal Transfer"],
   [2, "Contribution to joint account", "Revolut Joint", 800, "Move", "Internal Transfer"],
-  [3, "Avara Rent", "Revolut Joint", -1405, "Spend", "Housing & Rent"],
+  [3, "Kodit Rent", "Revolut Joint", -1180, "Spend", "Housing & Rent"],
   [4, "Trustly Group AB", "S-Pankki", -400, "Move", "Internal Transfer"],
   [4, "Apple Pay deposit", "Revolut", 400, "Move", "Internal Transfer"],
   [5, "Prisma", "Revolut Joint", -86.4, "Spend", "Groceries & Food"],
@@ -37,8 +37,8 @@ const MONTH: Seed[] = [
   [8, "K-Market", "Revolut", -23.15, "Spend", "Groceries & Food"],
   [9, "Helen", "Revolut Joint", -48.2, "Spend", "Phone & Utilities"],
   [10, "To EUR Flexible Cash Funds", "Revolut", -150, "Move", null, false, "", "Revolut Savings"],
-  [11, "Converted EUR to CNY", "Wise", -500, "Move", null, false, "", "Wise"],
-  [11, "Sent to family abroad", "Wise", -497.5, "Spend", "Sent home"],
+  [11, "Converted EUR to CNY", "Wise", -425, "Move", null, false, "", "Wise"],
+  [11, "Sent to family abroad", "Wise", -420, "Spend", "Family support"],
   [12, "HSL", "Revolut", -63.9, "Spend", "Transport & Travel"],
   [14, "Lidl", "Revolut Joint", -54.3, "Spend", "Groceries & Food"],
   [15, "Espresso House", "Revolut", -6.8, "Spend", "Dining & Cafes"],

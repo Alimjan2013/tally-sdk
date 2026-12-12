@@ -66,7 +66,7 @@ describe("renaming a row", () => {
 
 describe("naming the bank row from its receipt", () => {
   it("uses the company and what it was for, but leaves shop receipts alone", () => {
-    expect(rowNameFor({ store: "Norwegian", summary: "Flights Helsinki–Lisbon return, 15–24 Dec, 4 adults.", kind: "booking" })).toBe("Norwegian – Flights Helsinki–Lisbon return, 15–24 Dec, 4 adults");
+    expect(rowNameFor({ store: "Norwegian", summary: "Flights Helsinki–Lisbon return, 3–7 May, 2 adults.", kind: "booking" })).toBe("Norwegian – Flights Helsinki–Lisbon return, 3–7 May, 2 adults");
     expect(rowNameFor({ store: "OpenAI", summary: "OpenAI API credit top-up", kind: "invoice" })).toBe("OpenAI API credit top-up");
     expect(rowNameFor({ store: "Prisma", summary: "Groceries", kind: "receipt" })).toBe("");
     expect(rowNameFor({ store: "Prisma", summary: "Groceries" })).toBe("");
@@ -75,7 +75,7 @@ describe("naming the bank row from its receipt", () => {
 
 it("names the Norwegian booking without the company's legal name or the card", () => {
   expect(
-    rowNameFor({ kind: "booking", store: "Norwegian Air Shuttle AOC AS", summary: "Norwegian round-trip flights from Helsinki to Lisbon, 15–24 Dec 2026, 4 adults, ref ABC123, Visa *2222" }),
-  ).toBe("Norwegian round-trip flights from Helsinki to Lisbon, 15–24 Dec 2026, 4 adults, ref ABC123");
+    rowNameFor({ kind: "booking", store: "Norwegian Air Shuttle AOC AS", summary: "Norwegian round-trip flights from Helsinki to Lisbon, 3–7 May 2026, 2 adults, ref ABC123, Visa *2222" }),
+  ).toBe("Norwegian round-trip flights from Helsinki to Lisbon, 3–7 May 2026, 2 adults, ref ABC123");
   expect(rowNameFor({ kind: "invoice", store: "OpenAI", summary: "API credit top-up, card *1111" })).toBe("OpenAI – API credit top-up");
 });

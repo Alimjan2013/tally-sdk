@@ -26,9 +26,18 @@ export async function applyMigrations(db: Db, files: MigrationFiles): Promise<st
       await db.query("insert into schema_migrations (version) values ($1) on conflict do nothing", [version]);
       continue;
     }
-    // The lock makes two Worker isolates starting together take turns instead of racing.
-    const statements = [{ text: "select pg_advisory_xact_lock(7461001)" }, ...splitSql(files[version]!).map((text) => ({ text }))];
-    await db.transaction(statements);
+    // The lock makes two Worker isolates starting together take turns instead of racing. The one that waited
+    // finds its tables already there and fails; it then sees the version recorded and moves on quietly.
+    const body = splitSql(files[version]!).map((text) => ({ text }));
+    const statements = [{ text: "select pg_advisory_xact_lock(7461001)" }, ...body];
+    const already = async () => (await db.query("select 1 from schema_migrations where version = $1", [version]).catch(() => [])).length > 0;
+    if (await already()) continue;
+    try {
+      await db.transaction(statements);
+    } catch (e) {
+      if (await already()) continue; // the other isolate applied it while this one waited
+      throw e;
+    }
     await db.query("insert into schema_migrations (version) values ($1) on conflict do nothing", [version]);
     applied.push(version);
   }

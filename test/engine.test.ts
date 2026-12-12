@@ -71,12 +71,12 @@ describe("receipt matching by score (#76)", () => {
   });
 
   it("uses the reference number, the due date and the booking window", () => {
-    expect(refFound("RF18 1234 5678", "Tilisiirto RF18 12345678 Avara")).toBe(true);
+    expect(refFound("RF18 1234 5678", "Tilisiirto RF18 12345678 Kodit")).toBe(true);
     expect(merchantFit("Moi Mobiili Oy", "PTL*Moi Mobiili")).toBe(1);
     expect(merchantFit("Lidl", "Prisma")).toBe(0);
     expect(docWindow({ date: "2026-11-01", kind: "invoice", dueDate: "2026-11-20" })).toEqual({ from: "2026-10-29", to: "2026-11-27" });
-    const rows = [txn("rent", "2026-11-20", -1405, "Tilisiirto Avara RF18 12345678")];
-    const s = scoreRows(rows, { date: "2026-11-01", total: 1405, store: "Avara", kind: "invoice", dueDate: "2026-11-20", ref: "RF18 1234 5678" });
+    const rows = [txn("rent", "2026-11-20", -1180, "Tilisiirto Kodit RF18 12345678")];
+    const s = scoreRows(rows, { date: "2026-11-01", total: 1180, store: "Kodit", kind: "invoice", dueDate: "2026-11-20", ref: "RF18 1234 5678" });
     expect(s[0].why).toEqual(expect.arrayContaining(["reference number matches", "paid on the due date"]));
     // A row that already has a document, or is outside the window, is left out.
     expect(scoreRows([txn("x", "2026-11-19", -22, "Moi", { receiptItems: 1 })], { date: "2026-11-14", total: 22, kind: "invoice" })).toEqual([]);

@@ -4,7 +4,7 @@ const GENERIC = /^(groceries|grocery shopping|shopping|purchase|payment|receipt|
 
 /**
  * A clearer name for the bank row, from what the document says: the company and what it was for
- * ("Norwegian – Flights Helsinki–Lisbon, 15–24 Dec"). Shop receipts (groceries) return "": the
+ * ("Norwegian – Flights Helsinki–Lisbon, 3–7 May"). Shop receipts (groceries) return "": the
  * bank's shop name already says it, and the items are on the row.
  */
 export function rowNameFor(r: { store?: string; summary?: string; kind?: string }): string {

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ask, askOffline, findRows, propose, totals, type AskData } from "../src/plugins/ask/ask";
 import { summarizeGroup, type Group } from "../src/core/groups";
 import type { Txn } from "../src/core/report";
-const SENT_HOME_CATEGORY = "Sent home";
+const SENT_HOME_CATEGORY = "Family support";
 
 const txn = (id: string, date: string, amountEur: number, name: string, extra: Partial<Txn> = {}): Txn => ({
   id,
@@ -42,16 +42,16 @@ describe("ask tools", () => {
     const t = totals(data, { from: "2026-10-01", to: "2026-10-31" }, "spending", "category");
     expect(t.total).toBe(390);
     expect(t.buckets).toEqual([
-      { label: "Sent home", value: 300 },
+      { label: "Family support", value: 300 },
       { label: "Groceries & Food", value: 90 },
     ]);
     expect(totals(data, { group: "lisbon" }).total).toBe(100);
     expect(totals(data, { from: "2026-11-01", to: "2026-11-30" }).rows.map((r) => r.id)).toEqual(["e", "d"]);
   });
 
-  it("filters by the Sent home name", () => {
-    expect(totals(data, { category: "Sent home" }).total).toBe(300);
-    expect(findRows(data, { category: "sent home" }).map((r) => r.id)).toEqual(["c"]);
+  it("filters by the Family support name", () => {
+    expect(totals(data, { category: "Family support" }).total).toBe(300);
+    expect(findRows(data, { category: "family support" }).map((r) => r.id)).toEqual(["c"]);
   });
 
   it("other measures", () => {
@@ -62,8 +62,8 @@ describe("ask tools", () => {
     expect(findRows(data, { text: "mobilepay" })[0].mine).toBe(300);
     expect(totals(data, { text: "danske" }, "money_out").total).toBe(500);
     const pocket: AskData = { ...data, rows: [...rows, txn("p", "2026-11-09", -17.14, "Some API", { share: 0, category: SENT_HOME_CATEGORY })] };
-    expect(totals(pocket, { category: "Sent home", from: "2026-11-01" }, "money_out").total).toBe(0);
-    expect(totals(pocket, { category: "Sent home", from: "2026-11-01" }).total).toBe(0);
+    expect(totals(pocket, { category: "Family support", from: "2026-11-01" }, "money_out").total).toBe(0);
+    expect(totals(pocket, { category: "Family support", from: "2026-11-01" }).total).toBe(0);
     expect(totals(data, {}, "spending", "month").buckets.map((b) => b.label)).toEqual(["2026-10", "2026-11"]);
   });
 

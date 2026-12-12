@@ -129,7 +129,7 @@ describe("forecast and monthly report", () => {
     txn("p10", "2026-10-20", -10, "Spotify", { category: "Subscriptions & Tech" }),
     txn("s11", "2026-11-01", 2000, "Salary", { kind: "Earn", account: "S-Pankki" }),
     txn("a11", "2026-11-05", -300, "Shop", { category: "Groceries & Food" }),
-    txn("h11", "2026-11-08", -250, "Sent to family", { category: "Sent home", account: "Wise" }),
+    txn("h11", "2026-11-08", -250, "Sent to family", { category: "Family support", account: "Wise" }),
     txn("r11", "2026-11-09", 50, "Friend paid back", { kind: "Spend", category: "Groceries & Food" }),
   ];
   const subs = summarizeSubscriptions([rec("spotify")], rows, "2026-11-15").items;
@@ -147,19 +147,19 @@ describe("forecast and monthly report", () => {
   });
 
   it("tells the month against your usual, with net costs", () => {
-    const r = buildMonthlyReport({ month: "2026-11", rows, subscriptions: subs, netWorth: { start: 1000, end: 2200 }, now: new Date("2026-12-01T03:00:00Z"), know: { tags: { apart: ["Sent home"], everyday: [] }, accounts: ACC } });
+    const r = buildMonthlyReport({ month: "2026-11", rows, subscriptions: subs, netWorth: { start: 1000, end: 2200 }, now: new Date("2026-12-01T03:00:00Z"), know: { tags: { apart: ["Family support"], everyday: [] }, accounts: ACC } });
     expect(r.complete).toBe(true);
     expect(r.totals).toMatchObject({ income: 2000, spending: 500, reimbursements: 50, net: 1500, apart: 250, keptRate: 0.75 });
     expect(r.usual).toMatchObject({ months: 2, spending: 600 });
     expect(r.categories.find((c) => c.category === "Groceries & Food")).toMatchObject({ amount: 250, usual: 590, change: -340 });
-    expect(r.apart).toMatchObject({ label: "Sent home", total: 250, count: 1, yearToDate: 250 });
+    expect(r.apart).toMatchObject({ label: "Family support", total: 250, count: 1, yearToDate: 250 });
     expect(r.subscriptions.stopped).toEqual([]);
     expect(r.netWorth).toEqual({ start: 1000, end: 2200, change: 1200 });
     expect(r.story[0]).toBe("You spent €500, €100 less than your usual €600 (17%).");
-    expect(r.story.join(" ")).toContain("Sent home: €250.");
+    expect(r.story.join(" ")).toContain("Family support: €250.");
     const csv = reportCsv(r);
     expect(csv).toContain("Spending (your net cost),500,600");
-    expect(csv).toContain("Sent home,250,0,250");
+    expect(csv).toContain("Family support,250,0,250");
   });
 });
 

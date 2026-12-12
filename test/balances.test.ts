@@ -62,9 +62,9 @@ describe("movements", () => {
 describe("expected balance", () => {
   it("is the last snapshot plus the rows after its day", () => {
     const snaps = [snap("S-Pankki", "2026-10-31", 1000), snap("S-Pankki", "2026-11-05", 900)];
-    const rows = [row({ date: "2026-11-05", amount: -50 }), row({ date: "2026-11-06", amount: 2790 }), row({ date: "2026-11-20", amount: -40 })];
-    expect(expectedAt(snaps, rows, "S-Pankki", "2026-11-10", ACC)).toMatchObject({ expected: 3690, count: 1, base: { date: "2026-11-05" } });
-    expect(expectedAt(snaps, rows, "S-Pankki", "2026-11-30", ACC)?.expected).toBe(3650);
+    const rows = [row({ date: "2026-11-05", amount: -50 }), row({ date: "2026-11-06", amount: 3150 }), row({ date: "2026-11-20", amount: -40 })];
+    expect(expectedAt(snaps, rows, "S-Pankki", "2026-11-10", ACC)).toMatchObject({ expected: 4050, count: 1, base: { date: "2026-11-05" } });
+    expect(expectedAt(snaps, rows, "S-Pankki", "2026-11-30", ACC)?.expected).toBe(4010);
     expect(expectedAt(snaps, rows, "Nordnet", "2026-11-30", ACC)).toBeNull();
   });
 

@@ -37,7 +37,7 @@ export function profileFromEnv(env: {
 
 /** Merchant name -> category (names match the existing Notion Category options). */
 const CATEGORY_RULES: [RegExp, string][] = [
-  [/avara|vuokra/i, "Housing & Rent"],
+  [/kodit|vuokra/i, "Housing & Rent"],
   [/\bfees?\b$|service fee|plan fee/i, "Fees"],
   [/\bhelen\b|\bdna\b|moi mobiili|elisa|telia/i, "Phone & Utilities"],
   [/booking\.com|hotel|airbnb|hostel/i, "Accommodation"],

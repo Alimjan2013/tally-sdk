@@ -35,7 +35,7 @@ export async function seedDemo(db: Db) {
   );
   // What the demo user told tally about categories: one kept apart in reports, two everyday ones.
   await write(db, [
-    { text: `update things set data = data || '{"apart": true}' where type = 'category' and name = 'Sent home'` },
+    { text: `update things set data = data || '{"apart": true}' where type = 'category' and name = 'Family support'` },
     { text: `update things set data = data || '{"everyday": true}' where type = 'category' and name in ('Groceries & Food', 'Dining & Cafes')` },
     // Which categories the Inbox's answers and transfer matching file into.
     ...Object.entries(DEMO_ANSWERS).map(([answer, name]) => thingInsert({ type: "category", key: name, name, data: { answer } })),

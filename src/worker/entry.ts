@@ -42,8 +42,8 @@ export interface NotionTarget { token: string; ledger: string; groups?: string; 
 export type Mirror = (to: NotionTarget, db: Db, opts: { dryRun?: boolean; maxWrites?: number }) => Promise<{ writes: number; done: boolean; tables: Record<string, any> }>;
 
 export interface WorkerOptions {
-  /** Cron expressions; they must match wrangler.toml [triggers]. Any other cron is the monthly run (report + backup). */
-  crons?: { bankSync?: string; notionMirror?: string };
+  /** Cron expressions; they must match wrangler.toml [triggers]. A cron that is none of these is logged and does nothing. */
+  crons?: { bankSync?: string; notionMirror?: string; monthly?: string };
   /** The optional weekly Notion copy (mirrorToNotion from the plugin). */
   mirror?: Mirror;
   /** The app's own routes on the Worker (a privacy page, ...). */
@@ -58,6 +58,7 @@ const NO_BUCKET = { error: "backup bucket not set up (no BACKUPS binding)" };
 export function createWorker(opts: WorkerOptions = {}) {
   const BANK_SYNC = opts.crons?.bankSync ?? "0 4,16 * * *";
   const NOTION = opts.crons?.notionMirror ?? "0 2 * * 1";
+  const MONTHLY = opts.crons?.monthly ?? "0 3 1 * *";
   const app = new Hono<{ Bindings: WorkerEnv }>();
 
   app.use("*", async (c, next) => { await ensureSchema(c.env); await next(); });
@@ -248,6 +249,10 @@ export function createWorker(opts: WorkerOptions = {}) {
       // Awaited, not waitUntil: a cron may run up to 15 minutes, which a few hundred writes need.
       const r = await recordJob(dbFor(forUser(env, OWNER_ID)), JOB.mirror, () => mirrorNow(env, { maxWrites: 700 }));
       console.log("notion mirror", JSON.stringify({ writes: r.writes, done: r.done, tables: Object.fromEntries(Object.entries(r.tables).map(([k, v]) => [k, { created: v!.created, updated: v!.updated, archived: v!.archived, left: v!.left, errors: v!.errors }])) }));
+      return;
+    }
+    if (event.cron !== BANK_SYNC && event.cron !== MONTHLY) {
+      console.error("unknown cron, nothing run", event.cron, "(set it in createWorker({ crons }))");
       return;
     }
     if (!usesStore(env)) return;

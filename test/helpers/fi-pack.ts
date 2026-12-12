@@ -13,7 +13,7 @@ const CARD = ["Card Payment", "Charge", "CARD"];
 /** Merchant name -> category (names match the existing Category options). */
 const cat = (re: RegExp, category: string): [string, string] => [re.source, category];
 export const FI_CATEGORIES: [string, string][] = [
-  cat(/avara|vuokra/i, "Housing & Rent"),
+  cat(/kodit|vuokra/i, "Housing & Rent"),
   cat(/\bfees?\b$|service fee|plan fee/i, "Fees"),
   cat(/\bhelen\b|\bdna\b|moi mobiili|elisa|telia/i, "Phone & Utilities"),
   cat(/booking\.com|hotel|airbnb|hostel/i, "Accommodation"),

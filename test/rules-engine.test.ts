@@ -14,7 +14,7 @@ const knows = new Map(profiles.map((p) => [p, knowFor(p)]));
 const accounts = ["S-Pankki", "Revolut", "Revolut Joint", "Wise", "Nordnet", "Abroad", "Elsewhere"];
 const bankTypes = ["Card Payment", "Charge", "CARD", "Transfer", "Exchange", "CONVERSION", "FEE", "TOPUP", "", "Trustly"];
 const names = [
-  "Prisma Kamppi", "Unknown Shop", "Avara Rent", "Helen", "Booking.com Hotel", "Wolt", "Spotify", "HSL", "Apteekki", "Ikea", "Bank fee",
+  "Prisma Kamppi", "Unknown Shop", "Kodit Rent", "Helen", "Booking.com Hotel", "Wolt", "Spotify", "HSL", "Apteekki", "Ikea", "Bank fee",
   "Robin Example", "Partner Example", "Robin Example to Partner Example", "Transfer from Acme Oy", "Flexible Cash Funds", "Nordnet deposit",
   "Converted 500.00 EUR to 3,641.72 CNY", "Apple Pay Deposit", "Trustly Group", "Revolut**1234*", "Cashback", "Sent money to Robin Example",
   "Refund PayPal", "Joe Smith", "Robo Portfolio",

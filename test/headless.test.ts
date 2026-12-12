@@ -72,6 +72,39 @@ describe("headless: a bank CSV to a monthly report, no database, no UI", () => {
   });
 });
 
+describe("headless: what a first-time user gets wrong is said, not swallowed", () => {
+  const setup = async () => {
+    const tally = createTally({ store: memoryStore() });
+    await tally.tell({ accounts: [{ name: "Main card" }], rules: [{ id: "rent", when: { name: "rent" }, then: { kind: "Spend", category: "Rent" } }, { id: "spend", when: {}, then: { kind: "Spend", category: "Other" } }] });
+    return tally;
+  };
+  const file = (currency: string) => `Date,Text,Amount,Currency\n2026-11-03,Landlord rent,-900,EUR\n2026-11-04,Hotel abroad,-100,${currency}\n`;
+  const cols = { account: "Main card", date: "Date", amount: "Amount", text: "Text", currency: "Currency" };
+
+  it("a line in another currency with no EUR value is marked for review, not left out silently", async () => {
+    const tally = await setup();
+    await tally.import(csv(file("USD"), cols));
+    expect(await tally.run()).toMatchObject({ noEurValue: 1 });
+    const hotel = (await tally.rows()).find((r) => r.name === "Hotel abroad")!;
+    expect(hotel).toMatchObject({ needsReview: true, amountEur: null });
+    expect(hotel.notes).toMatch(/No EUR value/);
+    expect(await tally.run()).toMatchObject({ noEurValue: 0 });
+  });
+
+  it("an account nobody told tally about is refused", async () => {
+    const tally = await setup();
+    await expect(tally.import(csv(file("EUR"), { ...cols, account: "Mian card" }))).rejects.toThrow(/Unknown account "Mian card"/);
+  });
+
+  it("a rule left out of a later tell stops deciding", async () => {
+    const tally = await setup();
+    await tally.tell({ rules: [{ id: "spend", when: {}, then: { kind: "Spend", category: "Other" } }] });
+    await tally.import(csv(file("EUR"), cols));
+    await tally.run();
+    expect((await tally.rows()).find((r) => r.name === "Landlord rent")?.category).toBe("Other");
+  });
+});
+
 describe("headless steps decide exactly what the Worker's pipeline decides", () => {
   /** Each bank line's decided fields, keyed by import id (fact ids are random per store). */
   const decided = (core: Core, rows: Awaited<ReturnType<ReturnType<typeof createTally>["rows"]>>) => {
