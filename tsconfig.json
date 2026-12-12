@@ -7,7 +7,7 @@
     "noUnusedLocals": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "types": ["@cloudflare/workers-types", "@types/node", "vite/client"]
+    "types": ["@cloudflare/workers-types", "@types/node"]
   },
   "include": ["src", "scripts", "test"]
 }

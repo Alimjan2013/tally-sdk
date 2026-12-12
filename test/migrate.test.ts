@@ -1,12 +1,9 @@
-import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { describe, expect, it } from "vitest";
 import type { Db } from "../src/core/db/client";
 import { applyMigrations } from "../src/core/db/migrate";
 
-const dir = join(__dirname, "../migrations");
-const files = Object.fromEntries(readdirSync(dir).filter((f) => f.endsWith(".sql")).map((f) => [f.replace(/\.sql$/, ""), readFileSync(join(dir, f), "utf8")]));
+import { MIGRATIONS as files } from "../src/core/db/migrations";
 
 describe("applyMigrations", () => {
   it("builds the schema from nothing, then does nothing the second time", async () => {

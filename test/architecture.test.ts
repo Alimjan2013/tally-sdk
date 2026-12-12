@@ -5,6 +5,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
+import { MIGRATIONS } from "../src/core/db/migrations";
 
 const SDK = join(__dirname, "..");
 const ROOT = SDK;
@@ -26,7 +27,7 @@ describe("layers", () => {
   });
 
   it("optional plugins are imported only by worker/api.ts (and by each other)", () => {
-    const hits = sdkSrc.filter((f) => !rel(f).startsWith("src/plugins/") && !/^src\/(index|server)\.ts$|worker\/api\.ts$/.test(rel(f))).flatMap((f) => lines([f], /from ["'][^"']*\/plugins\//));
+    const hits = sdkSrc.filter((f) => !rel(f).startsWith("src/plugins/") && !/^src\/(index|worker)\.ts$|worker\/api\.ts$/.test(rel(f))).flatMap((f) => lines([f], /from ["'][^"']*\/plugins\//));
     expect(hits, "the core must not depend on a plugin; wire it in worker/api.ts (or re-export its types from src/index.ts)").toEqual([]);
   });
 
@@ -62,7 +63,7 @@ describe("public API", () => {
       }
     };
     visit(join(SDK, "src/index.ts"));
-    expect(bad, "export it as a type, or from src/server.ts").toEqual([]);
+    expect(bad, "export it as a type, or from src/worker.ts").toEqual([]);
   });
 });
 
@@ -91,13 +92,11 @@ describe("money", () => {
 });
 
 describe("migrations", () => {
-  const dir = join(SDK, "migrations");
-  const files = readdirSync(dir).filter((f) => f.endsWith(".sql"));
-  for (const f of files)
+  for (const [f, text] of Object.entries(MIGRATIONS))
     it(`${f} is additive and records its version`, () => {
-      const sql = read(join(dir, f)).replace(/--.*$/gm, "");
+      const sql = text.replace(/--.*$/gm, "");
       expect(sql, "migrations must be additive (old code keeps working until the new one is live)").not.toMatch(/\b(drop\s+(table|column|schema)|truncate|delete\s+from)\b/i);
-      expect(sql, "end by recording the version so two starting Workers can repeat it").toContain(`insert into schema_migrations (version) values ('${f.replace(/\.sql$/, "")}') on conflict do nothing`);
+      expect(sql, "end by recording the version so two starting Workers can repeat it").toContain(`insert into schema_migrations (version) values ('${f}') on conflict do nothing`);
     });
 });
 

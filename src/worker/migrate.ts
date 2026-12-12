@@ -1,18 +1,14 @@
-/// <reference types="vite/client" />
 import { neonDb } from "../core/db/client";
-import { applyMigrations, type MigrationFiles } from "../core/db/migrate";
+import { applyMigrations } from "../core/db/migrate";
+import { MIGRATIONS } from "../core/db/migrations";
 import { prepareDemo } from "../core/users";
-
-// Bundled into the Worker at build time, so a deploy carries its own schema.
-const raw = import.meta.glob("../../migrations/*.sql", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
-const FILES: MigrationFiles = Object.fromEntries(Object.entries(raw).map(([p, sql]) => [p.replace(/^.*\/|\.sql$/g, ""), sql]));
 
 let running: Promise<void> | null = null;
 
 /** Apply pending migrations once per Worker start. Never throws: a failure is logged and tried again on the next start. */
 export function ensureSchema(env: { DATABASE_URL?: string }): Promise<void> {
   if (!env.DATABASE_URL) return Promise.resolve();
-  running ??= applyMigrations(neonDb(env.DATABASE_URL), FILES)
+  running ??= applyMigrations(neonDb(env.DATABASE_URL), MIGRATIONS)
     .then((applied) => { if (applied.length) console.log("migrations applied", applied.join(", ")); })
     .catch((e) => { running = null; console.error("migration failed", e); });
   return running;
