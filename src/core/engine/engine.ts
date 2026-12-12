@@ -1,6 +1,6 @@
 /**
- * The pipeline's model and recurring steps (see core/pipeline.ts for the whole order), and the Inbox's view
- * of decisions:
+ * Asking the model (the pipeline's model step gets it as an Asker; see core/pipeline.ts for the whole order).
+ * The Inbox's view of decisions lives in ops/decisions.ts. The deciders:
  *
  *   your earlier rows      (same merchant, always filed the same way)
  *   the model              (unknown merchants; applied at >= 90% sure, else a suggestion)
@@ -8,17 +8,11 @@
  *
  * Whatever stays unsure goes to the Inbox with a recommended answer.
  */
-import type { Db } from "../db/client";
-import { load, write } from "../db/core";
-import { decisions, judge, thingUpdate, thingsOf, undoBatch, type Decision } from "../view";
-import type { NeonStore } from "../db/neon-store";
-import type { Maker } from "../project";
-import { ruleFor, type MerchantRule } from "../merchant-rules";
-import { bankText, isSaving, merchantKey, sameMerchantKey, type Txn } from "../report";
+import { bankText, type Txn } from "../report";
 import { z } from "zod";
 import { askObject } from "../ai";
 import type { Kind } from "../types";
-import { isShopQuestion, type Asker, type HistoryGuess, type ModelAnswer } from "../steps/model";
+import { type Asker, type HistoryGuess, type ModelAnswer } from "../steps/model";
 
 export interface AiOptions {
   apiKey?: string;
@@ -159,124 +153,4 @@ export async function askModel(ai: AiOptions, rows: Txn[], categories: string[],
       confidence: Math.max(0, Math.min(1, Number(a.confidence) || 0)) * (a.kind === "Spend" && !(a.category && categories.includes(a.category)) ? 0.5 : 1),
       reason: String(a.reason ?? "").slice(0, 200),
     }));
-}
-
-// ---------- recurring payments ----------
-
-/** Monthly payments are merchant things with a `recurring` part (found again after every import; steps/recurring.ts). */
-export interface Recurring {
-  id: string;
-  merchant: string;
-  name: string;
-  amount: number;
-  amountSeen: number | null;
-  category: string | null;
-  lastDate: string | null;
-  nextDate: string | null;
-  hits: number;
-  status: "suggested" | "active" | "dismissed";
-}
-
-const STATUS_ORDER = ["active", "dismissed", "suggested"];
-
-export async function listRecurring(db: Db): Promise<Recurring[]> {
-  return thingsOf(await load(db), "merchant")
-    .filter((t) => t.data.recurring)
-    .map((t) => {
-      const r = t.data.recurring;
-      return { id: t.id, merchant: t.key!, name: t.name, amount: Number(r.amount), amountSeen: r.amountSeen == null ? null : Number(r.amountSeen), category: r.category ?? null, lastDate: r.lastDate ?? null, nextDate: r.nextDate ?? null, hits: r.hits ?? 0, status: r.status ?? "suggested" };
-    })
-    .sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status) || b.amount - a.amount);
-}
-
-/** You confirmed or dismissed a monthly payment, or saw its new price. */
-export async function setRecurring(db: Db, id: string, change: { status?: Recurring["status"]; seen?: boolean }) {
-  const t = thingsOf(await load(db), "merchant").find((x) => x.id === id && x.data.recurring);
-  if (!t) throw new Error("No such payment.");
-  const r = t.data.recurring;
-  const recurring = { ...r, ...(change.status ? { status: change.status } : {}), ...(change.seen ? { amountSeen: r.amount } : {}) };
-  await write(db, [thingUpdate(id, { data: { ...t.data, recurring } })]);
-  return { before: { status: r.status, amountSeen: r.amountSeen ?? null } };
-}
-
-/** An active payment whose amount changed since you last saw it. */
-export const priceChanged = (r: Recurring) => r.status === "active" && r.amountSeen != null && Math.abs(r.amount - r.amountSeen) > Math.max(0.1, r.amountSeen * 0.02);
-
-// ---------- learning rules from your answers ----------
-
-/**
- * After you filed a row: when you filed this merchant the same way at least twice (and no rule
- * covers it), tally makes a rule so new rows from it skip the Inbox. Returns the new rule.
- */
-export async function learnRule(store: NeonStore, txnId: string): Promise<MerchantRule | null> {
-  const l = await load(store.db);
-  const t = l.rows.find((r) => r.id === txnId);
-  if (!t) return null;
-  const saving = isSaving(t);
-  if (!(t.kind === "Spend" && t.category) && !saving) return null;
-  if (!isShopQuestion({ ...t, kind: saving ? null : t.kind })) return null;
-  const merchant = merchantKey(bankText(t));
-  if (!merchant) return null;
-  const rules = await store.listRules();
-  if (ruleFor(bankText(t), rules)) return null;
-  const since = new Date(Date.now() - 400 * 86_400_000).toISOString();
-  const latest = new Map<string, Decision>();
-  for (const d of decisions(l)) if (d.step === "you" && !d.undone && d.txnId && d.at > since && "kind" in d.result && !latest.has(d.txnId)) latest.set(d.txnId, d);
-  const rows = new Map(l.rows.map((r) => [r.id, r]));
-  const same = [...latest.values()].filter((d) => {
-    const r = rows.get(d.txnId!);
-    return r && d.result.kind === t.kind && (d.result.category ?? null) === t.category && (d.result.to ?? null) === (t.to ?? null) && sameMerchantKey(merchantKey(bankText(r)), merchant);
-  });
-  if (same.length < 2) return null;
-  const value = { id: crypto.randomUUID(), kind: t.kind!, category: t.category, ...(t.to ? { to: t.to } : {}), share: null };
-  await write(store.db, [judge({ subject: "merchant", id: merchant, field: "rule", value, by: "history", reason: `You filed ${merchant} this way ${same.length} times` })]);
-  return (await store.listRules()).find((r) => r.id === value.id) ?? null;
-}
-
-// ---------- undo ----------
-
-/** Takes back an automatic decision: whatever was decided before it speaks again, and the row goes back to the Inbox. */
-export async function undoDecision(db: Db, id: string): Promise<{ txnId: string | null }> {
-  const l = await load(db);
-  const d = decisions(l).find((x) => x.id === id);
-  if (!d) throw new Error("No such decision.");
-  if (d.undone) throw new Error("Already undone.");
-  if (!d.applied) throw new Error("That was only a suggestion.");
-  const row = d.txnId ? l.rows.find((r) => r.id === d.txnId) : undefined;
-  // A receipt on the wrong payment just waits again; a filed row comes back as a question.
-  const back = row && !d.result.link ? [judge({ id: row.id, field: "review", value: true, by: "you", reason: "Undo" })] : [];
-  await write(db, [undoBatch(id), ...back]);
-  return { txnId: d.txnId };
-}
-
-const SHOWN: Maker[] = ["history", "model", "receipt", "settle"];
-
-/** Recent automatic decisions you can undo (the Inbox's "Done for you"). */
-export async function recentAuto(db: Db, days = 14) {
-  const l = await load(db);
-  const since = new Date(Date.now() - days * 86_400_000).toISOString();
-  const rows = new Map(l.rows.map((r) => [r.id, r]));
-  const people = new Map(l.people.map((p) => [p.id, p.name]));
-  const docs = new Map(l.documents.map((x) => [x.id, x.store]));
-  return decisions(l)
-    .filter((d) => d.applied && !d.undone && SHOWN.includes(d.step) && d.at > since)
-    .slice(0, 50)
-    .map((d) => {
-      const r = d.txnId ? rows.get(d.txnId) : undefined;
-      const result: Record<string, any> = { ...d.result };
-      if (d.result.person) result.personName = people.get(d.result.person) ?? null;
-      if (d.result.link) result.store = docs.get(d.result.link) ?? null;
-      return { id: d.id, txnId: d.txnId, step: d.step, result, confidence: d.confidence, reason: d.reason, at: d.at, row: r ? { name: r.name, date: r.date, amountEur: r.amountEur } : null };
-    });
-}
-
-/** The latest suggestion (or applied guess) for each open row: the Inbox's recommended answer. */
-export async function suggestionsFor(db: Db): Promise<Record<string, { kind: Kind; category: string | null; confidence: number | null; reason: string; step: string }>> {
-  const l = await load(db);
-  const open = new Set(l.rows.filter((r) => r.needsReview).map((r) => r.id));
-  const out: Record<string, any> = {};
-  for (const d of decisions(l))
-    if (d.txnId && open.has(d.txnId) && !out[d.txnId] && !d.undone && (d.step === "model" || d.step === "history") && d.result.kind)
-      out[d.txnId] = { kind: d.result.kind, category: d.result.category ?? null, confidence: d.confidence, reason: d.reason, step: d.step };
-  return out;
 }

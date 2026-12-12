@@ -9,7 +9,6 @@ import { FILE_KEY } from "./files";
 import { z } from "zod";
 import { rowNameFor } from "./row-name";
 import { fxRate, GUESSED_DAYS_BEFORE, itemsSum, parseSharedBy, shareFor } from "./steps/receipts";
-import { shareOf, type AccountDef } from "./accounts";
 import { isExchange, isSaving, isTransfer, type Txn } from "./report";
 
 export const SUB_CATEGORIES = ["Dairy", "Meat & fish", "Fruit & veg", "Bakery", "Snacks & sweets", "Drinks", "Household", "Travel", "Services", "Other"] as const;
@@ -312,7 +311,6 @@ export interface RowReceipt {
 // ---------- removing a receipt, and bringing it back (undo) ----------
 
 /** The Share a payment has with no receipt splitting it: half on the joint account, else all. */
-export const defaultShare = (account: string | null | undefined, defs: AccountDef[]) => shareOf(account, defs);
 
 export interface RemoveResult {
   removed: number;
@@ -379,7 +377,7 @@ export interface AutoOptions {
 
 /** What autoReceipt needs from the store. */
 export interface ReceiptPort {
-  listTxns(from: string, to: string): Promise<Txn[]>;
+  rows(range: { from?: string; to?: string }): Promise<Txn[]>;
   linkedItemIds(ledgerRow: string): Promise<string[]>;
   sameReceiptSaved(date: string, total: number, dateGuessed?: boolean): Promise<number>;
   saveReceipt(req: SaveRequest): Promise<{ conflict: number } | { created: number; errors: string[]; share?: number; receiptId: string }>;
@@ -406,7 +404,7 @@ export async function autoReceiptWith(port: ReceiptPort, ai: OpenAIOptions, inpu
   if (!opts.force && (await port.sameReceiptSaved(date, total, dateGuessed)))
     return { ...base, status: "duplicate", message: `${receipt.store} ${money(total)} on ${date} is already saved. Send again with force to save it twice.` };
 
-  const rows = await port.listTxns(addDays(date, -before), addDays(date, 4));
+  const rows = await port.rows({ from: addDays(date, -before), to: addDays(date, 4) });
   const rate = await fxRate(receipt.currency, date, port.fetch);
   const match: MatchOptions = { currency: receipt.currency, rate, incoming: receipt.incoming, anyKind: receipt.kind === "transfer", daysBefore: before };
   const free: Candidate[] = [];

@@ -16,7 +16,7 @@ export async function seedDemo(db: Db) {
   for (const g of demoGroups()) groupIds.set(g.id, (await store.createGroup({ name: g.name, date: g.date, notes: g.notes })).id);
 
   const txns = demoTxns();
-  await store.importRows(
+  await store.import(
     txns.map((t) => ({
       importId: t.id,
       account: t.account!,

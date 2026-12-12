@@ -171,10 +171,10 @@ describe("shared by", () => {
   it("sets the payment's Share when a waiting receipt is linked", async () => {
     const store = await dbStore();
     await store.saveReceipt({ date: "2026-11-25", ledgerRow: null, items: [{ item: "Softener", price: 1.89, discount: false, subCategory: "Household" }, { item: "Paper", price: 0.84, discount: false, subCategory: "Household" }], replace: false, store: "PRISMA", total: 2.73, sharedBy: 4 });
-    await store.importRows([bankRow("pay1", "2026-11-26", -2.73)]);
+    await store.import([bankRow("pay1", "2026-11-26", -2.73)]);
     const res = await runStep(coreStore(store.db), "receipts", { fetch: store.fetch });
     expect(res.linked[0]).toContain("(shared by 4)");
-    expect((await store.listTxns("2026-11-01", "2026-11-30"))[0].share).toBe(0.25);
+    expect((await store.rows({ from: "2026-11-01", to: "2026-11-30" }))[0].share).toBe(0.25);
   });
 });
 
@@ -216,13 +216,13 @@ describe("other documents and foreign currency", () => {
   it("links a USD invoice in EUR and writes its note on the payment", async () => {
     const read = { kind: "invoice" as const, summary: "OpenAI API credit top-up, card *1111", incoming: false, store: "OpenAI", date: "2026-11-29", currency: "USD", total: 8, items: [{ item: "API credits", original: "$8.00", price: 8, discount: false, subCategory: "Services" }] };
     const store = await dbStore((async () => new Response(JSON.stringify({ rates: { EUR: 0.95 } }))) as any);
-    await store.importRows([bankRow("pay1", "2026-11-29", -6.91, { name: "OpenAI", amount: -8, currency: "USD" })]);
+    await store.import([bankRow("pay1", "2026-11-29", -6.91, { name: "OpenAI", amount: -8, currency: "USD" })]);
     const r = await store.autoReceipt({ apiKey: "k" }, { read } as any);
     expect(r.status).toBe("linked");
     expect(r.message).toContain("8.00 USD (6,91 €)");
     const [item] = await store.db.query("select (data -> 'items' -> 0 ->> 'price')::float8 as price, currency from facts where type = 'document'");
     expect(item).toEqual({ price: 6.91, currency: "USD" });
-    expect((await store.listTxns("2026-11-01", "2026-11-30"))[0].notes).toBe("OpenAI API credit top-up, card *1111");
+    expect((await store.rows({ from: "2026-11-01", to: "2026-11-30" }))[0].notes).toBe("OpenAI API credit top-up, card *1111");
   });
 });
 
@@ -230,7 +230,7 @@ describe("documents without a date", () => {
   it("looks back 30 days and dates the items with the payment", async () => {
     const read = { kind: "booking" as const, summary: "Apartment booking", incoming: false, store: "Booking.com", date: null, currency: "EUR", total: 1895.4, items: [{ item: "Apartment booking", original: "Total € 1,895.40", price: 1895.4, discount: false, subCategory: "Travel" }] };
     const store = await dbStore();
-    await store.importRows([bankRow("pay1", "2026-11-20", -1895.4, { name: "Kora Tigot" }), bankRow("old", "2026-10-20", -1895.4)]);
+    await store.import([bankRow("pay1", "2026-11-20", -1895.4, { name: "Kora Tigot" }), bankRow("old", "2026-10-20", -1895.4)]);
     const r = await store.autoReceipt({ apiKey: "k" }, { read } as any, { today: "2026-11-29" });
     expect(r.status).toBe("linked");
     expect(r.payment?.date).toBe("2026-11-20");

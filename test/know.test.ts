@@ -36,8 +36,8 @@ describe("what you told tally is data, not code", () => {
   it("\"Into savings\" picks the account from your savings words", async () => {
     const db = await testDb();
     const store = neonStore(db);
-    await store.importRows([{ ...raw("To EUR Flexible Cash Funds", -20, { bankType: "Transfer" }), kind: "Move", category: null, share: 1, needsReview: true } as any]);
-    const [t] = await store.listTxns("2026-11-01", "2026-11-30");
+    await store.import([{ ...raw("To EUR Flexible Cash Funds", -20, { bankType: "Transfer" }), kind: "Move", category: null, share: 1, needsReview: true } as any]);
+    const [t] = await store.rows({ from: "2026-11-01", to: "2026-11-30" });
     expect(await store.updateTxn(t.id, { kind: "Move", to: "@savings" })).toMatchObject({ to: "Revolut Savings" });
   });
 });

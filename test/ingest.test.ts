@@ -30,7 +30,7 @@ describe("one ingest path", () => {
     ];
     const res = await ingest(deps, rows);
     expect(res).toMatchObject({ created: 3, skipped: 0, errors: [], summary: { byRules: 1 } });
-    const list = await store.listTxns("2026-11-01", "2026-11-30");
+    const list = await store.rows({ from: "2026-11-01", to: "2026-11-30" });
     expect(list.find((t) => t.name === "Kiosk Corner")).toMatchObject({ category: "Dining & Cafes", kind: "Spend" });
     expect(list.find((t) => t.name === "Prisma Kamppi")).toMatchObject({ category: "Groceries & Food" });
     // The same file again adds nothing.
@@ -41,14 +41,14 @@ describe("one ingest path", () => {
     const store = await newStore();
     const res = await ingest({ store }, [raw("a", "2026-11-02", "Prisma", -5)], { dryRun: true });
     expect(res).toMatchObject({ summary: { rows: 1 } });
-    expect(await store.listTxns("2026-11-01", "2026-11-30")).toEqual([]);
+    expect(await store.rows({ from: "2026-11-01", to: "2026-11-30" })).toEqual([]);
   });
 
   it("the two halves do what ingest does, and the model steps only run when rows were added", async () => {
     const store = await newStore();
     const saved = await ingestRows({ store }, [raw("a", "2026-11-02", "Prisma", -5)]);
     expect(saved).toMatchObject({ created: 1, from: "2026-11-02", summary: { decided: 1 } });
-    expect((await store.listTxns("2026-11-01", "2026-11-30"))[0]).toMatchObject({ category: "Groceries & Food" });
+    expect((await store.rows({ from: "2026-11-01", to: "2026-11-30" }))[0]).toMatchObject({ category: "Groceries & Food" });
     const linked = await linkImported({ store }, saved.from);
     expect(Object.keys(linked)).toEqual(["rules", "transfers", "receipts", "settle", "model", "recurring"]);
     const again = await ingest({ store }, [raw("a", "2026-11-02", "Prisma", -5)]);
@@ -70,7 +70,7 @@ describe("one ingest path", () => {
     const store = neonStore(db, { fetch: noFetch });
     const pocket = { ...raw("p", "2026-11-05", "Lidl", -12), notes: "Revolut Savings" } as RawRow;
     await ingest({ store }, [pocket, raw("q", "2026-11-05", "Prisma", -3)]);
-    expect((await store.listTxns("2026-11-01", "2026-11-30")).map((t) => t.name)).toEqual(["Prisma"]);
+    expect((await store.rows({ from: "2026-11-01", to: "2026-11-30" })).map((t) => t.name)).toEqual(["Prisma"]);
     expect(await ingest({ store }, [pocket])).toMatchObject({ created: 0, skipped: 1 });
   });
 });

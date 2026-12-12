@@ -1,30 +1,30 @@
 /** Receipts, invoices and bookings: saved, linked to a bank row, removed, restored. */
 import { addDays, r2 } from "../util";
-import { defaultShare, type RemoveResult, type RowReceipt, type SaveRequest, type WaitingReceipt } from "../receipts";
+import { shareOf } from "../accounts";
+import { type RemoveResult, type RowReceipt, type SaveRequest, type WaitingReceipt } from "../receipts";
 import { fxRate, GUESSED_DAYS_BEFORE, itemsSum, parseSharedBy, scaleTo, shareFor } from "../steps/receipts";
 import type { Document } from "../project";
 import { accountsFrom } from "../know";
-import type { Db } from "./client";
 import type { Change } from "../store";
-import { load, write, type Loaded } from "./core";
+import type { Ledger, Loaded } from "../view";
 import { judge } from "../view";
 import type { ScoredRow } from "../engine/receipt-match";
 import { docItems, linkChanges, live, renameFields, suggestionsFor, waitingOf, withNote } from "../steps/receipts";
-import type { rowStore } from "./store-rows";
+import type { rowOps } from "./rows";
 import { setRow } from "../row-change";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function receiptStore(db: Db, f: typeof fetch | undefined, { getTxn }: Pick<ReturnType<typeof rowStore>, "getTxn">) {
+export function receiptOps(io: Ledger, f: typeof fetch | undefined, { getTxn }: Pick<ReturnType<typeof rowOps>, "getTxn">) {
   const docsOn = (l: Loaded, rowId: string) => l.documents.filter((d) => live(d) && d.txnId === rowId);
 
   async function linkedItemIds(ledgerRow: string): Promise<string[]> {
     if (!UUID.test(ledgerRow)) return [];
-    return docsOn(await load(db), ledgerRow).flatMap((d) => docItems(d).map((i) => i.id));
+    return docsOn(await io.load(), ledgerRow).flatMap((d) => docItems(d).map((i) => i.id));
   }
 
   async function sameReceiptSaved(date: string, total: number, dateGuessed = false): Promise<number> {
-    const docs = (await load(db)).documents.filter((d) => live(d) && d.total === total && (dateGuessed ? d.date >= addDays(date, -GUESSED_DAYS_BEFORE) : d.date === date));
+    const docs = (await io.load()).documents.filter((d) => live(d) && d.total === total && (dateGuessed ? d.date >= addDays(date, -GUESSED_DAYS_BEFORE) : d.date === date));
     return docs.length;
   }
 
@@ -49,7 +49,7 @@ export function receiptStore(db: Db, f: typeof fetch | undefined, { getTxn }: Pi
   }
 
   async function saveReceipt(req: SaveRequest) {
-    const l = await load(db);
+    const l = await io.load();
     const stmts: Change[] = [];
     const removedIds: string[] = [];
     const row = req.ledgerRow ? l.rows.find((r) => r.id === req.ledgerRow) : undefined;
@@ -88,12 +88,12 @@ export function receiptStore(db: Db, f: typeof fetch | undefined, { getTxn }: Pi
         stmts.push(...setRow(l, row, next, "you"));
       }
     }
-    await write(db, stmts);
+    await io.write(stmts);
     return { created: items.length, removed: removedIds.length, errors, pageTable: false, share, renamed, receiptId, removedIds };
   }
 
   async function rowReceipt(ledgerRow: string): Promise<RowReceipt> {
-    const docs = UUID.test(ledgerRow) ? docsOn(await load(db), ledgerRow) : [];
+    const docs = UUID.test(ledgerRow) ? docsOn(await io.load(), ledgerRow) : [];
     const out: RowReceipt = { total: 0, items: docs.flatMap((d) => docItems(d).map((i) => ({ id: i.id, item: i.item, price: i.price, discount: i.discount, subCategory: i.subCategory }))) };
     for (const d of docs) {
       out.store ??= d.store || undefined;
@@ -116,7 +116,7 @@ export function receiptStore(db: Db, f: typeof fetch | undefined, { getTxn }: Pi
     const row = l.rows.find((r) => r.id === rowId);
     // Only undo our own 1/N: a Share typed by hand stays.
     if (!row || Math.abs(row.share - shareFor(sharedBy)) >= 0.0001) return { next: {} };
-    const share = defaultShare(row.account, accountsFrom(l.things));
+    const share = shareOf(row.account, accountsFrom(l.things));
     return { share, next: { share } };
   }
 
@@ -134,13 +134,13 @@ export function receiptStore(db: Db, f: typeof fetch | undefined, { getTxn }: Pi
       if (row) stmts.push(...setRow(l, row, s.next, "you"));
       share = s.share ?? share;
     }
-    await write(db, stmts);
+    await io.write(stmts);
     return share;
   }
 
   async function removeReceipt(by: { ledgerRow?: string; receiptId?: string }): Promise<RemoveResult> {
     if (by.ledgerRow && !UUID.test(by.ledgerRow)) return { removed: 0, pageIds: [], ledgerRow: by.ledgerRow };
-    const l = await load(db);
+    const l = await io.load();
     const docs = l.documents.filter((d) => live(d) && (by.ledgerRow ? d.txnId === by.ledgerRow : d.receiptId === by.receiptId));
     if (!docs.length) return { removed: 0, pageIds: [], ledgerRow: by.ledgerRow ?? null };
     const rows = by.ledgerRow ? [by.ledgerRow] : paymentsOf(docs);
@@ -149,7 +149,7 @@ export function receiptStore(db: Db, f: typeof fetch | undefined, { getTxn }: Pi
   }
 
   async function restoreReceipt(ids: string[]) {
-    const l = await load(db);
+    const l = await io.load();
     const docs = l.documents.filter((d) => d.removed && ids.includes(d.id));
     const rows = paymentsOf(docs);
     const share = await setIgnored(l, docs, rows, false);
@@ -158,7 +158,7 @@ export function receiptStore(db: Db, f: typeof fetch | undefined, { getTxn }: Pi
 
   /** Waiting documents with their best payment suggestions (for the Inbox). */
   async function waitingWithSuggestions() {
-    const l = await load(db);
+    const l = await io.load();
     const out: { receipt: WaitingReceipt; suggestions: ScoredRow[] }[] = [];
     for (const { doc: _doc, ...r } of waitingOf(l)) out.push({ receipt: r, suggestions: (await suggestionsFor(l, r, f)).slice(0, 3) });
     return out;
@@ -166,13 +166,13 @@ export function receiptStore(db: Db, f: typeof fetch | undefined, { getTxn }: Pi
 
   /** You picked the payment for a waiting document. */
   async function linkReceipt(receiptId: string, txnId: string) {
-    const l = await load(db);
+    const l = await io.load();
     const r = waitingOf(l).find((w) => w.receiptId === receiptId);
     if (!r) throw new Error("That document is not waiting for a payment any more.");
     const t = UUID.test(txnId) ? l.rows.find((x) => x.id === txnId) : undefined;
     if (!t || t.amountEur == null) throw new Error("No such payment.");
     if (t.receiptItems) throw new Error("That payment already has a document.");
-    await write(db, linkChanges(l, r, t, { step: "you", confidence: null, reason: "You picked this payment", batch: crypto.randomUUID() }));
+    await io.write(linkChanges(l, r, t, { step: "you", confidence: null, reason: "You picked this payment", batch: crypto.randomUUID() }));
     return (await getTxn(t.id))!;
   }
 

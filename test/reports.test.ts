@@ -184,7 +184,7 @@ describe("on Neon (PGlite)", () => {
   it("records net worth, loads the curve, and saves the month's report on the 1st", async () => {
     const db = await testDb();
     const store = neonStore(db, { fetch: (async () => new Response("{}", { status: 500 })) as any });
-    await store.importRows([
+    await store.import([
       lrow("a", "2026-09-03", -9.99, "Spotify P1"),
       lrow("b", "2026-10-03", -9.99, "Spotify P2"),
       lrow("c", "2026-11-03", -11.99, "Spotify P3"),

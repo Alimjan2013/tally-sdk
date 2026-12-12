@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { validateRule, type MerchantRule } from "../../core/merchant-rules";
 import { st, type AppType } from "../context";
-import type { CategoryRole } from "../../core/db/store-settings";
+import type { CategoryRole } from "../../core/ops/settings";
 import { route } from "../route";
 
 export const rulesRoutes = new Hono<AppType>();

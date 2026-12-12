@@ -2,10 +2,8 @@
  * One definition per kind of thing you set up (people, trips, groups): the same field list validates a
  * request and builds the thing. A thing keeps its name in `name` and every other field in `data`.
  */
-import type { Thing } from "../project";
-import type { Db } from "./client";
-import { load, write } from "./core";
-import { thingInsert, thingUpdate } from "../view";
+import type { Thing } from "./project";
+import { thingInsert, thingUpdate, type Ledger } from "./view";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -42,8 +40,8 @@ export function defineEntity<T extends { id: string }, I extends object>(def: {
 }) {
   const keys = Object.keys(def.fields) as (keyof I & string)[];
   const mine = (t: Thing) => t.type === def.type && (!def.kind || t.data.kind === def.kind);
-  const get = async (db: Db, id: string): Promise<T | null> => {
-    const t = (await load(db)).things.find((x) => x.id === id && mine(x));
+  const get = async (io: Ledger, id: string): Promise<T | null> => {
+    const t = (await io.load()).things.find((x) => x.id === id && mine(x));
     return t ? def.toRow(t) : null;
   };
   const split = (values: Record<string, unknown>) => {
@@ -52,7 +50,7 @@ export function defineEntity<T extends { id: string }, I extends object>(def: {
   };
   return {
     get,
-    list: async (db: Db): Promise<T[]> => (await load(db)).things.filter(mine).map(def.toRow),
+    list: async (io: Ledger): Promise<T[]> => (await io.load()).things.filter(mine).map(def.toRow),
     /** The cleaned request, or the text of what is wrong with it. */
     validate(body: any, creating: boolean): I | string {
       if (body == null || typeof body !== "object") return "body must be a JSON object";
@@ -72,18 +70,18 @@ export function defineEntity<T extends { id: string }, I extends object>(def: {
       if (!creating && !Object.keys(out).length) return "nothing to change";
       return out as I;
     },
-    async create(db: Db, input: I): Promise<T> {
+    async create(io: Ledger, input: I): Promise<T> {
       const id = crypto.randomUUID();
       const v = split(Object.fromEntries(keys.map((k) => [k, (input as any)[k] ?? def.fields[k].init])));
-      await write(db, [thingInsert({ id, type: def.type, name: v.name!, data: v.data, archived: v.archived })]);
-      return (await get(db, id))!;
+      await io.write([thingInsert({ id, type: def.type, name: v.name!, data: v.data, archived: v.archived })]);
+      return (await get(io, id))!;
     },
-    async update(db: Db, id: string, input: I): Promise<T> {
-      const t = (await load(db)).things.find((x) => x.id === id && mine(x));
+    async update(io: Ledger, id: string, input: I): Promise<T> {
+      const t = (await io.load()).things.find((x) => x.id === id && mine(x));
       if (!t) throw new Error(`No such ${def.entity}.`);
       const v = split(Object.fromEntries(keys.filter((k) => (input as any)[k] !== undefined).map((k) => [k, (input as any)[k]])));
-      await write(db, [thingUpdate(id, { name: v.name, archived: v.archived, data: { ...t.data, ...v.data } })]);
-      return (await get(db, id))!;
+      await io.write([thingUpdate(id, { name: v.name, archived: v.archived, data: { ...t.data, ...v.data } })]);
+      return (await get(io, id))!;
     },
   };
 }

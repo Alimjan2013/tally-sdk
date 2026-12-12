@@ -44,8 +44,8 @@ describe("headless: a bank CSV to a monthly report, no database, no UI", () => {
     const tally = createTally({ store: memoryStore() });
     const { rows, imported } = await tellAndImport(tally);
     expect(rows.map((r) => [r.date, r.amount])).toEqual([["2026-11-03", -12.5], ["2026-11-04", 2400], ["2026-11-05", -18], ["2026-11-05", -18], ["2026-11-07", -300]]);
-    expect(imported).toEqual({ created: 5, skipped: 0 });
-    expect(await tally.import(rows)).toEqual({ created: 0, skipped: 5 });
+    expect(imported).toEqual({ created: 5, skipped: 0, errors: [] });
+    expect(await tally.import(rows)).toEqual({ created: 0, skipped: 5, errors: [] });
 
     expect((await tally.run()).rules).toMatchObject({ decided: 5, needsReview: 0 });
     const decided = (await tally.rows()).sort((a, b) => a.date.localeCompare(b.date));
@@ -133,7 +133,7 @@ describe("headless steps decide exactly what the Worker's pipeline decides", () 
     // The Worker's way: importRows, then the pipeline, on Postgres.
     const db = await testDb();
     const seed = await loadCore(db);
-    await neonStore(db).importRows(lines);
+    await neonStore(db).import(lines);
     await runPipeline(dbStore(db), { today: TODAY });
     const viaWorker = await loadCore(db);
 
