@@ -51,6 +51,19 @@ function validateCategory(b: any): { name: string; set: CategoryRole } | string 
   return { name, set };
 }
 
+/** POST /api/categories/rename {from, to} -> renames a category everywhere, or merges it into `to` (undo: the returned batch). */
+route(rulesRoutes, "post", "/categories/rename", {
+  body: (b: any) => {
+    const from = typeof b?.from === "string" ? b.from.trim() : "";
+    const to = typeof b?.to === "string" ? b.to.trim() : "";
+    if (!from || !to || from.length > 100 || to.length > 100 || to.includes(",")) return "from and to must be category names";
+    return { from, to };
+  },
+}, async (c, { from, to }) => {
+  const done = await st(c).renameCategory(from, to);
+  return { ...done, tags: (await st(c).know()).tags };
+});
+
 /** POST /api/categories {name, apart?, everyday?, answer?} -> sets what a category is to you (see CategoryTags in core/report.ts). */
 route(rulesRoutes, "post", "/categories", { body: validateCategory }, async (c, { name, set }) => {
   await st(c).saveCategory(name, set);
