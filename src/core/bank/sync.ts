@@ -221,7 +221,7 @@ export async function syncBanks({ db, eb, importRows, saveBalances, today = new 
         entry.accounts.push(acc);
         // The balance is saved as the end of a whole day, so it lines up with the rows (which have only a date):
         // a closing balance keeps its own day; a balance from today becomes yesterday's, less today's booked rows
-        // and less the payments still pending (the bank has taken them off, but their rows come only once booked).
+        // and less today's payments still pending (the bank has taken them off; their rows come once booked).
         let bal: { amount: number; date: string } | null = null;
         if (a.balanceAccount) {
           const b = pickBalance(await eb.balances(a.uid));
@@ -264,7 +264,7 @@ export async function syncBanks({ db, eb, importRows, saveBalances, today = new 
         acc.fetched = txns.length;
         const mine = (await Promise.all(txns.map((t) => toRawRow(t, into)))).filter((r): r is RawRow => !!r);
         if (pocketNote) for (const r of mine) r.notes = pocketNote;
-        addBalance(mine.filter((r) => r.date >= today).reduce((t, r) => t + r.amount, 0), pendingSum(txns));
+        addBalance(mine.filter((r) => r.date >= today).reduce((t, r) => t + r.amount, 0), pendingSum(txns, today));
         const facts = new Map((await load(db)).core.facts.map((x) => [x.id, x]));
         const since = addDays(from, -3);
         const csvRows = have
