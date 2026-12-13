@@ -11,7 +11,7 @@ import type { Account, RawRow } from "../types";
 import { accountsFrom } from "../know";
 import { balanceTargets, ledgerTargets, pocketTargets, targetOf, type AccountDef } from "../accounts";
 import { type BalanceKey, type StatementBalance } from "../balances";
-import { EbError, pickBalance, toRawRow, type EbAccount, type EbClient, type EbSession } from "./enable-banking";
+import { EbError, pendingSum, pickBalance, toRawRow, type EbAccount, type EbClient, type EbSession } from "./enable-banking";
 
 /**
  * Where a new bank account goes by default: the balance of your account named like the bank, when the
@@ -220,7 +220,8 @@ export async function syncBanks({ db, eb, importRows, saveBalances, today = new 
         const acc = { name: a.name, fetched: 0, new: 0, alreadyFromCsv: 0, balance: null as number | null };
         entry.accounts.push(acc);
         // The balance is saved as the end of a whole day, so it lines up with the rows (which have only a date):
-        // a closing balance keeps its own day; a balance from today becomes yesterday's, less today's booked rows.
+        // a closing balance keeps its own day; a balance from today becomes yesterday's, less today's booked rows
+        // and less the payments still pending (the bank has taken them off, but their rows come only once booked).
         let bal: { amount: number; date: string } | null = null;
         if (a.balanceAccount) {
           const b = pickBalance(await eb.balances(a.uid));
@@ -234,10 +235,10 @@ export async function syncBanks({ db, eb, importRows, saveBalances, today = new 
             } else bal = b.date && b.date < today ? { amount: b.amount, date: b.date } : { amount: b.amount, date: yesterday };
           }
         }
-        const addBalance = (todayRows: number) => {
+        const addBalance = (todayRows: number, pending = 0) => {
           if (!bal || !a.balanceAccount) return;
           const sum = balanceSums.get(a.balanceAccount) ?? { amount: 0, currency: currencyOf(a.balanceAccount), date: bal.date };
-          sum.amount += bal.amount - (bal.date === yesterday ? todayRows : 0);
+          sum.amount += bal.amount - (bal.date === yesterday ? todayRows + pending : 0);
           if (bal.date < sum.date) sum.date = bal.date;
           balanceSums.set(a.balanceAccount, sum);
         };
@@ -263,7 +264,7 @@ export async function syncBanks({ db, eb, importRows, saveBalances, today = new 
         acc.fetched = txns.length;
         const mine = (await Promise.all(txns.map((t) => toRawRow(t, into)))).filter((r): r is RawRow => !!r);
         if (pocketNote) for (const r of mine) r.notes = pocketNote;
-        addBalance(mine.filter((r) => r.date >= today).reduce((t, r) => t + r.amount, 0));
+        addBalance(mine.filter((r) => r.date >= today).reduce((t, r) => t + r.amount, 0), pendingSum(txns));
         const facts = new Map((await load(db)).core.facts.map((x) => [x.id, x]));
         const since = addDays(from, -3);
         const csvRows = have

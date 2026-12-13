@@ -181,6 +181,21 @@ async function shortHash(s: string) {
   return b64url(d).slice(0, 16);
 }
 
+/**
+ * What pending (not yet booked) transactions add up to. Some banks (Revolut) take a card payment off the
+ * balance the moment it is made, days before it is booked as a row. tally's rows are booked rows only, so
+ * the balance tally saves leaves the pending ones out: then a balance and the rows before it always add up.
+ */
+export function pendingSum(txns: EbTransaction[]): number {
+  let sum = 0;
+  for (const t of txns) {
+    if (!t.status || t.status === "BOOK") continue;
+    const abs = Math.abs(Number(t.transaction_amount.amount));
+    if (Number.isFinite(abs)) sum += t.credit_debit_indicator === "DBIT" ? -abs : abs;
+  }
+  return Math.round(sum * 100) / 100;
+}
+
 /** A booked bank transaction as a tally row (pending ones are skipped: they can still change). */
 export async function toRawRow(t: EbTransaction, account: Account): Promise<RawRow | null> {
   if (t.status && t.status !== "BOOK") return null;
