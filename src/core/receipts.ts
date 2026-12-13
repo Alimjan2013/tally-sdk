@@ -173,6 +173,8 @@ export interface Candidate {
   exact: boolean;
   /** How many items are already linked to this row. */
   linkedItems?: number;
+  /** Your share of this payment (0.5 on a joint account, 1 otherwise), so a UI can say what a split would change. */
+  share: number;
 }
 
 
@@ -214,7 +216,7 @@ export function findCandidates(rows: Txn[], date: string, total: number | null, 
         exact = sameOrig || (r.origCurrency !== m.currency && est != null && Math.abs(amount - est) <= Math.max(0.1, est * 0.03));
       }
       return {
-        c: { id: r.id, date: r.date, name: r.name, account: r.account, amountEur: r.amountEur!, exact },
+        c: { id: r.id, date: r.date, name: r.name, account: r.account, amountEur: r.amountEur!, exact, share: r.share },
         days: Math.abs(Date.parse(r.date) - t) / DAY,
         diff: est == null ? 0 : Math.abs(amount - est),
       };

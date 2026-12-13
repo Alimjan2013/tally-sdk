@@ -51,6 +51,13 @@ describe("findCandidates", () => {
   });
 });
 
+describe("findCandidates share", () => {
+  it("carries each row's share so a UI can say a joint payment already counts half", () => {
+    const c = findCandidates([txn("joint", "2026-11-10", -7.97, { share: 0.5 }), txn("mine", "2026-11-10", -7.97)], "2026-11-10", 7.97);
+    expect(Object.fromEntries(c.map((x) => [x.id, x.share]))).toEqual({ joint: 0.5, mine: 1 });
+  });
+});
+
 describe("tidy", () => {
   it("drops an unreadable date, rounds prices and marks discount lines", () => {
     const r = tidy({
