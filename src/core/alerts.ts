@@ -235,6 +235,8 @@ export async function recordJob<T>(db: Db | null, job: string, fn: () => Promise
   }
 }
 
+/** A balance can be below zero: keep its sign ("−€7.29"). */
+const signed = (n: unknown, cur = "EUR") => `${Number(n) < 0 ? "−" : ""}${money(n, cur)}`;
 const money = (n: unknown, cur = "EUR") => `${cur === "EUR" ? "€" : `${cur} `}${Math.abs(Number(n)).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -248,7 +250,7 @@ export function describe(a: Found): { title: string; text: string } {
     case "balance_gap":
       return {
         title: `${a.subject} is off by ${d.gap > 0 ? "+" : "−"}${money(d.gap, d.currency)}`,
-        text: `On ${day(d.date)} the bank said ${money(d.reported, d.currency)}, but ${money(d.fromBalance, d.currency)} on ${day(d.from)} plus ${d.rows} ${d.rows === 1 ? "row" : "rows"} since makes ${money(d.expected, d.currency)}. ${d.gap > 0 ? "Money came in that tally doesn't have" : "A payment is missing"} (or a row is counted twice).`,
+        text: `On ${day(d.date)} the bank said ${signed(d.reported, d.currency)}, but ${signed(d.fromBalance, d.currency)} on ${day(d.from)} plus ${d.rows} ${d.rows === 1 ? "row" : "rows"} since makes ${signed(d.expected, d.currency)}. ${d.gap > 0 ? "Money came in that tally doesn't have" : "A payment is missing"} (or a row is counted twice).`,
       };
     case "balance_negative":
       return {

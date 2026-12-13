@@ -162,6 +162,23 @@ describe("syncBanks", () => {
     expect(balances).toEqual([{ account: "S-Pankki", date: "2026-11-28", balance: 90, currency: "EUR" }]);
   });
 
+  it("leaves pending payments out of the balance, since their rows only come once booked", async () => {
+    const db = await testDb();
+    await saveSession(db, { session_id: "s1", aspsp: { name: "Revolut", country: "FI" }, accounts: [{ uid: "u1", currency: "EUR" }] }, null);
+    await setAccountTargets(db, "u1", "S-Pankki", "S-Pankki");
+    // The bank already took off a 9.99 card payment that is still pending, and 20 spent today is booked.
+    const eb = {
+      balances: async () => [{ balance_type: "ITAV", balance_amount: { amount: "70.01", currency: "EUR" } }],
+      transactions: async () => [
+        tx({ entry_reference: "t1", booking_date: "2026-11-30", transaction_amount: { amount: "20", currency: "EUR" } }),
+        tx({ entry_reference: "p1", status: "PDNG", booking_date: "2026-11-30", credit_debit_indicator: "DBIT", transaction_amount: { amount: "9.99", currency: "EUR" } }),
+      ],
+    } as unknown as EbClient;
+    const balances: any[] = [];
+    await syncBanks({ db, eb, importRows: async () => ({}), saveBalances: async (b: any[]) => (balances.push(...b), b), today: "2026-11-30" });
+    expect(balances).toEqual([{ account: "S-Pankki", date: "2026-11-29", balance: 100, currency: "EUR" }]);
+  });
+
   it("brings a pocket in as that pocket: top-ups are your spending, its card spending isn't", async () => {
     const db = await testDb();
     // The CSV already had the pocket's 22 Nov payment, and a same-amount Main payment a day later.
