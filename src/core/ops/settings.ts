@@ -36,6 +36,45 @@ export function settingsOps(io: Ledger) {
       stmts.push(cur ? thingUpdate(cur.id, { data }) : thingInsert({ type: "category", key: name, name, data }));
       await io.write(stmts);
     },
+    /**
+     * Renames a category everywhere it is used, or merges it into another one when `to` already exists:
+     * every row filed under it, open suggestions, merchant rules, rule things and its role. Totals never
+     * change (a category is only a label) and past months move with it, so trends stay comparable.
+     * Rows, suggestions and merchant rules change in one decision: undo `batch` to put them back.
+     */
+    async renameCategory(from: string, to: string): Promise<{ rows: number; batch: string }> {
+      from = from.trim();
+      to = to.trim();
+      if (!from || !to || from === to) return { rows: 0, batch: "" };
+      const l = await io.load();
+      const batch = crypto.randomUUID();
+      const stmts: Change[] = [];
+      const base = { by: "you" as const, batch, reason: `category ${from} renamed to ${to}` };
+      const rows = l.rows.filter((r) => r.category === from);
+      for (const r of rows) stmts.push(judge({ ...base, id: r.id, field: "category", value: to }));
+      // An open suggestion keeps its own decision, so taking it later files the row under the new name.
+      for (const j of l.core.judgments)
+        if (j.proposed && !j.undone && j.subjectType === "fact" && j.field === "category" && j.value === from)
+          stmts.push(judge({ id: j.subjectId, field: "category", value: to, by: j.by, batch: j.batch ?? null, confidence: j.confidence, reason: j.reason, proposed: true }));
+      for (const m of merchantRulesOf(l))
+        if (m.category === from) stmts.push(judge({ ...base, subject: "merchant", id: m.merchant, field: "rule", value: { id: m.id, kind: m.kind, category: to, ...(m.to ? { to: m.to } : {}), share: m.share } }));
+      for (const t of thingsOf(l, "rule")) {
+        const d = t.data as any;
+        if (d.list === "category" && d.category === from) stmts.push(thingUpdate(t.id, { data: { ...d, category: to } }));
+        else if (d.then?.category === from) stmts.push(thingUpdate(t.id, { data: { ...d, then: { ...d.then, category: to } } }));
+      }
+      // A rename keeps the role. A merge keeps the target's role, and takes over an answer only if the target has none.
+      const cats = thingsOf(l, "category");
+      const old = cats.find((t) => t.name === from);
+      const into = cats.find((t) => t.name === to);
+      if (old) {
+        stmts.push({ op: "removeThing", id: old.id });
+        if (into) { if (old.data.answer && !into.data.answer) stmts.push(thingUpdate(into.id, { data: { ...into.data, answer: old.data.answer } })); }
+        else stmts.push(thingInsert({ type: "category", key: to, name: to, data: old.data, archived: old.archived }));
+      }
+      await io.write(stmts);
+      return { rows: rows.length, batch };
+    },
     listRules: rules,
     /** Every rule thing (row, unpaired, category and savings lists), in order, with what it does in words. */
     async listRuleItems() {

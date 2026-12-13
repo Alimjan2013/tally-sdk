@@ -56,6 +56,37 @@ describe("what a category is to you", () => {
   });
 });
 
+describe("renaming a category", () => {
+  it("moves rows, rules and role to the new name; merging keeps the target's role; undo puts rows back", async () => {
+    const db = await testDb({ empty: true });
+    const store = neonStore(db);
+    await store.saveCategory("Gym", { everyday: true });
+    await store.saveCategory("Health", { apart: true });
+    await write(db, [{ op: "putThing", thing: { type: "rule", key: "gym", name: "gym", data: { list: "category", order: 0, pattern: "gym", category: "Gym" } } }]);
+    await store.saveRule({ merchant: "fitbox", kind: "Spend", category: "Gym", share: null });
+    await store.import([
+      { ...raw("Fitbox", -30), kind: "Spend", category: "Gym", share: 1, needsReview: false },
+      { ...raw("Clinic", -60), kind: "Spend", category: "Health", share: 1, needsReview: false },
+    ] as any);
+    const before = await store.rows({ from: "2026-11-01", to: "2026-11-30" });
+    const total = before.reduce((s, r) => s + (r.amountEur ?? 0), 0);
+
+    const done = await store.renameCategory("Gym", "Health");
+    expect(done.rows).toBe(1);
+    const after = await store.rows({ from: "2026-11-01", to: "2026-11-30" });
+    expect(after.map((r) => r.category)).toEqual(["Health", "Health"]);
+    expect(after.reduce((s, r) => s + (r.amountEur ?? 0), 0)).toBe(total);
+    const know = await store.know();
+    expect(know.categories).toContainEqual(["gym", "Health"]);
+    expect(know.tags).toMatchObject({ apart: ["Health"], everyday: [] });
+    expect((await store.listRules()).find((r) => r.merchant === "fitbox")?.category).toBe("Health");
+
+    await write(db, [{ op: "undoBatch", batch: done.batch }]);
+    const undone = await store.rows({ from: "2026-11-01", to: "2026-11-30" });
+    expect(undone.find((r) => r.name === "Fitbox")?.category).toBe("Gym");
+  });
+});
+
 describe("Settings › Rules", () => {
   it("lists every rule in words, turns one off and moves one", async () => {
     const db = await testDb({ empty: true });
