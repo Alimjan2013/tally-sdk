@@ -3,7 +3,7 @@
  * already has (same import id, or the same line from the bank sync) is left out. A line that already carries
  * a decision (demo data, tests) keeps it, made by "import".
  */
-import { alreadySynced } from "../dedupe";
+import { alreadySynced, lineKey } from "../dedupe";
 import type { Core } from "../project";
 import type { Change } from "../store";
 import type { LedgerRow, RawRow } from "../types";
@@ -12,10 +12,10 @@ import { decidedRow } from "./decided-row";
 
 export type ImportRow = RawRow & Partial<Pick<LedgerRow, "kind" | "category" | "to" | "share" | "needsReview" | "about">>;
 
-/** Import ids of these rows that tally already has. */
+/** Import ids of these rows that tally already has (the same line, even if the bank changed its text since). */
 export function alreadyHave(core: Pick<Core, "facts">, rows: RawRow[]): Set<string> {
-  const ids = new Set(core.facts.filter((x) => x.type === "bank" && x.externalId).map((x) => x.externalId!));
-  return new Set([...rows.filter((r) => ids.has(r.importId)).map((r) => r.importId), ...alreadySynced(rows, core.facts)]);
+  const keys = new Set(core.facts.filter((x) => x.type === "bank" && x.externalId).map((x) => lineKey(x.externalId!)));
+  return new Set([...rows.filter((r) => keys.has(lineKey(r.importId))).map((r) => r.importId), ...alreadySynced(rows, core.facts)]);
 }
 
 /** The changes for each new line (one list per line, so a caller can save them in chunks), and how many were already there. */

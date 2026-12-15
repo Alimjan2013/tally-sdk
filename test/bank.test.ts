@@ -92,6 +92,16 @@ describe("bank rows", () => {
     expect(await store.import(rows)).toMatchObject({ created: 1, skipped: 1 });
   });
 
+  it("a Revolut line exported again with its text changed is the same line", async () => {
+    const db = await testDb();
+    const store = neonStore(db);
+    const row = (desc: string, started = "2026-08-15 15:51:02") => ({ importId: `revolut|Revolut Joint|Current|${started}|-18.58|${desc}`, account: "Revolut Joint", date: "2026-08-16", name: desc, amount: -18.58, currency: "EUR", amountEur: -18.58, fee: 0, bankType: "Card Payment" }) as any;
+    await store.import([row("Vfi Lida Oy Sun Market La")]);
+    const again = [row("Lida Oy Sun Market La"), row("Lida Oy Sun Market La", "2026-08-15 18:00:00")];
+    expect([...(await store.alreadyHave(again))]).toEqual([again[0].importId]);
+    expect(await store.import(again)).toMatchObject({ created: 1, skipped: 1 });
+  });
+
   it("knows where accounts go by default", () => {
     expect(defaultsFor("S-Pankki", "EUR", DEFAULT_ACCOUNTS)).toEqual({ ledger: null, balance: "S-Pankki" });
     expect(defaultsFor("Danske Bank", "EUR", DEFAULT_ACCOUNTS)).toEqual({ ledger: null, balance: "Danske" });
