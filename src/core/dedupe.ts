@@ -15,6 +15,15 @@ export function wiseRef(importId: string | null | undefined): string | null {
 }
 
 /**
+ * The part of an import id that names the bank line itself, without text the bank may change between two
+ * exports. Revolut ids end with the description, which Revolut sometimes rewrites later ("Lida Oy" becomes
+ * "Vfi Lida Oy"); the start time to the second, the product and the amount stay the same.
+ */
+export function lineKey(importId: string): string {
+  return importId.startsWith("revolut|") ? importId.split("|").slice(0, 5).join("|") : importId;
+}
+
+/**
  * Drops bank rows that are already in tally from a CSV or screenshot import: the same Wise reference,
  * or the same account and amount within 3 days (a statement may show the purchase day, the bank API the
  * booking day). Each statement row stands in for one bank row, the closest in date.
