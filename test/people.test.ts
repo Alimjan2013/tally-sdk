@@ -297,3 +297,11 @@ describe("joint account", () => {
     expect([j.you, j.unknown]).toEqual([700, 1400]);
   });
 });
+
+describe("splitParts refuses weights it can't share by", () => {
+  it("throws instead of looping on zero or bad weights", () => {
+    expect(() => splitParts(10, [{ personId: "a", weight: 0 }], 0)).toThrow(/weight/);
+    expect(() => splitParts(10, [{ personId: "a", weight: Number.NaN }], 1)).toThrow(/weight/);
+    expect(() => splitParts(10, [{ personId: "a", weight: -1 }], 1)).toThrow(/weight/);
+  });
+});

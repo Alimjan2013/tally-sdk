@@ -8,16 +8,9 @@
  */
 import type { Db, Statement } from "./client";
 import { buildReport, type CategoryTags, type Report, type ReportKnow, type Txn } from "../report";
+import { stampOfLoaded } from "./core";
+import { STAMP, STAMP_SQL } from "./stamp";
 
-/** Bump when the projection or report code changes what it builds: every user's read side is rebuilt on next read. */
-export const READ_MODEL_VERSION = 1;
-
-/** A stamp of the core: changes whenever a fact, judgment or thing is added, changed, undone or removed. */
-const STAMP = `concat_ws('|', ${READ_MODEL_VERSION},
-  (select count(*) || ',' || coalesce(max(updated_at)::text, '') from facts),
-  (select count(*) || ',' || coalesce(max(created_at)::text, '') || ',' || coalesce(max(undone_at)::text, '') from judgments),
-  (select count(*) || ',' || coalesce(max(updated_at)::text, '') from things))`;
-export const STAMP_SQL = `select ${STAMP} as v`;
 
 /** What the ledger screen needs besides the rows. */
 export interface LedgerSummary {
@@ -52,6 +45,9 @@ function rebuild(db: Db, src: ReadSource, stamp: string): Promise<void> {
   return once(db, `rows\u0000${stamp}`, async () => {
     const [rows, cats, know] = await Promise.all([src.rows.list(), src.categories.list(), src.know()]);
     const report = buildReport(rows, know);
+    // The core these rows came from may be older than `stamp` (a store that loaded before someone else's write):
+    // then they are kept under its own stamp, and the next read builds again from the newer core.
+    stamp = (await stampOfLoaded(db)) ?? stamp;
     const summary: LedgerSummary = { report, categories: [...new Set([...cats, ...report.categories])].sort(), tags: know.tags };
     await db.transaction([
       // One rebuild per user at a time; the second finds the first's result.
@@ -110,12 +106,14 @@ export async function readView<T>(db: Db, name: string, day: string, build: () =
   return once(db, `view\u0000${name}\u0000${source}`, async () => {
     const data = await build();
     if (!keep(data)) return data;
+    // Kept under the stamp of the core the answer came from (see rebuild).
+    const built = `${(await stampOfLoaded(db)) ?? stamp.v}|${day}`;
     // Saved only if the core didn't move while building (else the next read builds from the newer core).
     await db.query(
       `insert into read_views (name, source, data)
        select $1, $2, $3::jsonb where ${STAMP} || '|' || $4 = $2
        on conflict (owner_id, name) do update set source = excluded.source, data = excluded.data, built_at = now()`,
-      [name, source, JSON.stringify(data ?? null), day],
+      [name, built, JSON.stringify(data ?? null), day],
     );
     return data;
   });

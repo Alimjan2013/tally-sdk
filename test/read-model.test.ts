@@ -137,4 +137,14 @@ describe("saved list reads (read_views)", () => {
     await next().accounts.save({ name: "Cash", currency: "EUR" } as never);
     expect((await view(next(), "accounts")).accounts.map((a) => a.name)).toContain("Cash");
   });
+
+  it("a store that loaded before someone else's write never saves its old core under the new stamp", async () => {
+    const s = next();
+    await warm(s); // s now holds the core as it was
+    await next().import([row("g", "2026-12-09", -7)]); // another request writes
+    await warm(s); // e.g. warmSoon's second pass, on the same store
+    const t = next();
+    expect((await readMonth(t.db, t, "2026-12")).rows.map((r) => r.name)).toContain("Shop g");
+    expect((await view(next(), "people")).unassigned).toBeDefined();
+  });
 });

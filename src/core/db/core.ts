@@ -8,14 +8,23 @@ import { viewOf, type Loaded } from "../view";
 import type { Db } from "./client";
 import { loadCore } from "./core-store";
 import { postgresStore } from "./postgres-store";
-import { STAMP_SQL } from "./read-model";
+import { STAMP_SQL } from "./stamp";
 
 export type { Loaded } from "../view";
 
 const cache = new WeakMap<Db, Promise<Loaded>>();
+/** The stamp each loaded core was read at (read before the core, so the core is never older than it). */
+const stamps = new WeakMap<Loaded, string>();
+const stamped = (stamp: string) => (l: Loaded) => (stamps.set(l, stamp), l);
+
+/** The stamp of the core this Db has loaded, if it loaded one: what a read side built from it is valid for. */
+export async function stampOfLoaded(db: Db): Promise<string | undefined> {
+  const p = cache.get(db);
+  return p && stamps.get(await p);
+}
 
 /**
- * Between requests: the last core per user, kept while its stamp (read-model.ts) still matches. Requests that
+ * Between requests: the last core per user, kept while its stamp (stamp.ts) still matches. Requests that
  * arrive together share one load, and a request after nothing changed costs one tiny query instead of the
  * whole core. Few entries: a core is a few MB once parsed, and a Worker has 128 MB.
  */
@@ -26,7 +35,7 @@ async function loadShared(db: Db, user: string): Promise<Loaded> {
   const [{ v }] = await db.query<{ v: string }>(STAMP_SQL);
   const hit = shared.get(user);
   if (hit && hit.stamp === v) return hit.p;
-  const p = loadCore(db).then(viewOf).then(freezeInTests);
+  const p = loadCore(db).then(viewOf).then(stamped(v)).then(freezeInTests);
   shared.delete(user);
   shared.set(user, { stamp: v, p });
   while (shared.size > SHARED_MAX) shared.delete(shared.keys().next().value!);
@@ -34,11 +43,16 @@ async function loadShared(db: Db, user: string): Promise<Loaded> {
   return p;
 }
 
+async function loadStamped(db: Db): Promise<Loaded> {
+  const [{ v }] = await db.query<{ v: string }>(STAMP_SQL);
+  return loadCore(db).then(viewOf).then(stamped(v));
+}
+
 /** The user's core, projected (cached for this Db until the next `write`, and between requests while unchanged). */
 export function load(db: Db): Promise<Loaded> {
   let p = cache.get(db);
   if (!p) {
-    p = db.user ? loadShared(db, db.user) : loadCore(db).then(viewOf);
+    p = db.user ? loadShared(db, db.user) : loadStamped(db);
     p.catch(() => cache.delete(db));
     cache.set(db, p);
   }

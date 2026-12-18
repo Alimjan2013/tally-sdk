@@ -85,11 +85,11 @@ export function debtOps(io: Ledger) {
     if (j.value.kind === "split" && txn) {
       const all = entriesOn(l, txn, ["split"]);
       const rest = all.filter((x) => x.id !== j.id);
-      const w = all.reduce((s, x) => s + Number(x.value.weight ?? 0), 0);
+      const w = all.reduce((s, x) => s + (Number(x.value.weight ?? 1) || 1), 0);
       const t = l.rows.find((r) => r.id === txn)!;
       // Your weight is whatever made your share: share = mine / (mine + others).
       const myWeight = t.share >= 1 || !w ? 1 : Math.round(((t.share * w) / (1 - t.share)) * 1000) / 1000;
-      await splitRow(txn, { people: rest.map((x) => ({ personId: x.subjectId, weight: Number(x.value.weight) })), myWeight });
+      await splitRow(txn, { people: rest.map((x) => ({ personId: x.subjectId, weight: Number(x.value.weight ?? 1) || 1 })), myWeight });
       return { decision: null };
     }
     if (j.batch) {

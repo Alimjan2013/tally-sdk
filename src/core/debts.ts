@@ -77,7 +77,10 @@ export function balances(people: Pick<Person, "id" | "name">[], debts: Debt[]): 
  * part is never below 0; with no weight of your own, the others share every cent between them.
  */
 export function splitParts(total: number, people: { personId: string; weight: number }[], myWeight: number) {
-  const all = myWeight + people.reduce((s, p) => s + p.weight, 0);
+  const weights = [myWeight, ...people.map((p) => p.weight)];
+  if (weights.some((w) => !Number.isFinite(w) || w < 0)) throw new Error("Each weight must be a number, 0 or more.");
+  const all = weights.reduce((s, w) => s + w, 0);
+  if (!(all > 0)) throw new Error("At least one weight must be above 0.");
   const sign = total < 0 ? -1 : 1;
   const whole = Math.abs(cents(total));
   const got = people.map((p) => sign * Math.round(((total * p.weight) / all) * 100));
