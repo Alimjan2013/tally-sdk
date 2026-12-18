@@ -131,7 +131,9 @@ describe("saved list reads (read_views)", () => {
     expect(await savedAt("inbox")).toBeDefined();
     expect(await view(next(), "inbox")).toEqual(first);
     await warm(next());
-    for (const name of ["balances", "subscriptions", "accounts", "people", "rules", "rule-items", "groups", "trips"]) expect(await savedAt(name)).toBeDefined();
+    // No exchange rates here (fetch fails): balances are answered but not kept, so the next read tries again.
+    expect(await savedAt("balances")).toBeUndefined();
+    for (const name of ["subscriptions", "accounts", "people", "rules", "rule-items", "groups", "trips"]) expect(await savedAt(name)).toBeDefined();
     await next().saveAccount({ name: "Cash", currency: "EUR" } as never);
     expect((await view(next(), "accounts")).accounts.map((a) => a.name)).toContain("Cash");
   });

@@ -92,9 +92,10 @@ const viewBuilds = new Map<string, Promise<unknown>>();
 /**
  * A saved answer of one read (`name`), valid for one core (its stamp) and one day (`day`, for answers that
  * depend on today: next charges, balances). A read is one round trip; when the core or the day moved, `build`
- * runs once (requests that arrive together share it) and its answer is saved for the next read.
+ * runs once (requests that arrive together share it) and its answer is saved for the next read, unless `keep`
+ * says it is incomplete (e.g. exchange rates were unreachable): then the next read tries again.
  */
-export async function readView<T>(db: Db, name: string, day: string, build: () => Promise<T>): Promise<T> {
+export async function readView<T>(db: Db, name: string, day: string, build: () => Promise<T>, keep: (data: T) => boolean = () => true): Promise<T> {
   const [[stamp], [saved]] = await db.batch([{ text: STAMP_SQL }, { text: "select source, data from read_views where name = $1", params: [name] }]);
   const source = `${stamp.v}|${day}`;
   if (saved && saved.source === source) return saved.data as T;
@@ -103,6 +104,7 @@ export async function readView<T>(db: Db, name: string, day: string, build: () =
   if (!p) {
     p = (async () => {
       const data = await build();
+      if (!keep(data)) return data;
       // Saved only if the core didn't move while building (else the next read builds from the newer core).
       await db.query(
         `insert into read_views (name, source, data)

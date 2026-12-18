@@ -64,7 +64,10 @@ type ViewOf<N extends ViewName> = Awaited<ReturnType<(typeof builders)[N]>>;
 
 /** One list, from the read side (built now if the core or the day moved since it was saved). */
 export const view = <N extends ViewName>(store: NeonStore, name: N, day = todayUtc()): Promise<ViewOf<N>> =>
-  readView(store.db, name, day, () => builders[name](store, day) as Promise<ViewOf<N>>);
+  readView(store.db, name, day, () => builders[name](store, day) as Promise<ViewOf<N>>, (data) => complete(name, data));
+
+/** Balances without exchange rates (the rates service was down) aren't kept: the next read tries again. */
+const complete = (name: ViewName, data: unknown) => name !== "balances" || !!(data as { ratesDate?: string | null }).ratesDate;
 
 /** Builds the read side ahead: the rows and every list, so the next reads are lookups. Errors are only logged. */
 export async function warm(store: NeonStore, day = todayUtc()): Promise<void> {
