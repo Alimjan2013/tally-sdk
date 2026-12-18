@@ -161,3 +161,22 @@ describe("headless: recurring payments in an old statement", () => {
     expect((await tally.recurring.list()).map((r) => [r.amount, r.nextDate]).sort()).toEqual([[15.99, "2026-12-05"], [950, "2026-12-02"]]);
   });
 });
+
+describe("debts.balances: who owes you what, without summing entries by hand", () => {
+  it("splits a dinner three ways and gives each person's balance", async () => {
+    const tally = createTally({ store: memoryStore() });
+    await tally.tell({
+      accounts: [{ name: "Main card" }],
+      people: [{ name: "Matti", relation: "friend", aliases: [] }, { name: "Liisa", relation: "friend", aliases: [] }],
+      rules: [{ id: "spend", when: {}, then: { kind: "Spend", category: "Dining" } }],
+    });
+    await tally.import(csv("Date,Text,Amount\n2026-11-05,Pizza Place,-30.00\n", { account: "Main card", date: "Date", amount: "Amount", text: "Text" }));
+    await tally.run();
+    const [row] = await tally.rows.list();
+    const people = await tally.people.list();
+    await tally.debts.split(row!.id, { people: people.map((p) => ({ personId: p.id, weight: 1 })), myWeight: 1 });
+    const b = await tally.debts.balances();
+    expect(b.map((x) => [x.name, x.owes]).sort()).toEqual([["Liisa", 10], ["Matti", 10]]);
+    expect((await tally.report("2026-11"))?.spending).toBe(10);
+  });
+});

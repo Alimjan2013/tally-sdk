@@ -27,7 +27,7 @@ import { debtOps } from "./ops/debts";
 import { decisionOps } from "./ops/decisions";
 import { createPerson, listPeople, loadJoint, updatePerson, type Person, type PersonInput } from "./people";
 import { createTrip, deleteTrip, listTrips, tagRows, updateTrip, type TripInput } from "./trips";
-import type { Debt } from "./debts";
+import { balances, type Debt } from "./debts";
 import type { Asker } from "./steps/model";
 import type { Change, NewThing, Store } from "./store";
 
@@ -141,8 +141,12 @@ export function createTally(o: TallyOptions) {
       update: (id: string, input: PersonInput) => updatePerson(io, id, input),
       joint: (months?: number) => loadJoint(io, months),
     },
-    /** Who owes whom: split a row, assign it to someone, add an entry by hand, take one back. */
-    debts: { list: debt.listDebts, split: debt.splitRow, assign: debt.assignRow, add: debt.addManual, remove: debt.removeDebt },
+    /** Who owes whom: each person's balance, the entries, split a row, assign it to someone, add an entry by hand, take one back. */
+    debts: {
+      /** Each person's balance (> 0: they owe you) with their entries, biggest first. People with no entries are left out. */
+      balances: async () => balances(await listPeople(io), await debt.listDebts()),
+      list: debt.listDebts, split: debt.splitRow, assign: debt.assignRow, add: debt.addManual, remove: debt.removeDebt,
+    },
     /** Trips: a name and dates over rows; split every cost of a trip at once. */
     trips: {
       list: (debts?: Debt[], people?: Person[]) => listTrips(io, debts, people),
