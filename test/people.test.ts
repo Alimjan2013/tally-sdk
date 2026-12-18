@@ -29,6 +29,38 @@ describe("splitting a cost", () => {
     expect(splitParts(4000, [{ personId: "a", weight: 2 }, { personId: "b", weight: 1 }], 1).parts.map((p) => p.amount)).toEqual([2000, 1000]);
   });
 
+  it("never hands out more than the row cost, so your part is never below 0", () => {
+    // 0.02 three ways with you: each would round to 0.01, which is 0.03 for a 0.02 row
+    expect(splitParts(0.02, [{ personId: "a", weight: 1 }, { personId: "b", weight: 1 }, { personId: "c", weight: 1 }], 1)).toEqual({
+      parts: [{ personId: "a", weight: 1, amount: 0 }, { personId: "b", weight: 1, amount: 0.01 }, { personId: "c", weight: 1, amount: 0.01 }],
+      mine: 0,
+      share: 0,
+    });
+  });
+
+  it("with no part of your own, the others share every cent of the row", () => {
+    // 45.03 two ways: 22.515 each would round to 22.52 + 22.52 = 45.04
+    const r = splitParts(45.03, [{ personId: "a", weight: 1 }, { personId: "b", weight: 1 }], 0);
+    expect(r.parts.map((p) => p.amount)).toEqual([22.51, 22.52]);
+    expect(r).toMatchObject({ mine: 0, share: 0 });
+    // 10.01 two ways: 10.00 would leave you 0.01 of a cost that was all theirs
+    expect(splitParts(10.01, [{ personId: "a", weight: 1 }, { personId: "b", weight: 1 }], 0).mine).toBe(0);
+  });
+
+  it("adds every cent back up to the row for any amount and weights", () => {
+    const weights = [[1, 1], [1, 1, 1], [2, 1], [3, 2, 1], [0.5, 1.5]];
+    for (let c = 1; c <= 5000; c += 7)
+      for (const w of weights)
+        for (const my of [0, 0.01, 1]) {
+          const r = splitParts(c / 100, w.map((weight, i) => ({ personId: `${i}`, weight })), my);
+          const sum = r.parts.reduce((s, p) => s + Math.round(p.amount * 100), 0) + Math.round(r.mine * 100);
+          expect(sum).toBe(c);
+          expect(r.mine).toBeGreaterThanOrEqual(0);
+          expect(r.parts.every((p) => p.amount >= 0)).toBe(true);
+          if (my === 0) expect(r.mine).toBe(0);
+        }
+  });
+
   it("adds up balances per person, biggest debt first", () => {
     const b = balances([person("a", "A"), person("b", "B")], [entry("a", 100), entry("a", -60, { kind: "repaid" }), entry("b", 500), entry("b", -520, { kind: "repaid" })]);
     expect(b.map((x) => [x.name, x.owes])).toEqual([["A", 40], ["B", -20]]);
