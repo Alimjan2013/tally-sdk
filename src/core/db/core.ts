@@ -8,16 +8,37 @@ import { viewOf, type Loaded } from "../view";
 import type { Db } from "./client";
 import { loadCore } from "./core-store";
 import { postgresStore } from "./postgres-store";
+import { STAMP_SQL } from "./read-model";
 
 export type { Loaded } from "../view";
 
 const cache = new WeakMap<Db, Promise<Loaded>>();
 
-/** The user's core, projected (cached for this Db until the next `write`). */
+/**
+ * Between requests: the last core per user, kept while its stamp (read-model.ts) still matches. Requests that
+ * arrive together share one load, and a request after nothing changed costs one tiny query instead of the
+ * whole core. Few entries: a core is a few MB once parsed, and a Worker has 128 MB.
+ */
+const shared = new Map<string, { stamp: string; p: Promise<Loaded> }>();
+const SHARED_MAX = 3;
+
+async function loadShared(db: Db, user: string): Promise<Loaded> {
+  const [{ v }] = await db.query<{ v: string }>(STAMP_SQL);
+  const hit = shared.get(user);
+  if (hit && hit.stamp === v) return hit.p;
+  const p = loadCore(db).then(viewOf).then(freezeInTests);
+  shared.delete(user);
+  shared.set(user, { stamp: v, p });
+  while (shared.size > SHARED_MAX) shared.delete(shared.keys().next().value!);
+  p.catch(() => shared.get(user)?.p === p && shared.delete(user));
+  return p;
+}
+
+/** The user's core, projected (cached for this Db until the next `write`, and between requests while unchanged). */
 export function load(db: Db): Promise<Loaded> {
   let p = cache.get(db);
   if (!p) {
-    p = loadCore(db).then(viewOf);
+    p = db.user ? loadShared(db, db.user) : loadCore(db).then(viewOf);
     p.catch(() => cache.delete(db));
     cache.set(db, p);
   }
@@ -32,3 +53,17 @@ export async function write(db: Db, changes: Change[]): Promise<void> {
 
 /** The same reads and writes as a Store (for the pipeline): writes forget the cached core. */
 export const dbStore = (db: Db): Store => ({ load: async () => (await load(db)).core, apply: (changes) => write(db, changes) });
+
+/** Tests set this (test/helpers/setup.ts): a shared core must never be changed in place, so there it can't be. */
+function freezeInTests<T>(o: T): T {
+  if (!(globalThis as { __tallyFreezeCore?: boolean }).__tallyFreezeCore) return o;
+  const seen = new Set<unknown>();
+  const walk = (x: unknown) => {
+    if (!x || typeof x !== "object" || seen.has(x)) return;
+    seen.add(x);
+    for (const v of Object.values(x)) walk(v);
+    Object.freeze(x);
+  };
+  walk(o);
+  return o;
+}

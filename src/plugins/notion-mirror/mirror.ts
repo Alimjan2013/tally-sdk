@@ -215,11 +215,15 @@ function tables(env: MirrorEnv): Table[] {
   ];
 
   // Where a row's Notion page id is kept: in its fact's or thing's data (a mirror detail, not a judgment).
-  // The loaded copy is changed too, so the next id saved on the same fact or thing keeps this one.
+  // The changed data is kept here for this run, so the next id saved on the same fact or thing keeps this one.
+  // The loaded core itself is never changed: it can be shared with other requests (core/db/core.ts).
+  const changedData = new Map<string, Record<string, any>>();
+  const dataOf = (id: string, data: Record<string, any>) => changedData.get(id) ?? structuredClone(data);
   const onFact = (l: Loaded, id: string, put: (data: Record<string, any>) => void): Change => {
-    const x = l.core.facts.find((f) => f.id === id)!;
-    put(x.data);
-    return { op: "setFact", id, set: { data: x.data } };
+    const data = dataOf(id, l.core.facts.find((f) => f.id === id)!.data);
+    put(data);
+    changedData.set(id, data);
+    return { op: "setFact", id, set: { data } };
   };
   const factId = (l: Loaded, id: string, notionId: string) => onFact(l, id, (d) => (d.notionId = notionId));
   const n = (v: unknown) => (v == null ? null : Number(v));
@@ -231,9 +235,10 @@ function tables(env: MirrorEnv): Table[] {
       rows: (l) =>
         l.things.filter((t) => t.type === "event" && t.data.kind === "group").map((t) => ({ id: t.id, notion_id: t.data.notionId ?? null, name: t.name, date: t.data.date ?? null, notes: t.data.notes ?? "" })),
       saveId: (l, row, id) => {
-        const t = l.things.find((x) => x.id === row.id)!;
-        t.data.notionId = id;
-        return { op: "setThing", id: t.id, set: { data: t.data } };
+        const data = dataOf(row.id, l.things.find((x) => x.id === row.id)!.data);
+        data.notionId = id;
+        changedData.set(row.id, data);
+        return { op: "setThing", id: row.id, set: { data } };
       },
       // Type and My part were never kept in tally's groups: Notion keeps what it has.
       fields: [title("Name", (r) => str(r.name)), date("Date", "date"), text("Notes", "notes")],

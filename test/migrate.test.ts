@@ -28,9 +28,11 @@ describe("applyMigrations", () => {
       transaction: async (st) => { await pg.transaction(async (tx) => { for (const s of st) await tx.query(s.text, (s.params ?? []) as any[]); }); },
     };
     await pg.exec("create table schema_migrations (version text primary key, applied_at timestamptz not null default now()); insert into schema_migrations values ('0017_about_is_a_judgment')");
-    await expect(applyMigrations(db, files)).rejects.toThrow(/0018_category_answers/);
+    // Only the squashed baseline: this fake database has no tables for the later migrations to change.
+    const baseline = { "0000_schema": files["0000_schema"]! };
+    await expect(applyMigrations(db, baseline)).rejects.toThrow(/0018_category_answers/);
     await pg.exec("insert into schema_migrations values ('0018_category_answers')");
-    expect(await applyMigrations(db, files)).toEqual([]);
+    expect(await applyMigrations(db, baseline)).toEqual([]);
     expect((await db.query("select version from schema_migrations order by 1")).map((r) => r.version)).toContain("0000_schema");
   });
 });

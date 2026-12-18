@@ -173,4 +173,49 @@ end $$;
 
 insert into schema_migrations (version) values ('0000_schema') on conflict do nothing;
 `,
+  "0001_read_model": String.raw`-- The read side (core/db/read-model.ts): the rows and reports as they now stand, saved after the
+-- core changes, so a read is a lookup instead of loading and projecting the whole core.
+-- Both tables can be dropped and rebuilt at any time; facts, judgments and things stay the truth.
+
+-- One row per bank row, as project() makes it (data is the Txn). pos keeps the projected order.
+create table read_rows (
+  owner_id uuid not null default nullif(current_setting('tally.user_id', true), '')::uuid references users (id) on delete cascade,
+  id       uuid not null,
+  pos      integer not null,
+  month    text not null,
+  date     date not null,
+  data     jsonb not null,
+  primary key (owner_id, id)
+);
+create index read_rows_owner_date on read_rows (owner_id, date desc, pos);
+
+-- What the rows were built from (a stamp of facts, judgments and things) and the summary built with them.
+create table read_state (
+  owner_id uuid primary key default nullif(current_setting('tally.user_id', true), '')::uuid references users (id) on delete cascade,
+  source   text not null,
+  summary  jsonb not null,
+  built_at timestamptz not null default now()
+);
+
+do $$
+declare t text;
+begin
+  foreach t in array array['read_rows', 'read_state'] loop
+    execute format('alter table %I enable row level security', t);
+    execute format('create policy owner_only on %I to tally_user using (owner_id = nullif(current_setting(''tally.user_id'', true), '''')::uuid) with check (owner_id = nullif(current_setting(''tally.user_id'', true), '''')::uuid)', t);
+    execute format('grant select, insert, update, delete on %I to tally_user', t);
+  end loop;
+end $$;
+
+-- The stamp (read-model.ts STAMP_SQL) watches updated_at: keep it right for every update, also hand-written SQL.
+create or replace function touch_updated_at() returns trigger language plpgsql as $f$
+begin
+  new.updated_at := clock_timestamp();
+  return new;
+end $f$;
+create trigger facts_touch before update on facts for each row execute function touch_updated_at();
+create trigger things_touch before update on things for each row execute function touch_updated_at();
+
+insert into schema_migrations (version) values ('0001_read_model') on conflict do nothing;
+`,
 };

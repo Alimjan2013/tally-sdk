@@ -10,6 +10,8 @@ export interface Statement {
 }
 
 export interface Db {
+  /** The user this Db is seen as (asUser), for caches that must not mix users. */
+  user?: string;
   query<T = any>(text: string, params?: unknown[]): Promise<T[]>;
   /** Several statements in one transaction: all or nothing. */
   transaction(statements: Statement[]): Promise<void>;
@@ -35,6 +37,7 @@ export function asUser(db: Db, userId: string): Db {
   const set: Statement[] = [{ text: "select set_config('tally.user_id', $1, true)", params: [userId] }, { text: "set local role tally_user" }];
   const n = set.length;
   return {
+    user: userId,
     query: async (text, params = []) => (await db.batch([...set, { text, params }]))[n]!,
     transaction: async (statements) => void (statements.length && (await db.batch([...set, ...statements]))),
     batch: async (statements) => (await db.batch([...set, ...statements])).slice(n),
