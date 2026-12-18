@@ -40,11 +40,11 @@ ledgerRoutes.get("/month/:month", async (c) => {
 /** PATCH /api/transactions/:id  body: { kind?, category?, needsReview?, share? } */
 route(ledgerRoutes, "patch", "/transactions/:id", { body: validatePatch }, async (c, patch, id) => {
   if (patch.group && !st(c).isId(patch.group)) throw new Error("bad group id");
-  const row = await st(c).updateTxn(id, patch);
+  const row = await st(c).rows.update(id, patch);
   // Filed the same merchant the same way twice: tally makes it a rule (shown with Undo).
   let learned = null;
   if ((patch.kind !== undefined || patch.category !== undefined) && patch.needsReview !== true)
-    learned = await st(c).learnRule(id).catch((e) => (console.error("learn rule", e), null));
+    learned = await st(c).rules.learn(id).catch((e) => (console.error("learn rule", e), null));
   return { row, learned };
 });
 
@@ -52,7 +52,7 @@ route(ledgerRoutes, "patch", "/transactions/:id", { body: validatePatch }, async
 route(ledgerRoutes, "get", "/groups", { ids: [] }, (c) => view(st(c), "groups"));
 
 /** POST /api/groups  body: { name, date?, notes? } */
-route(ledgerRoutes, "post", "/groups", { body: (b) => validateGroup(b, true) }, async (c, input) => ({ group: await st(c).createGroup(input) }));
+route(ledgerRoutes, "post", "/groups", { body: (b) => validateGroup(b, true) }, async (c, input) => ({ group: await st(c).groups.create(input) }));
 
 /** PATCH /api/groups/:id  body: any of { name, date, notes } */
-route(ledgerRoutes, "patch", "/groups/:id", { body: (b) => validateGroup(b, false) }, async (c, input, id) => ({ group: await st(c).updateGroup(id, input) }));
+route(ledgerRoutes, "patch", "/groups/:id", { body: (b) => validateGroup(b, false) }, async (c, input, id) => ({ group: await st(c).groups.update(id, input) }));

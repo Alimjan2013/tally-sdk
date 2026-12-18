@@ -30,8 +30,8 @@ export interface LedgerSummary {
 
 /** What a rebuild reads: the full view, through the usual tally operations. */
 export interface ReadSource {
-  rows(): Promise<Txn[]>;
-  categoryOptions(): Promise<string[]>;
+  rows: { list(): Promise<Txn[]> };
+  categories: { list(): Promise<string[]> };
   know(): Promise<ReportKnow>;
 }
 
@@ -50,7 +50,7 @@ function once<T>(db: Db, what: string, build: () => Promise<T>): Promise<T> {
 /** Build the read side from the core (`stamp` is the core it is built from, read before the core). */
 function rebuild(db: Db, src: ReadSource, stamp: string): Promise<void> {
   return once(db, `rows\u0000${stamp}`, async () => {
-    const [rows, cats, know] = await Promise.all([src.rows(), src.categoryOptions(), src.know()]);
+    const [rows, cats, know] = await Promise.all([src.rows.list(), src.categories.list(), src.know()]);
     const report = buildReport(rows, know);
     const summary: LedgerSummary = { report, categories: [...new Set([...cats, ...report.categories])].sort(), tags: know.tags };
     await db.transaction([

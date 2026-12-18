@@ -48,7 +48,7 @@ describe("headless: a bank CSV to a monthly report, no database, no UI", () => {
     expect(await tally.import(rows)).toEqual({ created: 0, skipped: 5, errors: [] });
 
     expect((await tally.run()).rules).toMatchObject({ decided: 5, needsReview: 0 });
-    const decided = (await tally.rows()).sort((a, b) => a.date.localeCompare(b.date));
+    const decided = (await tally.rows.list()).sort((a, b) => a.date.localeCompare(b.date));
     expect(decided.map((r) => [r.kind, r.category ?? r.to])).toEqual([["Spend", "Groceries"], ["Earn", "Salary"], ["Spend", "Dining"], ["Spend", "Dining"], ["Move", "Savings"]]);
 
     const nov = await tally.report("2026-11");
@@ -63,7 +63,7 @@ describe("headless: a bank CSV to a monthly report, no database, no UI", () => {
     await tally.run();
     const batch = (await tally.store.load()).judgments.find((j) => j.field === "category" && j.value === "Groceries")!.batch!;
     await tally.undo(batch);
-    expect((await tally.rows()).find((r) => r.name.startsWith("CORNER"))?.kind ?? null).toBeNull();
+    expect((await tally.rows.list()).find((r) => r.name.startsWith("CORNER"))?.kind ?? null).toBeNull();
     expect((await tally.run()).rules).toMatchObject({ decided: 1 });
   });
 
@@ -98,7 +98,7 @@ describe("headless: what a first-time user gets wrong is said, not swallowed", (
     const tally = await setup();
     await tally.import(csv(file("USD"), cols));
     expect(await tally.run()).toMatchObject({ noEurValue: 1 });
-    const hotel = (await tally.rows()).find((r) => r.name === "Hotel abroad")!;
+    const hotel = (await tally.rows.list()).find((r) => r.name === "Hotel abroad")!;
     expect(hotel).toMatchObject({ needsReview: true, amountEur: null });
     expect(hotel.notes).toMatch(/No EUR value/);
     expect(await tally.run()).toMatchObject({ noEurValue: 0 });
@@ -114,13 +114,13 @@ describe("headless: what a first-time user gets wrong is said, not swallowed", (
     await tally.tell({ rules: [{ id: "spend", when: {}, then: { kind: "Spend", category: "Other" } }] });
     await tally.import(csv(file("EUR"), cols));
     await tally.run();
-    expect((await tally.rows()).find((r) => r.name === "Landlord rent")?.category).toBe("Other");
+    expect((await tally.rows.list()).find((r) => r.name === "Landlord rent")?.category).toBe("Other");
   });
 });
 
 describe("headless steps decide exactly what the Worker's pipeline decides", () => {
   /** Each bank line's decided fields, keyed by import id (fact ids are random per store). */
-  const decided = (core: Core, rows: Awaited<ReturnType<ReturnType<typeof createTally>["rows"]>>) => {
+  const decided = (core: Core, rows: Awaited<ReturnType<ReturnType<typeof createTally>["rows"]["list"]>>) => {
     const ext = new Map(core.facts.map((f) => [f.id, f.externalId]));
     return Object.fromEntries(rows.map((r) => [ext.get(r.id), [r.kind, r.category, r.to ?? null, r.share, r.needsReview, r.amountEur, r.notes]]).sort());
   };
@@ -143,7 +143,7 @@ describe("headless steps decide exactly what the Worker's pipeline decides", () 
     await tally.run();
     const viaTally = await tally.store.load();
 
-    const workerRows = await createTally({ store: memoryStore(viaWorker) }).rows();
-    expect(decided(viaTally, await tally.rows())).toEqual(decided(viaWorker, workerRows));
+    const workerRows = await createTally({ store: memoryStore(viaWorker) }).rows.list();
+    expect(decided(viaTally, await tally.rows.list())).toEqual(decided(viaWorker, workerRows));
   });
 });

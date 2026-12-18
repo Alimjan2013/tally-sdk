@@ -33,7 +33,7 @@ describe("a bank with a EUR and a CNY account (as Wise shows them)", () => {
       eb("FEE-TRANSFER-3", "Wise", -20.77, "CNY", "2026-12-06", "FEE-TRANSFER-3 Wise Charges for: TRANSFER-3"),
       eb("TRANSFER-3", "Robin Example", -2132.92, "CNY", "2026-12-06", "TRANSFER-3 Sent money to Robin Example (fee: 20.77 CNY)"),
     ]);
-    const rows = await store.rows({ from: "2026-12-01", to: "2026-12-31" });
+    const rows = await store.rows.list({ from: "2026-12-01", to: "2026-12-31" });
     const cny = (n: string) => rows.find((t) => t.name.startsWith(n) && t.origCurrency === "CNY")!;
     expect(cny("Robin Example")).toMatchObject({ amountEur: -295.72, kind: "Spend", category: HOME, needsReview: false });
     expect(cny("Wise")).toMatchObject({ amountEur: -2.88, kind: "Spend", category: "Fees", needsReview: false });
@@ -45,21 +45,21 @@ describe("a bank with a EUR and a CNY account (as Wise shows them)", () => {
   it("a CNY line with no conversion before it keeps no EUR value and asks for review", async () => {
     const store = await newStore();
     await ingest({ store }, [eb("TRANSFER-1", "Robin Example", -100, "CNY")]);
-    expect((await store.rows({ from: "2026-12-01", to: "2026-12-31" }))[0]).toMatchObject({ amountEur: null, needsReview: true });
+    expect((await store.rows.list({ from: "2026-12-01", to: "2026-12-31" }))[0]).toMatchObject({ amountEur: null, needsReview: true });
   });
 
   it("a conversion that comes in later values the line it paid for", async () => {
     const store = await newStore();
     await ingest({ store }, [eb("TRANSFER-1", "Robin Example", -700, "CNY")]);
     await ingest({ store }, [eb("BALANCE-2", "BALANCE-2 Converted 100.00 EUR to 700.00 CNY (fee: 0.50 EUR)", -99.5)]);
-    expect((await store.rows({ from: "2026-12-01", to: "2026-12-31" })).find((t) => t.origCurrency === "CNY")).toMatchObject({ amountEur: -99.5 });
+    expect((await store.rows.list({ from: "2026-12-01", to: "2026-12-31" })).find((t) => t.origCurrency === "CNY")).toMatchObject({ amountEur: -99.5 });
   });
 
   it("the statement CSVs are valued the same way, the conversion fee apart", async () => {
     const load = (f: string) => readFileSync(new URL(`./fixtures/${f}`, import.meta.url), "utf8");
     const store = await newStore("Matti Meikalainen"); // the name in the statement fixtures
     await ingest({ store }, [...parseWise(load("wise-cny.csv")), ...parseWise(load("wise-eur.csv"))]);
-    const day = (await store.rows({ from: "2026-11-01", to: "2026-11-30" })).filter((t) => t.date === "2026-11-22");
+    const day = (await store.rows.list({ from: "2026-11-01", to: "2026-11-30" })).filter((t) => t.date === "2026-11-22");
     expect(day.find((t) => t.origCurrency === "CNY")).toMatchObject({ amountEur: -497.66, kind: "Spend" });
     expect(sum(day.filter((t) => t.kind === "Spend"))).toBe(-500);
   });

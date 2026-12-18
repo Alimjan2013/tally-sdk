@@ -72,11 +72,11 @@ receiptsRoutes.post("/receipts/read", async (c) => {
   const receipt = { ...read, fileKey };
   const date = receipt.date ?? today;
   const before = receipt.date ? 4 : GUESSED_DAYS_BEFORE; // no date on it: the payment may be weeks old
-  const rows = await st(c).rows({ from: addDays(date, -before), to: addDays(date, 4) });
+  const rows = await st(c).rows.list({ from: addDays(date, -before), to: addDays(date, 4) });
   const rate = await fxRate(receipt.currency, date);
   const candidates = findCandidates(rows, date, receipt.total, 8, { currency: receipt.currency, rate, incoming: receipt.incoming, anyKind: receipt.kind === "transfer", daysBefore: before });
   // Tell the UI which of the likely rows already have items, so a receipt isn't saved twice.
-  for (const cand of candidates.filter((x) => x.exact)) cand.linkedItems = (await st(c).linkedItemIds(cand.id)).length;
+  for (const cand of candidates.filter((x) => x.exact)) cand.linkedItems = (await st(c).receipts.linkedItemIds(cand.id)).length;
   return c.json({ receipt, sum: itemsSum(receipt.items), candidates });
 });
 
@@ -89,7 +89,7 @@ receiptsRoutes.post("/receipts", async (c) => {
   const req = validateSave(await c.req.json().catch(() => null));
   if (typeof req === "string") return c.json({ error: req }, 400);
   if (req.ledgerRow && !st(c).isId(req.ledgerRow)) return c.json({ error: "bad ledgerRow id" }, 400);
-  const result = await st(c).saveReceipt({ ...req, source: req.source ?? "web" });
+  const result = await st(c).receipts.save({ ...req, source: req.source ?? "web" });
   if ("conflict" in result) return c.json({ error: `That bank row already has ${result.conflict} receipt items.`, conflict: result.conflict }, 409);
   return c.json(result);
 });
@@ -171,7 +171,7 @@ export function withLink<T extends { status: string; message: string; receiptId?
 route(receiptsRoutes, "post", "/receipts/link", { ids: [] }, (c) => runStep(dbStore(st(c).db), "receipts", {}, !!c.req.query("dryRun")));
 
 route(receiptsRoutes, "get", "/transactions/:id/receipt", {}, async (c, _, id) => {
-  const r = await st(c).rowReceipt(id);
+  const r = await st(c).receipts.ofRow(id);
   const bucket = c.env.BACKUPS;
   const files = bucket && r.fileKeys?.length ? (await Promise.all(r.fileKeys.map((k) => listFiles(bucket, k).catch(() => [])))).flat() : [];
   return { ...r, files: files.map((f) => ({ ...f, url: `/files/${f.key}` })) };
@@ -196,13 +196,13 @@ receiptsRoutes.get("/files/*", async (c) => {
 });
 
 /** DELETE /api/transactions/:id/receipt -> removes every receipt item on this payment. Undo: POST /api/receipts/restore. */
-route(receiptsRoutes, "delete", "/transactions/:id/receipt", {}, (c, _, id) => st(c).removeReceipt({ ledgerRow: id }));
+route(receiptsRoutes, "delete", "/transactions/:id/receipt", {}, (c, _, id) => st(c).receipts.remove({ ledgerRow: id }));
 
 /** DELETE /api/receipts/:receiptId -> removes one saved receipt (linked or still waiting). */
 route(receiptsRoutes, "delete", "/receipts/:receiptId", { ids: [] }, async (c) => {
   const receiptId = c.req.param("receiptId") ?? "";
   if (!/^[0-9a-z-]{1,60}$/i.test(receiptId)) throw new Error("bad receipt id");
-  const res = await st(c).removeReceipt({ receiptId });
+  const res = await st(c).receipts.remove({ receiptId });
   if (!res.removed) throw new HTTPException(404, { message: "no receipt with that id (already removed?)" });
   return res;
 });
@@ -213,7 +213,7 @@ route(
   "post",
   "/receipts/restore",
   { ids: [], body: (b) => (Array.isArray(b?.pageIds) && b.pageIds.length && b.pageIds.length <= 150 && b.pageIds.every((x: unknown) => typeof x === "string" && UUID_RE.test(x)) ? { ids: b.pageIds as string[] } : "pageIds must be a list of item page ids") },
-  (c, { ids }) => st(c).restoreReceipt(ids),
+  (c, { ids }) => st(c).receipts.restore(ids),
 );
 
 /** GET /api/receipts/status -> whether receipt reading is set up (OPENAI_API_KEY present). */

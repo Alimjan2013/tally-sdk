@@ -17,23 +17,23 @@ describe("project(facts, judgments, things)", () => {
       { importId: "r3", account: "S-Pankki", date: "2026-11-03", name: "To joint", amount: -800, currency: "EUR", amountEur: -800, fee: 0, bankType: "Transfer", kind: "Move", category: null, share: 1, needsReview: false },
     ] as any);
     const [kmarket, car] = (await db.query("select id::text from facts where type = 'bank' order by external_id")).map((r) => r.id as string);
-    await store.updateTxn(kmarket, { name: "Groceries for the party", notes: "party" });
-    const trip = await neonStore(db).createTrip({ name: "Lisbon", start: "2026-12-15", end: "2026-12-24" });
-    await neonStore(db).tagRows(trip.id, [car]);
-    const a = await neonStore(db).createPerson({ name: "Friend A" });
-    await neonStore(db).splitRow(car, { people: [{ personId: a.id, weight: 3 }], myWeight: 1 });
-    await neonStore(db).addManual(a.id, 25, "Concert tickets");
-    await store.createSnapshot({ account: "Danske", date: "2026-11-30", balance: 1200, currency: "EUR", source: "Manual", expected: null, gap: null, note: "" } as any);
-    await store.saveReceipt({ date: "2026-11-01", ledgerRow: kmarket, store: "K-Market", replace: false, items: [{ item: "Milk", price: 1.2 }, { item: "Bread", price: 8.8 }] } as any);
+    await store.rows.update(kmarket, { name: "Groceries for the party", notes: "party" });
+    const trip = await neonStore(db).trips.create({ name: "Lisbon", start: "2026-12-15", end: "2026-12-24" });
+    await neonStore(db).trips.tag(trip.id, [car]);
+    const a = await neonStore(db).people.create({ name: "Friend A" });
+    await neonStore(db).debts.split(car, { people: [{ personId: a.id, weight: 3 }], myWeight: 1 });
+    await neonStore(db).debts.add(a.id, 25, "Concert tickets");
+    await store.balances.addSnapshot({ account: "Danske", date: "2026-11-30", balance: 1200, currency: "EUR", source: "Manual", expected: null, gap: null, note: "" } as any);
+    await store.receipts.save({ date: "2026-11-01", ledgerRow: kmarket, store: "K-Market", replace: false, items: [{ item: "Milk", price: 1.2 }, { item: "Bread", price: 8.8 }] } as any);
 
     const state = project(await loadCore(db));
 
-    expect(byId(state.rows)).toEqual(byId(await store.rows({ from: "0001-01-01", to: "9999-12-31" })));
+    expect(byId(state.rows)).toEqual(byId(await store.rows.list({ from: "0001-01-01", to: "9999-12-31" })));
     const party = state.rows.find((r) => r.id === kmarket)!;
     expect(party).toMatchObject({ name: "Groceries for the party", bankName: "K-Market", receiptItems: 2, notes: "party" });
     expect(state.rows.find((r) => r.id === car)).toMatchObject({ trip: trip.id, share: 0.25, needsReview: true });
-    expect(byId(state.debts)).toEqual(byId(await neonStore(db).listDebts()));
-    expect(byId(state.people)).toEqual(byId(await neonStore(db).listPeople()));
+    expect(byId(state.debts)).toEqual(byId(await neonStore(db).debts.list()));
+    expect(byId(state.people)).toEqual(byId(await neonStore(db).people.list()));
     expect(state.snapshots.map((s) => [s.account, s.balance])).toEqual([["Danske", 1200]]);
     expect(state.documents).toMatchObject([{ store: "K-Market", txnId: kmarket, removed: false, items: [{ item: "Milk" }, { item: "Bread" }] }]);
   });

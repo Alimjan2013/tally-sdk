@@ -36,7 +36,7 @@ export async function syncNow(env: IngestEnv) {
     db: dbFor(env),
     eb: ebClient(env),
     importRows: (rows) => importRaw(env, rows),
-    saveBalances: (b) => storeFor(env).saveStatementBalances(b),
+    saveBalances: (b) => storeFor(env).balances.fromStatement(b),
   });
 }
 
@@ -50,8 +50,8 @@ export async function checksNow(env: IngestEnv, now = new Date()) {
   if (!usesStore(env)) throw new Error("The daily check needs the Neon store.");
   const db = dbFor(env);
   const today = now.toISOString().slice(0, 10);
-  const [{ snaps, rows }, conns] = await Promise.all([neonStore(db).loadBalances(today), listConnections(db)]);
-  const balances = checkBalances(snaps, rows, today, await neonStore(db).listAccounts());
+  const [{ snaps, rows }, conns] = await Promise.all([neonStore(db).balances.summary(today), listConnections(db)]);
+  const balances = checkBalances(snaps, rows, today, await neonStore(db).accounts.list());
   const banks = checkConnections(conns, now);
   // Lines tally isn't given: bank accounts left out, money converted into a currency it has no lines in.
   const missing = [...checkBankAccounts(conns), ...checkConversions((await load(db)).core.facts, today)];

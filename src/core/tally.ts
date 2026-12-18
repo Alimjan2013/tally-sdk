@@ -100,24 +100,62 @@ export function createTally(o: TallyOptions) {
   };
   const rowsOps = rowOps(io);
   const settings = settingsOps(io);
+  const receipt = receiptOps(io, o.fetch, rowsOps);
+  const balance = balanceOps(io, o.fetch);
+  const debt = debtOps(io);
+  const decision = decisionOps(io, settings.listRules);
 
   return {
     store,
-    ...rowsOps,
-    ...receiptOps(io, o.fetch, rowsOps),
-    ...balanceOps(io, o.fetch),
-    ...settings,
-    ...debtOps(io),
-    ...decisionOps(io, settings.listRules),
-    listPeople: () => listPeople(io),
-    createPerson: (input: PersonInput) => createPerson(io, input),
-    updatePerson: (id: string, input: PersonInput) => updatePerson(io, id, input),
-    loadJoint: (months?: number) => loadJoint(io, months),
-    listTrips: (debts?: Debt[], people?: Person[]) => listTrips(io, debts, people),
-    createTrip: (input: TripInput) => createTrip(io, input),
-    updateTrip: (id: string, input: TripInput) => updateTrip(io, id, input),
-    deleteTrip: (id: string) => deleteTrip(io, id),
-    tagRows: (tripId: string | null, ids: string[]) => tagRows(io, tripId, ids),
+
+    /** The rows as decided: list (optionally a date range), one by id, change one. */
+    rows: { list: rowsOps.rows, get: rowsOps.getTxn, update: rowsOps.updateTxn, alreadyHave: rowsOps.alreadyHave },
+    /** Rows that belong together (a shared bill, a gift): a filtered view, not a split. */
+    groups: { list: rowsOps.listGroups, create: rowsOps.createGroup, update: rowsOps.updateGroup },
+    /** Categories: the ones you made and the ones rows use; what each means to you; rename or merge one everywhere. */
+    categories: { list: rowsOps.categoryOptions, save: settings.saveCategory, rename: settings.renameCategory },
+    /** Rules that decide new rows, the merchant rules ("items") under them, and a rule learned from your answer. */
+    rules: { list: settings.listRules, save: settings.saveRule, delete: settings.deleteRule, items: settings.listRuleItems, setItem: settings.setRuleItem, learn: decision.learnRule },
+    /** Receipts, invoices and other documents attached to rows; `waiting` lists the ones with no row yet. */
+    receipts: {
+      save: receipt.saveReceipt,
+      remove: receipt.removeReceipt,
+      restore: receipt.restoreReceipt,
+      link: receipt.linkReceipt,
+      ofRow: receipt.rowReceipt,
+      waiting: receipt.waitingWithSuggestions,
+      linkedItemIds: receipt.linkedItemIds,
+      sameSaved: receipt.sameReceiptSaved,
+    },
+    /** Your accounts (what each is, your share of it). */
+    accounts: { list: balance.listAccounts, save: balance.saveAccount },
+    /** Account balances: today's summary, snapshots you or a statement gave, and the history. */
+    balances: { summary: balance.loadBalances, addSnapshot: balance.createSnapshot, archiveSnapshot: balance.archiveSnapshot, fromStatement: balance.saveStatementBalances, history: balance.balanceHistory },
+    /** People you share money with, and the joint account split. */
+    people: {
+      list: () => listPeople(io),
+      create: (input: PersonInput) => createPerson(io, input),
+      update: (id: string, input: PersonInput) => updatePerson(io, id, input),
+      joint: (months?: number) => loadJoint(io, months),
+    },
+    /** Who owes whom: split a row, assign it to someone, add an entry by hand, take one back. */
+    debts: { list: debt.listDebts, split: debt.splitRow, assign: debt.assignRow, add: debt.addManual, remove: debt.removeDebt },
+    /** Trips: a name and dates over rows; split every cost of a trip at once. */
+    trips: {
+      list: (debts?: Debt[], people?: Person[]) => listTrips(io, debts, people),
+      create: (input: TripInput) => createTrip(io, input),
+      update: (id: string, input: TripInput) => updateTrip(io, id, input),
+      delete: (id: string) => deleteTrip(io, id),
+      tag: (tripId: string | null, ids: string[]) => tagRows(io, tripId, ids),
+      split: debt.splitTrip,
+    },
+    /** Payments that come back every month or year. */
+    recurring: { list: decision.listRecurring, set: decision.setRecurring },
+    /** What tally decided on its own (recent, with undo) and what it suggests for rows still open. */
+    decisions: { suggestions: decision.suggestionsFor, recent: decision.recentAuto, undo: decision.undoDecision },
+
+    /** What you told tally: people, rules, accounts. */
+    know: settings.know,
 
     /** Tell tally about your accounts, categories, people and rules. */
     tell: async (t: Telling) => io.write(tellingChanges(t, (await io.load()).things)),

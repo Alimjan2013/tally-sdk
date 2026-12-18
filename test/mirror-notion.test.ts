@@ -98,17 +98,17 @@ describe("mirror Neon to Notion", () => {
     expect(first.tables.receiptItems).toMatchObject({ updated: 0, unchanged: 1 });
 
     // Changes in tally: a rename, a new pair of transfer rows in a group, a removed item, a snapshot.
-    await store.updateTxn(p1Row.id, { name: "Prisma Kamppi", category: "Eating Out" });
+    await store.rows.update(p1Row.id, { name: "Prisma Kamppi", category: "Eating Out" });
     const [g] = await db.query("select id::text from things where type = 'event'");
     const move = (importId: string, account: string, name: string, amount: number, share: number) =>
       ({ importId, account, date: "2026-11-03", name, amount, currency: "EUR", amountEur: amount, fee: 0, bankType: "", kind: "Move", category: null, share, needsReview: false }) as any;
     await store.import([move("r|2", "Revolut", "To joint", -50, 1), move("rj|2", "Revolut Joint", "From Revolut", 50, 0.5)]);
     const [a] = await db.query("select id::text from facts where external_id = 'r|2'");
     const [b] = await db.query("select id::text from facts where external_id = 'rj|2'");
-    await store.updateTxn(a.id, { group: g.id });
+    await store.rows.update(a.id, { group: g.id });
     await db.query("insert into judgments (subject_type, subject_id, field, value, by) values ('fact', $1, 'transfer', to_jsonb($2::text), 'transfer')", [a.id, b.id]);
-    await store.removeReceipt({ ledgerRow: p1Row.id });
-    await store.createSnapshot({ account: "Revolut", date: "2026-11-30", balance: 18.37, currency: "EUR", source: "Manual", expected: null, gap: null, note: "" } as any);
+    await store.receipts.remove({ ledgerRow: p1Row.id });
+    await store.balances.addSnapshot({ account: "Revolut", date: "2026-11-30", balance: 18.37, currency: "EUR", source: "Manual", expected: null, gap: null, note: "" } as any);
 
     const run = await mirrorToNotion(env, db, { delayMs: 0 });
     expect(run.done).toBe(true);

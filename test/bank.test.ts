@@ -88,7 +88,7 @@ describe("bank rows", () => {
     await store.import([eb("TRANSFER-2541384759", -2132.92), eb("FEE-TRANSFER-2541384759", -20.77)]);
     const csvRow = (importId: string, amount: number, date = "2026-12-06") => ({ importId, account: "Wise", date, name: "Sent money to Robin", amount, currency: "CNY", amountEur: null, fee: 20.77, bankType: "TRANSFER" }) as any;
     const rows = [csvRow("wise|CNY|TRANSFER-2541384759|DEBIT", -2153.69), csvRow("wise|CNY|TRANSFER-9|DEBIT", -10, "2026-12-20")];
-    expect([...(await store.alreadyHave(rows))]).toEqual(["wise|CNY|TRANSFER-2541384759|DEBIT"]);
+    expect([...(await store.rows.alreadyHave(rows))]).toEqual(["wise|CNY|TRANSFER-2541384759|DEBIT"]);
     expect(await store.import(rows)).toMatchObject({ created: 1, skipped: 1 });
   });
 
@@ -98,7 +98,7 @@ describe("bank rows", () => {
     const row = (desc: string, started = "2026-08-15 15:51:02") => ({ importId: `revolut|Revolut Joint|Current|${started}|-18.58|${desc}`, account: "Revolut Joint", date: "2026-08-16", name: desc, amount: -18.58, currency: "EUR", amountEur: -18.58, fee: 0, bankType: "Card Payment" }) as any;
     await store.import([row("Vfi Lida Oy Sun Market La")]);
     const again = [row("Lida Oy Sun Market La"), row("Lida Oy Sun Market La", "2026-08-15 18:00:00")];
-    expect([...(await store.alreadyHave(again))]).toEqual([again[0].importId]);
+    expect([...(await store.rows.alreadyHave(again))]).toEqual([again[0].importId]);
     expect(await store.import(again)).toMatchObject({ created: 1, skipped: 1 });
   });
 
