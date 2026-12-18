@@ -73,12 +73,25 @@ export function balances(people: Pick<Person, "id" | "name">[], debts: Debt[]): 
 
 /**
  * Each person's part of a row of `total` euros, by weight, in cents. You keep the rest
- * (any rounding cent stays with you).
+ * (any rounding cent stays with you). Rounding never hands out more than the row cost, so your
+ * part is never below 0; with no weight of your own, the others share every cent between them.
  */
 export function splitParts(total: number, people: { personId: string; weight: number }[], myWeight: number) {
   const all = myWeight + people.reduce((s, p) => s + p.weight, 0);
-  const parts = people.map((p) => ({ ...p, amount: r2((total * p.weight) / all) }));
-  const mine = r2(total - parts.reduce((s, p) => s + p.amount, 0));
+  const sign = total < 0 ? -1 : 1;
+  const whole = Math.abs(cents(total));
+  const got = people.map((p) => sign * Math.round(((total * p.weight) / all) * 100));
+  const target = myWeight > 0 ? Math.min(whole, got.reduce((s, c) => s + c, 0)) : whole;
+  // Move the extra or missing cents one at a time, biggest weight first (ties: list order).
+  const order = people.map((p, i) => i).sort((a, b) => people[b].weight - people[a].weight || a - b);
+  for (let diff = got.reduce((s, c) => s + c, 0) - target, k = 0; diff !== 0 && order.length; k++) {
+    const i = order[k % order.length];
+    if (diff > 0 && got[i] === 0) continue;
+    got[i] -= Math.sign(diff);
+    diff -= Math.sign(diff);
+  }
+  const parts = people.map((p, i) => ({ ...p, amount: (sign * got[i]) / 100 + 0 }));
+  const mine = (sign * (whole - got.reduce((s, c) => s + c, 0))) / 100 + 0;
   return { parts, mine, share: total ? Math.round((mine / total) * 10000) / 10000 : 1 };
 }
 
