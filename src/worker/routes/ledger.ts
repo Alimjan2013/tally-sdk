@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { buildReport } from "../../core/report";
+import { readLedger, readMonth } from "../../core/db/read-model";
 import { validateGroup } from "../../core/groups";
 import { KINDS, validatePatch } from "../../core/ledger";
 import { MONTH, st, type AppType } from "../context";
@@ -20,13 +20,20 @@ function range(from?: string, to?: string) {
   return { from: `${fromM}-01`, to: `${toM}-${String(lastDay).padStart(2, "0")}` };
 }
 
-/** GET /api/ledger?from=YYYY-MM&to=YYYY-MM  -> rows, monthly report, category and kind lists. */
+/** GET /api/ledger?from=YYYY-MM&to=YYYY-MM  -> rows, report (every month), category and kind lists. From the read side. */
 ledgerRoutes.get("/ledger", async (c) => {
   const { from, to } = range(c.req.query("from"), c.req.query("to"));
-  const [rows, cats, know] = await Promise.all([st(c).rows({ from: from, to: to }), st(c).categoryOptions(), st(c).know()]);
-  const report = buildReport(rows, know);
-  const categories = [...new Set([...cats, ...report.categories])].sort();
-  return c.json({ demo: c.get("demo"), from, to, rows, report, categories, tags: know.tags, kinds: KINDS });
+  const { rows, summary } = await readLedger(st(c).db, st(c), { from, to });
+  return c.json({ demo: c.get("demo"), from, to, rows, report: summary.report, categories: summary.categories, tags: summary.tags, kinds: KINDS });
+});
+
+/** GET /api/month/:month (YYYY-MM)  -> that month's rows and its report, plus every month's totals (for trends). */
+ledgerRoutes.get("/month/:month", async (c) => {
+  const month = c.req.param("month");
+  if (!MONTH.test(month)) return c.json({ error: "month is YYYY-MM" }, 400);
+  const { rows, summary } = await readMonth(st(c).db, st(c), month);
+  const { months, ...rest } = summary.report;
+  return c.json({ demo: c.get("demo"), month, rows, report: months.find((m) => m.month === month) ?? null, months, ...rest, categories: summary.categories, tags: summary.tags, kinds: KINDS });
 });
 
 /** PATCH /api/transactions/:id  body: { kind?, category?, needsReview?, share? } */
