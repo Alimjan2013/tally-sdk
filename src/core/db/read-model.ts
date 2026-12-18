@@ -35,39 +35,49 @@ export interface ReadSource {
   know(): Promise<ReportKnow>;
 }
 
-const building = new Map<string, Promise<void>>();
-
-/** Build the read side from the core (`stamp` is the core it is built from, read before the core). */
-export async function rebuild(db: Db, src: ReadSource, stamp: string): Promise<void> {
-  const k = `${db.user ?? ""}\u0000${stamp}`;
-  let p = building.get(k);
+/** Builds in progress, by user and what they build: requests that arrive together share one. */
+const inFlight = new Map<string, Promise<unknown>>();
+function once<T>(db: Db, what: string, build: () => Promise<T>): Promise<T> {
+  const k = `${db.user ?? ""}\u0000${what}`;
+  let p = inFlight.get(k) as Promise<T> | undefined;
   if (!p) {
-    p = (async () => {
-      const [rows, cats, know] = await Promise.all([src.rows(), src.categoryOptions(), src.know()]);
-      const report = buildReport(rows, know);
-      const summary: LedgerSummary = { report, categories: [...new Set([...cats, ...report.categories])].sort(), tags: know.tags };
-      await db.transaction([
-        // One rebuild per user at a time; the second finds the first's result.
-        { text: "select pg_advisory_xact_lock(hashtext('tally-read:' || coalesce(current_setting('tally.user_id', true), '')))" },
-        // A rebuild that waited for another one of the same core has nothing left to do.
-        { text: "delete from read_rows where not exists (select 1 from read_state where source = $1)", params: [stamp] },
-        {
-          text: `insert into read_rows (id, pos, month, date, data)
-                 select (x->>'id')::uuid, (o - 1)::int, left(x->>'date', 7), (x->>'date')::date, x
-                 from jsonb_array_elements($1::jsonb) with ordinality as e(x, o)
-                 where not exists (select 1 from read_state where source = $2)`,
-          params: [JSON.stringify(rows.filter((r) => r.date)), stamp],
-        },
-        {
-          text: `insert into read_state (source, summary) values ($1, $2::jsonb)
-                 on conflict (owner_id) do update set source = excluded.source, summary = excluded.summary, built_at = now()`,
-          params: [stamp, JSON.stringify(summary)],
-        },
-      ]);
-    })().finally(() => building.delete(k));
-    building.set(k, p);
+    p = build().finally(() => inFlight.delete(k));
+    inFlight.set(k, p);
   }
   return p;
+}
+
+/** Build the read side from the core (`stamp` is the core it is built from, read before the core). */
+function rebuild(db: Db, src: ReadSource, stamp: string): Promise<void> {
+  return once(db, `rows\u0000${stamp}`, async () => {
+    const [rows, cats, know] = await Promise.all([src.rows(), src.categoryOptions(), src.know()]);
+    const report = buildReport(rows, know);
+    const summary: LedgerSummary = { report, categories: [...new Set([...cats, ...report.categories])].sort(), tags: know.tags };
+    await db.transaction([
+      // One rebuild per user at a time; the second finds the first's result.
+      { text: "select pg_advisory_xact_lock(hashtext('tally-read:' || coalesce(current_setting('tally.user_id', true), '')))" },
+      // A rebuild that waited for another one of the same core has nothing left to do.
+      { text: "delete from read_rows where not exists (select 1 from read_state where source = $1)", params: [stamp] },
+      {
+        text: `insert into read_rows (id, pos, month, date, data)
+               select (x->>'id')::uuid, (o - 1)::int, left(x->>'date', 7), (x->>'date')::date, x
+               from jsonb_array_elements($1::jsonb) with ordinality as e(x, o)
+               where not exists (select 1 from read_state where source = $2)`,
+        params: [JSON.stringify(rows.filter((r) => r.date)), stamp],
+      },
+      {
+        text: `insert into read_state (source, summary) values ($1, $2::jsonb)
+               on conflict (owner_id) do update set source = excluded.source, summary = excluded.summary, built_at = now()`,
+        params: [stamp, JSON.stringify(summary)],
+      },
+    ]);
+  });
+}
+
+/** Rebuild the saved rows and summary now if the core moved since they were built (the Worker warms with it). */
+export async function freshen(db: Db, src: ReadSource): Promise<void> {
+  const [[stamp], [state]] = await db.batch([{ text: STAMP_SQL }, { text: "select source from read_state" }]);
+  if (state?.source !== stamp.v) await rebuild(db, src, stamp.v);
 }
 
 /** Rows (one query on read_rows) plus the summary, from a read side that matches the core. */
@@ -87,8 +97,6 @@ export const readLedger = (db: Db, src: ReadSource, range: { from: string; to: s
 export const readMonth = (db: Db, src: ReadSource, month: string) =>
   read(db, src, { text: "select data from read_rows where month = $1 order by pos", params: [month] });
 
-const viewBuilds = new Map<string, Promise<unknown>>();
-
 /**
  * A saved answer of one read (`name`), valid for one core (its stamp) and one day (`day`, for answers that
  * depend on today: next charges, balances). A read is one round trip; when the core or the day moved, `build`
@@ -99,22 +107,16 @@ export async function readView<T>(db: Db, name: string, day: string, build: () =
   const [[stamp], [saved]] = await db.batch([{ text: STAMP_SQL }, { text: "select source, data from read_views where name = $1", params: [name] }]);
   const source = `${stamp.v}|${day}`;
   if (saved && saved.source === source) return saved.data as T;
-  const k = `${db.user ?? ""}\u0000${name}\u0000${source}`;
-  let p = viewBuilds.get(k) as Promise<T> | undefined;
-  if (!p) {
-    p = (async () => {
-      const data = await build();
-      if (!keep(data)) return data;
-      // Saved only if the core didn't move while building (else the next read builds from the newer core).
-      await db.query(
-        `insert into read_views (name, source, data)
-         select $1, $2, $3::jsonb where ${STAMP} || '|' || $4 = $2
-         on conflict (owner_id, name) do update set source = excluded.source, data = excluded.data, built_at = now()`,
-        [name, source, JSON.stringify(data ?? null), day],
-      );
-      return data;
-    })().finally(() => viewBuilds.delete(k));
-    viewBuilds.set(k, p);
-  }
-  return p;
+  return once(db, `view\u0000${name}\u0000${source}`, async () => {
+    const data = await build();
+    if (!keep(data)) return data;
+    // Saved only if the core didn't move while building (else the next read builds from the newer core).
+    await db.query(
+      `insert into read_views (name, source, data)
+       select $1, $2, $3::jsonb where ${STAMP} || '|' || $4 = $2
+       on conflict (owner_id, name) do update set source = excluded.source, data = excluded.data, built_at = now()`,
+      [name, source, JSON.stringify(data ?? null), day],
+    );
+    return data;
+  });
 }
