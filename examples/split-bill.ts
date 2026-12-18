@@ -31,9 +31,9 @@ await tally.debts.split(dinner.id, { people: [{ personId: matti.id, weight: 1 },
 // run() again: settle-up sees Matti's 30.00 coming in, names him, and books it against what he owes.
 await tally.run();
 
-const owes = new Map<string, number>();
-for (const d of await tally.debts.list()) owes.set(d.personId, (owes.get(d.personId) ?? 0) + d.amount);
-for (const p of [matti, liisa]) console.log(`${p.name} owes you ${(owes.get(p.id) ?? 0).toFixed(2)}`);
+// Each person's balance (> 0: they owe you), with the entries behind it.
+const balances = await tally.debts.balances();
+for (const p of [matti, liisa]) console.log(`${p.name} owes you ${(balances.find((b) => b.personId === p.id)?.owes ?? 0).toFixed(2)}`);
 
 // What a row cost you: amount x your share (the split made it 1/3).
 const after = (await tally.rows.get(dinner.id))!;

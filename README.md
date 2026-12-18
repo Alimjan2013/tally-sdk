@@ -64,7 +64,7 @@ for (const r of await tally.rows.list()) if (r.needsReview) console.log(`to revi
 
 It prints October's income (3200), spending (1412.43) by category, the three own transfers paired, and the one line it left for you: 30.00 from a friend, which [Split a cost](#split-a-cost-and-settle-up) books as a repayment.
 
-`csv` reads comma, semicolon and tab files (it looks at the header line, or pass `delimiter`) and also takes `dateOrder: "dmy"`, `decimal: ","`, a `currency` column, an `amountOut` column for files that split money in and out, and a `notes` column (a message or reference; rules match it with `notesIncludes`). A column name that is not in the header, or an option it doesn't know, throws with the header it found. Importing the same file again adds nothing. `tally.rows.list()` lists the rows as decided, and `tally.undo(batch)` takes a decision back.
+`csv` reads comma, semicolon and tab files (it looks at the header line, or pass `delimiter`) and also takes `dateOrder: "dmy"`, `decimal: ","`, a `currency` column, an `amountOut` column for files that split money in and out (a Debit/Credit file: `amount: "Credit", amountOut: "Debit"`, both written as positive numbers), and a `notes` column (a message or reference; rules match it with `notesIncludes`). A column name that is not in the header, or an option it doesn't know, throws with the header it found. Importing the same file again adds nothing. `tally.rows.list()` lists the rows as decided, and `tally.undo(batch)` takes a decision back.
 
 ### What a tally can do
 
@@ -94,7 +94,7 @@ Besides the loop above (`tell`, `import`, `run`, `report`, `undo`, plus `step` f
 
 ### What a report says
 
-`report(month)` gives `income`, `spending` (what it cost you: your share of each row, minus paybacks), `grossSpending` (before paybacks), `reimbursements`, `saved` (net into savings and investments), `net` (income minus spending), `byCategory` (largest first) and `needsReview` (lines still waiting for you). Moves between your accounts are in none of them.
+`report(month)` gives `income`, `spending` (what it cost you: your share of each row, minus paybacks), `grossSpending` (before paybacks), `reimbursements`, `saved` (net into savings and investments), `net` (income minus spending), `byCategory` (largest first) and `needsReview` (how many lines still wait for you; `rows.list()` has them, each with `needsReview: true`). Amounts are plain numbers in EUR, positive in a report; on rows, money out is negative. Moves between your accounts are in none of them.
 
 ### Split a cost and settle up
 
@@ -134,9 +134,9 @@ await tally.debts.split(dinner.id, { people: [{ personId: matti.id, weight: 1 },
 // run() again: settle-up sees Matti's 30.00 coming in, names him, and books it against what he owes.
 await tally.run();
 
-const owes = new Map<string, number>();
-for (const d of await tally.debts.list()) owes.set(d.personId, (owes.get(d.personId) ?? 0) + d.amount);
-for (const p of [matti, liisa]) console.log(`${p.name} owes you ${(owes.get(p.id) ?? 0).toFixed(2)}`);
+// Each person's balance (> 0: they owe you), with the entries behind it.
+const balances = await tally.debts.balances();
+for (const p of [matti, liisa]) console.log(`${p.name} owes you ${(balances.find((b) => b.personId === p.id)?.owes ?? 0).toFixed(2)}`);
 
 // What a row cost you: amount x your share (the split made it 1/3).
 const after = (await tally.rows.get(dinner.id))!;
@@ -144,7 +144,7 @@ console.log(`dinner cost you ${(-myAmount(after)).toFixed(2)} of ${(-after.amoun
 console.log(`November spending ${(await tally.report("2026-11"))!.spending}`);
 ```
 
-`debts.split` makes the row's share your part, so every report counts only what it cost you. `run()` then books money coming in against what someone owes: by a name in the bank text (`aliases`), else by an amount equal to what one person owes. `debts.assign(rowId, personId)` books one by hand, `debts.add(personId, amount, note)` writes down an IOU with no bank row, and `debts.remove(id)` takes an entry back.
+Split after `run()` has the row, then `run()` again so settle-up sees the repayment. `debts.balances()` gives each person's balance with its entries. `debts.split` makes the row's share your part, so every report counts only what it cost you. `run()` then books money coming in against what someone owes: by a name in the bank text (`aliases`), else by an amount equal to what one person owes. `debts.assign(rowId, personId)` books one by hand, `debts.add(personId, amount, note)` writes down an IOU with no bank row, and `debts.remove(id)` takes an entry back.
 
 ### Subscriptions and monthly payments
 
@@ -180,6 +180,8 @@ for (const r of await tally.recurring.list())
   console.log(`${r.name.padEnd(24)} ${r.amount.toFixed(2).padStart(8)}  next ${r.nextDate}  (${r.status})`);
 // Mark one as tracked, or dismiss it: tally.recurring.set(id, { status: "active" | "dismissed" })
 ```
+
+Each payment is a merchant: `nextDate` is its last charge plus a month, `status` is `"suggested"` until you mark it `"active"` (tracked: a price change is then flagged) or `"dismissed"`. Rent and transport passes are monthly payments too; keep them out with an `everyday` category if you only want subscriptions.
 
 To keep the data, swap the store; nothing else changes:
 

@@ -89,9 +89,9 @@ export interface TallyOptions {
 export function createTally(o: TallyOptions) {
   const { store } = o;
   const ctx = (): StepContext => stepContext({ today: o.today?.(), id: o.id });
-  // The projected core, worked out again only when the store hands back a different core (after a write).
   /** The oldest line imported since the last run(), so run() matches transfers back to it. */
   let importedFrom: string | null = null;
+  // The projected core, worked out again only when the store hands back a different core (after a write).
   let seen: { core: Core; view: Loaded } | null = null;
   const io: Ledger = {
     async load() {
