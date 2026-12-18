@@ -7,6 +7,9 @@ describe("shop logos", () => {
     expect(brandDomain("PRISMA KAMPPI HELSINKI")).toBe("s-kaupat.fi");
     expect(brandDomain("K-Market Kamppi")).toBe("k-ruoka.fi");
     expect(brandDomain("Wolt")).toBe("wolt.com");
+    expect(brandDomain("S-Pankki")).toBe("s-pankki.fi");
+    expect(brandDomain("Danske Bank")).toBe("danskebank.fi");
+    expect(brandDomain("Revolut Savings")).toBe("revolut.com");
     expect(brandDomain("HSL Mobiili")).toBe("hsl.fi");
     expect(brandDomain("Avara Rent")).toBe("avara.fi");
     expect(brandDomain("Mystery Shop Oy")).toBeNull();

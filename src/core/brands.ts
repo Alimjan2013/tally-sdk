@@ -69,6 +69,10 @@ const BRANDS: [RegExp, string][] = [
   [/\brevolut\b/i, "revolut.com"],
   [/\bwise\b/i, "wise.com"],
   [/\bnordnet\b/i, "nordnet.fi"],
+  [/\bs-?pankki\b/i, "s-pankki.fi"],
+  [/\bdanske\b/i, "danskebank.fi"],
+  [/\bnordea\b/i, "nordea.fi"],
+  [/\bosuuspankki\b|\bop\s(financial|ryhm)/i, "op.fi"],
   [/\btrustly\b/i, "trustly.com"],
 ];
 
