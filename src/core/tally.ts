@@ -17,6 +17,7 @@ import type { Rule } from "./rule-engine";
 import { stepContext, type StepContext } from "./steps/context";
 import { importStep, type ImportRow } from "./steps/import";
 import { runPipeline, runStep, type StepName } from "./pipeline";
+import { daysBefore } from "./util";
 import { viewOf, type Ledger, type Loaded } from "./view";
 import { rowOps } from "./ops/rows";
 import { receiptOps } from "./ops/receipts";
@@ -89,6 +90,8 @@ export function createTally(o: TallyOptions) {
   const { store } = o;
   const ctx = (): StepContext => stepContext({ today: o.today?.(), id: o.id });
   // The projected core, worked out again only when the store hands back a different core (after a write).
+  /** The oldest line imported since the last run(), so run() matches transfers back to it. */
+  let importedFrom: string | null = null;
   let seen: { core: Core; view: Loaded } | null = null;
   const io: Ledger = {
     async load() {
@@ -177,6 +180,7 @@ export function createTally(o: TallyOptions) {
         try {
           await io.write(chunk.flat());
           created += chunk.length;
+          for (const c of chunk) if (c[0]?.op === "addFact" && (!importedFrom || c[0].fact.date < importedFrom)) importedFrom = c[0].fact.date;
         } catch (e) {
           const first = chunk[0]![0]!;
           errors.push(`${first.op === "addFact" ? first.fact.date : ""}…: ${(e as Error).message}`);
@@ -191,7 +195,12 @@ export function createTally(o: TallyOptions) {
      * it is marked for review (never left out silently) and listed in `noEurValue`.
      */
     async run(only?: { steps?: readonly StepName[]; from?: string | null }) {
-      const steps = await runPipeline(store, { ...ctx(), ask: o.ask, fetch: o.fetch, ...only });
+      // Transfers are matched over the last 60 days, or from the oldest line imported since the last run when
+      // that is older (a first import of a year of history pairs the whole year).
+      const c = ctx();
+      const from = only?.from ?? (importedFrom && importedFrom < daysBefore(c.today, 60) ? importedFrom : undefined);
+      const steps = await runPipeline(store, { ...c, ask: o.ask, fetch: o.fetch, ...only, from });
+      importedFrom = null;
       const l = await io.load();
       const open = l.rows.filter((r) => r.amountEur === null && !l.current("fact", r.id, "review")?.value);
       await io.write(open.flatMap((r): Change[] => [
