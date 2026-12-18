@@ -49,7 +49,7 @@ Besides the loop above (`tell`, `import`, `run`, `report`, `undo`, plus `step` f
 | `tally.accounts` | `list()`, `save(account)` |
 | `tally.balances` | `summary(today)`, `addSnapshot(...)`, `archiveSnapshot(id, archived)`, `fromStatement(found)`, `history(from)` |
 | `tally.people` | `list()`, `create(input)`, `update(id, input)`, `joint(months?)` |
-| `tally.debts` | `list()`, `split(rowId, { people, myWeight })`, `assign(rowId, personId)`, `add(personId, amount, note)`, `remove(id)` |
+| `tally.debts` | `balances()` (each person: what they owe you), `list()`, `split(rowId, { people, myWeight })`, `assign(rowId, personId)`, `add(personId, amount, note)`, `remove(id)` |
 | `tally.trips` | `list()`, `create(input)`, `update(id, input)`, `delete(id)`, `tag(tripId, rowIds)`, `split(tripId, { people, myWeight })` |
 | `tally.groups` | `list()`, `create(input)`, `update(id, input)` |
 | `tally.receipts` | `save(request)`, `remove({ ledgerRow?, receiptId? })`, `restore(itemIds)`, `link(receiptId, rowId)`, `ofRow(rowId)`, `waiting()`, `linkedItemIds(rowId)`, `sameSaved(date, total)` |
