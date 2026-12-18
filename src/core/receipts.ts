@@ -316,7 +316,7 @@ export interface RowReceipt {
 
 export interface RemoveResult {
   removed: number;
-  /** Archived item pages; send them to restoreReceipt to undo. */
+  /** Archived item pages; send them to tally.receipts.restore to undo. */
   pageIds: string[];
   ledgerRow: string | null;
   /** The payment's Share after the removal, when it changed. */
@@ -379,10 +379,12 @@ export interface AutoOptions {
 
 /** What autoReceipt needs from the store. */
 export interface ReceiptPort {
-  rows(range: { from?: string; to?: string }): Promise<Txn[]>;
-  linkedItemIds(ledgerRow: string): Promise<string[]>;
-  sameReceiptSaved(date: string, total: number, dateGuessed?: boolean): Promise<number>;
-  saveReceipt(req: SaveRequest): Promise<{ conflict: number } | { created: number; errors: string[]; share?: number; receiptId: string }>;
+  rows: { list(range: { from?: string; to?: string }): Promise<Txn[]> };
+  receipts: {
+    linkedItemIds(ledgerRow: string): Promise<string[]>;
+    sameSaved(date: string, total: number, dateGuessed?: boolean): Promise<number>;
+    save(req: SaveRequest): Promise<{ conflict: number } | { created: number; errors: string[]; share?: number; receiptId: string }>;
+  };
   fetch?: typeof fetch;
 }
 
@@ -403,16 +405,16 @@ export async function autoReceiptWith(port: ReceiptPort, ai: OpenAIOptions, inpu
   const split = sharedBy ? ` Split ${sharedBy} ways: your share ${money(total * shareFor(sharedBy))}.` : "";
   const off = Math.abs(sum - total) > 0.01 ? ` Lines add up to ${money(sum)}, not ${money(total)}: check it in tally.` : "";
 
-  if (!opts.force && (await port.sameReceiptSaved(date, total, dateGuessed)))
+  if (!opts.force && (await port.receipts.sameSaved(date, total, dateGuessed)))
     return { ...base, status: "duplicate", message: `${receipt.store} ${money(total)} on ${date} is already saved. Send again with force to save it twice.` };
 
-  const rows = await port.rows({ from: addDays(date, -before), to: addDays(date, 4) });
+  const rows = await port.rows.list({ from: addDays(date, -before), to: addDays(date, 4) });
   const rate = await fxRate(receipt.currency, date, port.fetch);
   const match: MatchOptions = { currency: receipt.currency, rate, incoming: receipt.incoming, anyKind: receipt.kind === "transfer", daysBefore: before };
   const free: Candidate[] = [];
   const taken: Candidate[] = [];
   for (const c of findCandidates(rows, date, total, 50, match).filter((x) => x.exact))
-    ((await port.linkedItemIds(c.id)).length ? taken : free).push(c);
+    ((await port.receipts.linkedItemIds(c.id)).length ? taken : free).push(c);
   // The only payment that fits already has its items: this receipt was saved before (e.g. from the web page).
   if (!opts.force && !free.length && taken.length)
     return { ...base, status: "duplicate", payment: { id: taken[0].id, date: taken[0].date, name: taken[0].name, amountEur: taken[0].amountEur }, message: `${receipt.store} ${money(total)}: the payment on ${taken[0].date} already has its receipt items. Send again with force to save it anyway.` };
@@ -420,7 +422,7 @@ export async function autoReceiptWith(port: ReceiptPort, ai: OpenAIOptions, inpu
 
   const items = receipt.items.map((i) => ({ item: i.item, price: i.price, discount: i.discount, subCategory: i.subCategory }));
   if (payment && dateGuessed) date = payment.date; // the bank knows when it was paid
-  const saved = await port.saveReceipt({ source: opts.source, fileKey: opts.fileKey, date, dateGuessed, ledgerRow: payment?.id ?? null, items, replace: false, store: receipt.store, total, sharedBy, currency: receipt.currency, eurTotal: payment ? Math.abs(payment.amountEur) : null, note: receipt.summary || undefined, rowName: rowNameFor(receipt) || undefined, docKind: receipt.kind, docRef: receipt.reference ?? undefined, dueDate: receipt.dueDate ?? undefined });
+  const saved = await port.receipts.save({ source: opts.source, fileKey: opts.fileKey, date, dateGuessed, ledgerRow: payment?.id ?? null, items, replace: false, store: receipt.store, total, sharedBy, currency: receipt.currency, eurTotal: payment ? Math.abs(payment.amountEur) : null, note: receipt.summary || undefined, rowName: rowNameFor(receipt) || undefined, docKind: receipt.kind, docRef: receipt.reference ?? undefined, dueDate: receipt.dueDate ?? undefined });
   if ("conflict" in saved) throw new Error("payment already has items"); // checked above, so only on a race
   const errors = saved.errors.length ? saved.errors : undefined;
   if (payment)

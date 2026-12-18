@@ -177,11 +177,11 @@ describe("shared by", () => {
   });
   it("sets the payment's Share when a waiting receipt is linked", async () => {
     const store = await dbStore();
-    await store.saveReceipt({ date: "2026-11-25", ledgerRow: null, items: [{ item: "Softener", price: 1.89, discount: false, subCategory: "Household" }, { item: "Paper", price: 0.84, discount: false, subCategory: "Household" }], replace: false, store: "PRISMA", total: 2.73, sharedBy: 4 });
+    await store.receipts.save({ date: "2026-11-25", ledgerRow: null, items: [{ item: "Softener", price: 1.89, discount: false, subCategory: "Household" }, { item: "Paper", price: 0.84, discount: false, subCategory: "Household" }], replace: false, store: "PRISMA", total: 2.73, sharedBy: 4 });
     await store.import([bankRow("pay1", "2026-11-26", -2.73)]);
     const res = await runStep(coreStore(store.db), "receipts", { fetch: store.fetch });
     expect(res.linked[0]).toContain("(shared by 4)");
-    expect((await store.rows({ from: "2026-11-01", to: "2026-11-30" }))[0].share).toBe(0.25);
+    expect((await store.rows.list({ from: "2026-11-01", to: "2026-11-30" }))[0].share).toBe(0.25);
   });
 });
 
@@ -229,7 +229,7 @@ describe("other documents and foreign currency", () => {
     expect(r.message).toContain("8.00 USD (6,91 €)");
     const [item] = await store.db.query("select (data -> 'items' -> 0 ->> 'price')::float8 as price, currency from facts where type = 'document'");
     expect(item).toEqual({ price: 6.91, currency: "USD" });
-    expect((await store.rows({ from: "2026-11-01", to: "2026-11-30" }))[0].notes).toBe("OpenAI API credit top-up, card *1111");
+    expect((await store.rows.list({ from: "2026-11-01", to: "2026-11-30" }))[0].notes).toBe("OpenAI API credit top-up, card *1111");
   });
 });
 

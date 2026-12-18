@@ -41,16 +41,16 @@ route(inboxRoutes, "post", "/checks/run", { ids: [] }, async (c) => {
 
 /** POST /api/inbox/documents/:receiptId/link {rowId} -> this document belongs to that payment. */
 route(inboxRoutes, "post", "/inbox/documents/:receiptId/link", { ids: [], body: (b) => ({ rowId: String(b?.rowId ?? "") }) }, async (c, { rowId }) => ({
-  row: await engineStore(c.env).linkReceipt(c.req.param("receiptId") ?? "", rowId),
+  row: await engineStore(c.env).receipts.link(c.req.param("receiptId") ?? "", rowId),
 }));
 
 /** POST /api/decisions/:id/undo -> puts back what an automatic decision changed; the row returns to the Inbox. */
-route(inboxRoutes, "post", "/decisions/:id/undo", {}, (c, _, id) => engineStore(c.env).undoDecision(id));
+route(inboxRoutes, "post", "/decisions/:id/undo", {}, (c, _, id) => engineStore(c.env).decisions.undo(id));
 
 /** PATCH /api/recurring/:id {status?: active|dismissed|suggested, seen?: true} -> track it, drop it, or note its new price. */
 route(inboxRoutes, "patch", "/recurring/:id", { body: (b) => b ?? {} }, async (c, body, id) => {
   const status = ["active", "dismissed", "suggested"].includes(body.status) ? body.status : null;
-  const r = await engineStore(c.env).setRecurring(id, { status: status ?? undefined, seen: !!body.seen }).catch(() => null);
+  const r = await engineStore(c.env).recurring.set(id, { status: status ?? undefined, seen: !!body.seen }).catch(() => null);
   if (!r) throw new HTTPException(404, { message: "not found" });
   return { ok: true, ...r };
 });
@@ -62,11 +62,11 @@ route(inboxRoutes, "patch", "/recurring/:id", { body: (b) => b ?? {} }, async (c
 inboxRoutes.post("/engine/decisions-check", async (c) => {
   const store = engineStore(c.env);
   if (!c.env.OPENAI_API_KEY || !c.env.DECISIONS_MODEL) return c.json({ error: "OPENAI_API_KEY or DECISIONS_MODEL is not set" }, 503);
-  const rows = (await store.rows({ from: new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10), to: new Date().toISOString().slice(0, 10) }))
+  const rows = (await store.rows.list({ from: new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10), to: new Date().toISOString().slice(0, 10) }))
     .filter((r) => r.kind === "Spend" && (r.amountEur ?? 0) < 0 && r.category)
     .slice(0, 3);
   const move = (await store.know()).tags?.answers?.move;
-  const categories = [...new Set((await store.categoryOptions()).filter((x) => x !== move))];
+  const categories = [...new Set((await store.categories.list()).filter((x) => x !== move))];
   const body = decisionsRequest(c.env.DECISIONS_MODEL, rows, categories, {}, new Map());
   const res = await fetch("https://api.openai.com/v1/decisions", { method: "POST", headers: { Authorization: `Bearer ${c.env.OPENAI_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const raw: any = await res.json().catch(async () => ({ text: await res.text().catch(() => "") }));

@@ -29,7 +29,7 @@ describe("read side (read_rows / read_state)", () => {
   it("serves exactly what projecting the core gives: rows in order, report and categories", async () => {
     const s = next();
     const { rows, summary } = await readLedger(s.db, s, ALL);
-    const truth = await next().rows();
+    const truth = await next().rows.list();
     expect(rows).toEqual(truth);
     expect(summary.report).toEqual(buildReport(truth, await next().know()));
     expect(summary.categories).toEqual(expect.arrayContaining(["Groceries & Food", "Salary"]));
@@ -54,7 +54,7 @@ describe("read side (read_rows / read_state)", () => {
   it("an edit, an undo and a new import all show on the next read", async () => {
     let s = next();
     const [b] = (await readMonth(s.db, s, "2026-11")).rows;
-    await next().updateTxn(b!.id, { name: "Lunch", category: "Dining & Cafes", share: 0.5 });
+    await next().rows.update(b!.id, { name: "Lunch", category: "Dining & Cafes", share: 0.5 });
     s = next();
     let after = await readMonth(s.db, s, "2026-11");
     expect(after.rows[0]).toMatchObject({ name: "Lunch", category: "Dining & Cafes", share: 0.5 });
@@ -94,9 +94,9 @@ describe("saved list reads (read_views)", () => {
 
   it("answers like the live list, builds once per core and day, and again when either moves", async () => {
     let builds = 0;
-    const build = (s: ReturnType<typeof next>) => async () => (builds++, (await s.rows()).map((r) => r.name));
+    const build = (s: ReturnType<typeof next>) => async () => (builds++, (await s.rows.list()).map((r) => r.name));
     let s = next();
-    expect(await readView(s.db, "names", "2026-12-18", build(s))).toEqual((await next().rows()).map((r) => r.name));
+    expect(await readView(s.db, "names", "2026-12-18", build(s))).toEqual((await next().rows.list()).map((r) => r.name));
     const first = await savedAt("names");
     s = next();
     expect(await readView(s.db, "names", "2026-12-18", build(s))).toHaveLength(4);
@@ -134,7 +134,7 @@ describe("saved list reads (read_views)", () => {
     // No exchange rates here (fetch fails): balances are answered but not kept, so the next read tries again.
     expect(await savedAt("balances")).toBeUndefined();
     for (const name of ["subscriptions", "accounts", "people", "rules", "rule-items", "groups", "trips"]) expect(await savedAt(name)).toBeDefined();
-    await next().saveAccount({ name: "Cash", currency: "EUR" } as never);
+    await next().accounts.save({ name: "Cash", currency: "EUR" } as never);
     expect((await view(next(), "accounts")).accounts.map((a) => a.name)).toContain("Cash");
   });
 });

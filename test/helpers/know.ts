@@ -34,6 +34,6 @@ export async function tellTally(db: Db, h: { me?: string[]; partner?: string[]; 
     ...Object.entries(FI_ANSWERS).map(([answer, name]) => thingInsert({ type: "category", key: name, name, data: { answer } })),
   ]);
   const store = neonStore(db);
-  const have = new Set((await store.listAccounts()).map((a) => a.name));
-  for (const a of accounts) if (!have.has(a.name)) await store.saveAccount(a);
+  const have = new Set((await store.accounts.list()).map((a) => a.name));
+  for (const a of accounts) if (!have.has(a.name)) await store.accounts.save(a);
 }

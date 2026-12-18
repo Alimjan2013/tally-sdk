@@ -17,7 +17,7 @@ export const todayUtc = () => new Date().toISOString().slice(0, 10);
 const builders = {
   /** GET /api/inbox without its alerts (alerts live in their own table and are read fresh). */
   async inbox(store: NeonStore) {
-    const [suggestions, waiting, recurring, auto] = await Promise.all([store.suggestionsFor(), store.waitingWithSuggestions(), store.listRecurring(), store.recentAuto()]);
+    const [suggestions, waiting, recurring, auto] = await Promise.all([store.decisions.suggestions(), store.receipts.waiting(), store.recurring.list(), store.decisions.recent()]);
     return {
       suggestions,
       documents: waiting.map(({ receipt: r, suggestions: s }) => ({
@@ -38,18 +38,18 @@ const builders = {
     };
   },
   subscriptions: (store: NeonStore, day: string) => loadSubscriptions(store, day),
-  balances: async (store: NeonStore, day: string) => (await store.loadBalances(day)).summary,
-  groups: async (store: NeonStore) => ({ groups: await store.listGroups() }),
-  accounts: async (store: NeonStore) => ({ accounts: await store.listAccounts() }),
-  rules: async (store: NeonStore) => ({ rules: await store.listRules() }),
-  "rule-items": async (store: NeonStore) => ({ rules: await store.listRuleItems() }),
+  balances: async (store: NeonStore, day: string) => (await store.balances.summary(day)).summary,
+  groups: async (store: NeonStore) => ({ groups: await store.groups.list() }),
+  accounts: async (store: NeonStore) => ({ accounts: await store.accounts.list() }),
+  rules: async (store: NeonStore) => ({ rules: await store.rules.list() }),
+  "rule-items": async (store: NeonStore) => ({ rules: await store.rules.items() }),
   async trips(store: NeonStore) {
-    const trips = await store.listTrips();
+    const trips = await store.trips.list();
     return { trips: trips.map(({ id, name, start, end, notes }) => ({ id, name, start, end, notes })) };
   },
   async people(store: NeonStore) {
-    const [people, debts] = await Promise.all([store.listPeople(), store.listDebts()]);
-    const [trips, joint, l] = await Promise.all([store.listTrips(debts, people), store.loadJoint(), load(store.db)]);
+    const [people, debts] = await Promise.all([store.people.list(), store.debts.list()]);
+    const [trips, joint, l] = await Promise.all([store.trips.list(debts, people), store.people.joint(), load(store.db)]);
     const named = new Set(debts.map((d) => d.txnId));
     const unassigned = l.rows
       .filter((t) => t.kind === "Move" && t.to === "person" && !named.has(t.id))

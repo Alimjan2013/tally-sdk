@@ -9,20 +9,20 @@ describe("accounts as data", () => {
   it("a new user has no accounts; the ones they add are theirs", async () => {
     const db = await testDb();
     const bea = neonStore(db.as((await addUser(db.root, "bea@x.test")).id));
-    expect(await bea.listAccounts()).toEqual([]);
+    expect(await bea.accounts.list()).toEqual([]);
     const shared = validateAccount({ name: "Our account", joint: true, source: "statement", pockets: ["Kids"] });
     if (typeof shared === "string") throw new Error(shared);
-    await bea.saveAccount(shared);
-    await bea.saveAccount(validateAccount({ name: "Savings", kind: "savings", ledger: false, source: "deposits" }) as any);
-    const list = await bea.listAccounts();
+    await bea.accounts.save(shared);
+    await bea.accounts.save(validateAccount({ name: "Savings", kind: "savings", ledger: false, source: "deposits" }) as any);
+    const list = await bea.accounts.list();
     expect(list.map((a) => [a.name, a.share, a.joint, a.balance, a.ledger])).toEqual([
       ["Our account", 0.5, true, true, true],
       ["Savings", 1, false, true, false],
     ]);
     expect(list[0].pockets).toEqual(["Kids"]);
     // Changing an account keeps its place.
-    await bea.saveAccount({ ...list[0], note: "With Sam" });
-    expect((await bea.listAccounts()).map((a) => [a.name, a.note])).toEqual([["Our account", "With Sam"], ["Savings", ""]]);
+    await bea.accounts.save({ ...list[0], note: "With Sam" });
+    expect((await bea.accounts.list()).map((a) => [a.name, a.note])).toEqual([["Our account", "With Sam"], ["Savings", ""]]);
   });
 
   it("checks what you type", () => {

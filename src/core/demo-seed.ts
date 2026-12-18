@@ -10,10 +10,10 @@ import { demoReceipt } from "./receipts";
 export async function seedDemo(db: Db) {
   const store = neonStore(db);
   // The demo household's accounts come first: everything else is about them.
-  for (const a of DEMO_ACCOUNTS) await store.saveAccount(a);
+  for (const a of DEMO_ACCOUNTS) await store.accounts.save(a);
 
   const groupIds = new Map<string, string>();
-  for (const g of demoGroups()) groupIds.set(g.id, (await store.createGroup({ name: g.name, date: g.date, notes: g.notes })).id);
+  for (const g of demoGroups()) groupIds.set(g.id, (await store.groups.create({ name: g.name, date: g.date, notes: g.notes })).id);
 
   const txns = demoTxns();
   await store.import(
@@ -45,17 +45,17 @@ export async function seedDemo(db: Db) {
     ...Object.entries(DEMO_ANSWERS).map(([answer, name]) => thingInsert({ type: "category", key: name, name, data: { answer } })),
   ]);
   const ids = new Map((await db.query("select id::text, external_id from facts where type = 'bank'")).map((r) => [r.external_id, r.id]));
-  for (const t of txns) if (t.group) await store.updateTxn(ids.get(t.id)!, { group: groupIds.get(t.group)! });
+  for (const t of txns) if (t.group) await store.rows.update(ids.get(t.id)!, { group: groupIds.get(t.group)! });
 
   const match = await runStep(dbStore(db), "transfers", { from: "2026-01-01" });
-  for (const s of demoSnapshots()) await store.createSnapshot({ account: s.account, date: s.date, balance: s.balance, currency: s.currency, source: s.source, expected: s.expected, gap: s.gap, note: s.note });
-  await store.saveRule({ merchant: "prisma", kind: "Spend", category: "Groceries & Food", share: null });
+  for (const s of demoSnapshots()) await store.balances.addSnapshot({ account: s.account, date: s.date, balance: s.balance, currency: s.currency, source: s.source, expected: s.expected, gap: s.gap, note: s.note });
+  await store.rules.save({ merchant: "prisma", kind: "Spend", category: "Groceries & Food", share: null });
 
   // One linked receipt (K-Market) and one still waiting for its bank row.
   const kmarket = txns.find((t) => t.name === "K-Market" && t.date.startsWith("2026-11"))!;
   const r = demoReceipt(kmarket.date);
-  await store.saveReceipt({ date: kmarket.date, ledgerRow: ids.get(kmarket.id)!, items: r.items.map(({ original: _o, ...i }) => i), replace: false, store: r.store, total: r.total, source: "demo" });
-  await store.saveReceipt({ date: "2026-11-28", ledgerRow: null, items: [{ item: "Train ticket Helsinki–Tampere", price: 23.9, discount: false, subCategory: "Travel" }], replace: false, store: "VR (demo)", total: 23.9, note: "Train ticket", source: "demo" });
+  await store.receipts.save({ date: kmarket.date, ledgerRow: ids.get(kmarket.id)!, items: r.items.map(({ original: _o, ...i }) => i), replace: false, store: r.store, total: r.total, source: "demo" });
+  await store.receipts.save({ date: "2026-11-28", ledgerRow: null, items: [{ item: "Train ticket Helsinki–Tampere", price: 23.9, discount: false, subCategory: "Travel" }], replace: false, store: "VR (demo)", total: 23.9, note: "Train ticket", source: "demo" });
 
   return { rows: txns.length, groups: groupIds.size, linkedPairs: match.linkedPairs };
 }

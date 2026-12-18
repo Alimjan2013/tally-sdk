@@ -20,4 +20,4 @@ sourcesAccountsRoutes.get("/accounts", async (c) => {
 });
 
 /** POST /api/accounts  body: { name, currency?, kind?, share?, joint?, ledger?, source?, note?, pockets?, balanceAs? } -> adds or changes an account. */
-route(sourcesAccountsRoutes, "post", "/accounts", { body: validateAccount }, async (c, account) => ({ account: await st(c).saveAccount(account) }));
+route(sourcesAccountsRoutes, "post", "/accounts", { body: validateAccount }, async (c, account) => ({ account: await st(c).accounts.save(account) }));

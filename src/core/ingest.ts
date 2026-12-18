@@ -38,12 +38,12 @@ export async function ingestRows(deps: IngestDeps, raw: RawRow[], opts: { closin
   const from = raw.map((r) => r.date).sort()[0] ?? null;
   if (opts.dryRun) {
     const l = await deps.store.know();
-    const { rows, applied } = classifyRows(raw, l, await deps.store.listRules());
+    const { rows, applied } = classifyRows(raw, l, await deps.store.rules.list());
     return { summary: { ...summarize(rows), byRules: applied }, rows, closingBalances: closing, from };
   }
   const result = await deps.store.import(raw);
   // The statement's closing balance becomes a balance snapshot (Revolut and Wise have one).
-  const balances: unknown = closing.length ? await deps.store.saveStatementBalances(closing).catch(failed) : null;
+  const balances: unknown = closing.length ? await deps.store.balances.fromStatement(closing).catch(failed) : null;
   const { rules } = await runPipeline(dbStore(deps.store.db), { fetch: deps.store.fetch, steps: ["value", "rules"] });
   return { summary: rules, ...result, balances, from };
 }

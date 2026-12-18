@@ -9,7 +9,7 @@
 import { DAY, addMonth, daysBetween, r2 } from "./util";
 import { bankText, merchantKey, myAmount, NO_TAGS, type CategoryTags, type Txn } from "./report";
 
-/** A row of the recurring table (see engine.ts listRecurring). */
+/** A row of the recurring table (tally.recurring.list). */
 export interface RecurringLike {
   id: string;
   merchant: string;

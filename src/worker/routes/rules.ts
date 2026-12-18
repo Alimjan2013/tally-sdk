@@ -10,17 +10,17 @@ export const rulesRoutes = new Hono<AppType>();
 // ---------- Merchant rules ----------
 
 /** Rules for an import; an import still works (without them) if they can't be read. */
-export const importRules = async (c: any): Promise<MerchantRule[]> => await st(c).listRules().catch(() => []);
+export const importRules = async (c: any): Promise<MerchantRule[]> => await st(c).rules.list().catch(() => []);
 
 /** GET /api/rules -> the merchant rules applied at import. */
 rulesRoutes.get("/rules", async (c) => c.json(await view(st(c), "rules")));
 
 /** POST /api/rules {merchant, kind, category, share?} -> adds (or replaces) the rule for that merchant. */
-route(rulesRoutes, "post", "/rules", { body: validateRule }, async (c, input) => ({ rule: await st(c).saveRule(input) }));
+route(rulesRoutes, "post", "/rules", { body: validateRule }, async (c, input) => ({ rule: await st(c).rules.save(input) }));
 
 /** DELETE /api/rules/:id -> stops applying the rule . */
 route(rulesRoutes, "delete", "/rules/:id", {}, async (c, _in, id) => {
-  await st(c).deleteRule(id);
+  await st(c).rules.delete(id);
   return { ok: true };
 });
 
@@ -38,7 +38,7 @@ function validateRuleItem(b: any): { on?: boolean; move?: "up" | "down" } | stri
 
 /** PATCH /api/rule-items/:id {on?, move?} -> turns a rule on or off, or moves it one place in its list. New lines are decided by the new order. */
 route(rulesRoutes, "patch", "/rule-items/:id", { body: validateRuleItem }, async (c, set, id) => {
-  const rule = await st(c).setRuleItem(id, set);
+  const rule = await st(c).rules.setItem(id, set);
   return rule ? { rule } : c.json({ error: "no such rule" }, 404);
 });
 
@@ -61,12 +61,12 @@ route(rulesRoutes, "post", "/categories/rename", {
     return { from, to };
   },
 }, async (c, { from, to }) => {
-  const done = await st(c).renameCategory(from, to);
+  const done = await st(c).categories.rename(from, to);
   return { ...done, tags: (await st(c).know()).tags };
 });
 
 /** POST /api/categories {name, apart?, everyday?, answer?} -> sets what a category is to you (see CategoryTags in core/report.ts). */
 route(rulesRoutes, "post", "/categories", { body: validateCategory }, async (c, { name, set }) => {
-  await st(c).saveCategory(name, set);
+  await st(c).categories.save(name, set);
   return { tags: (await st(c).know()).tags };
 });

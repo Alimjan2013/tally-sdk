@@ -44,7 +44,7 @@ route(importsRoutes, "post", "/import/preview", { ids: [], body: readFiles }, as
       const bank = f.bank ?? detectBank(f.name, f.text, know);
       if (!bank) return { name: f.name, bank: null, error: "Not a Revolut, Wise or S-Pankki statement CSV." };
       // Already there: the same import id, or the same line from the bank sync.
-      const existing = await st(c).alreadyHave(parseStatement(bank, f.text));
+      const existing = await st(c).rows.alreadyHave(parseStatement(bank, f.text));
       const p = previewStatement(bank, f.text, know, existing, f.name, rules);
       if (!p.total) return { name: f.name, ...p, empty: true };
       return { name: f.name, detected: !f.bank, ...p };

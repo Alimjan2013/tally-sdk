@@ -143,12 +143,12 @@ describe("engine on the Neon store", () => {
     expect(res).toMatchObject({ byHistory: 1, byModel: 1, suggested: 1 });
     // The partner payment is a question about people: never sent to the model.
     expect(calls[0].payments.map((p: any) => p.bankText).sort()).toEqual(["R-KIOSKI 123", "XYZ HOLDINGS"]);
-    const rows = await store.rows({ from: "2026-11-01", to: "2026-11-30" });
+    const rows = await store.rows.list({ from: "2026-11-01", to: "2026-11-30" });
     const by = (n: string) => rows.find((r) => r.name === n)!;
     expect(by("ALEPA KAMPPI")).toMatchObject({ category: "Groceries & Food", needsReview: false });
     expect(by("R-KIOSKI 123")).toMatchObject({ category: "Groceries & Food", needsReview: false });
     expect(by("XYZ HOLDINGS").needsReview).toBe(true);
-    const sug = await store.suggestionsFor();
+    const sug = await store.decisions.suggestions();
     expect(sug[by("XYZ HOLDINGS").id]).toMatchObject({ category: "Dining & Cafes", confidence: 0.4, step: "model" });
 
     // Asked once: the next run doesn't ask about the unsure row again.
@@ -156,63 +156,63 @@ describe("engine on the Neon store", () => {
     expect(calls).toHaveLength(1);
 
     // Undo the model's answer: the row is back in the Inbox as it was.
-    const auto = await store.recentAuto();
+    const auto = await store.decisions.recent();
     const model = auto.find((a) => a.step === "model")!;
     expect(model.row?.name).toBe("R-KIOSKI 123");
-    await store.undoDecision(model.id);
-    expect((await store.rows({ from: "2026-11-01", to: "2026-11-30" })).find((r) => r.name === "R-KIOSKI 123")).toMatchObject({ needsReview: true, category: null });
-    await expect(store.undoDecision(model.id)).rejects.toThrow(/Already/);
+    await store.decisions.undo(model.id);
+    expect((await store.rows.list({ from: "2026-11-01", to: "2026-11-30" })).find((r) => r.name === "R-KIOSKI 123")).toMatchObject({ needsReview: true, category: null });
+    await expect(store.decisions.undo(model.id)).rejects.toThrow(/Already/);
   });
 
   it("learns a rule after the same answer twice", async () => {
     await store.import([openRow("a", "2026-11-02", -6, "GC MARKET 1"), openRow("b", "2026-11-09", -8, "GC Market 2"), openRow("c", "2026-11-12", -9, "GC MARKET")]);
-    const rows = await store.rows({ from: "2026-11-01", to: "2026-11-30" });
+    const rows = await store.rows.list({ from: "2026-11-01", to: "2026-11-30" });
     const [r1, r2] = rows.filter((r) => r.name !== "GC MARKET");
-    await store.updateTxn(r1.id, { kind: "Spend", category: "Groceries & Food", needsReview: false });
-    expect(await store.learnRule(r1.id)).toBeNull();
+    await store.rows.update(r1.id, { kind: "Spend", category: "Groceries & Food", needsReview: false });
+    expect(await store.rules.learn(r1.id)).toBeNull();
     // An answer you took back (Undo) doesn't count.
-    await store.updateTxn(r2.id, { kind: "Spend", category: "Groceries & Food", needsReview: false });
-    await store.updateTxn(r2.id, { kind: "Spend", category: null, needsReview: true });
-    expect(await store.learnRule(r1.id)).toBeNull();
-    await store.updateTxn(r2.id, { kind: "Spend", category: "Groceries & Food", needsReview: false });
-    const rule = await store.learnRule(r2.id);
+    await store.rows.update(r2.id, { kind: "Spend", category: "Groceries & Food", needsReview: false });
+    await store.rows.update(r2.id, { kind: "Spend", category: null, needsReview: true });
+    expect(await store.rules.learn(r1.id)).toBeNull();
+    await store.rows.update(r2.id, { kind: "Spend", category: "Groceries & Food", needsReview: false });
+    const rule = await store.rules.learn(r2.id);
     expect(rule).toMatchObject({ merchant: "gc market", category: "Groceries & Food", source: "learned" });
-    expect((await store.listRules())[0].source).toBe("learned");
+    expect((await store.rules.list())[0].source).toBe("learned");
     // Already covered: no second rule.
-    expect(await store.learnRule(r2.id)).toBeNull();
+    expect(await store.rules.learn(r2.id)).toBeNull();
   });
 
   it("links a waiting invoice by score, records why, offers suggestions, and undoes the link", async () => {
     const items = [{ item: "Phone plan", price: 22, discount: false, subCategory: "Services" }];
-    const saved = await store.saveReceipt({ date: "2026-11-14", ledgerRow: null, items, replace: false, store: "Moi Mobiili Oy", total: 22, note: "Mobile subscription November", docKind: "invoice" });
+    const saved = await store.receipts.save({ date: "2026-11-14", ledgerRow: null, items, replace: false, store: "Moi Mobiili Oy", total: 22, note: "Mobile subscription November", docKind: "invoice" });
     await store.import([row("moi", "2026-11-19", -22, "PTL*Moi Mobiili", { account: "S-Pankki" }), row("mp", "2026-11-22", -22, "MobilePay", { account: "Revolut Joint", share: 0.5 })]);
     const res = await runStep(dbStore(store.db), "receipts", { fetch: store.fetch });
     expect(res.linked).toHaveLength(1);
     expect(res.linked[0]).toMatch(/PTL\*Moi Mobiili.*same merchant/);
-    const moi = (await store.rows({ from: "2026-11-01", to: "2026-11-30" })).find((r) => r.amountEur === -22 && r.account === "S-Pankki")!;
+    const moi = (await store.rows.list({ from: "2026-11-01", to: "2026-11-30" })).find((r) => r.amountEur === -22 && r.account === "S-Pankki")!;
     expect(moi).toMatchObject({ receiptItems: 1, name: "Moi Mobiili Oy – Mobile subscription November" });
-    const [dec] = await store.recentAuto();
+    const [dec] = await store.decisions.recent();
     expect(dec).toMatchObject({ step: "receipt", result: { link: saved.receiptId } });
 
-    await store.undoDecision(dec.id);
-    const back = (await store.rows({ from: "2026-11-01", to: "2026-11-30" })).find((r) => r.id === moi.id)!;
+    await store.decisions.undo(dec.id);
+    const back = (await store.rows.list({ from: "2026-11-01", to: "2026-11-30" })).find((r) => r.id === moi.id)!;
     expect(back).toMatchObject({ receiptItems: 0, name: "PTL*Moi Mobiili", notes: "" });
-    const waiting = await store.waitingWithSuggestions();
+    const waiting = await store.receipts.waiting();
     expect(waiting[0].suggestions[0].id).toBe(moi.id);
     // You pick the payment yourself.
-    expect((await store.linkReceipt(saved.receiptId!, moi.id)).receiptItems).toBe(1);
+    expect((await store.receipts.link(saved.receiptId!, moi.id)).receiptItems).toBe(1);
   });
 
   it("tracks recurring payments", async () => {
     await store.import(["2026-08-03", "2026-09-03", "2026-10-03", "2026-11-03"].map((d, i) => row(`s${i}`, d, -10.99, "Spotify P1234", { category: "Subscriptions & Tech" })));
     await runStep(dbStore(store.db), "recurring", { today: "2026-11-30" });
     await runStep(dbStore(store.db), "recurring", { today: "2026-11-30" });
-    const [r] = await store.listRecurring();
+    const [r] = await store.recurring.list();
     expect(r).toMatchObject({ merchant: "spotify", amount: 10.99, amountSeen: 10.99, status: "suggested", nextDate: "2026-12-03" });
   });
 
   it("records who decided: the rows' own decision ('import'), your rules in the pipeline ('rule')", async () => {
-    await store.saveRule({ merchant: "prisma", kind: "Spend", category: "Groceries & Food", share: null });
+    await store.rules.save({ merchant: "prisma", kind: "Spend", category: "Groceries & Food", share: null });
     const { kind: _k, category: _c, share: _s, needsReview: _n, ...prisma } = row("b", "2026-11-03", -7, "Prisma");
     await store.import([row("a", "2026-11-02", -6, "Lidl"), prisma, openRow("c", "2026-11-04", -8, "Unknown")]);
     expect(await runStep(dbStore(store.db), "rules")).toMatchObject({ decided: 1 });
@@ -254,7 +254,7 @@ describe("Decisions API", () => {
     expect(bodies[0].url).toBe("https://api.openai.com/v1/decisions");
     expect(bodies[0].body).toMatchObject({ model: "gpt-6-luna", questions: [{ type: "choice" }, { type: "choice" }] });
     expect(bodies[0].body.questions[0].choices.map((c: any) => c.value)).toContain("Not a purchase");
-    const sug = await store.suggestionsFor();
+    const sug = await store.decisions.suggestions();
     expect(Object.values(sug)[0]).toMatchObject({ category: "Dining & Cafes", confidence: 0.55, reason: "Dining & Cafes 55%, next Groceries & Food 45%" });
 
     // Decisions API down: the chat model answers instead.

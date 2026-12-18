@@ -11,13 +11,13 @@ import type { NeonStore } from "./neon-store";
 
 /** Subscriptions and fixed costs as of `today`, from the recurring table and 13 months of rows. */
 export async function loadSubscriptions(store: NeonStore, today: string): Promise<SubscriptionSummary> {
-  const [recurring, rows, know] = await Promise.all([store.listRecurring(), store.rows({ from: daysBefore(today, 400), to: today }), store.know()]);
+  const [recurring, rows, know] = await Promise.all([store.recurring.list(), store.rows.list({ from: daysBefore(today, 400), to: today }), store.know()]);
   return summarizeSubscriptions(recurring, rows, today, undefined, know.tags);
 }
 
 /** Saves today's net worth (your share of every account). The bank-sync cron calls this twice a day. */
 export async function recordNetWorth(store: NeonStore, today: string, f?: typeof fetch) {
-  const { summary } = await store.loadBalances(today, f);
+  const { summary } = await store.balances.summary(today, f);
   const r = recordFromSummary(summary);
   await store.db.query(
     `insert into net_worth_daily (date, total_eur, accounts, missing) values ($1, $2, $3, $4)
@@ -45,7 +45,7 @@ export async function recordedDays(store: NeonStore, from: string, to: string): 
 
 /** Daily net worth from `from` to `to`: recorded days as saved, the rest rebuilt. */
 export async function loadWorth(store: NeonStore, from: string, to: string, f?: typeof fetch) {
-  const [{ snaps, rows }, rates, recorded, defs] = await Promise.all([store.balanceHistory(from), fetchRates(f), recordedDays(store, from, to), store.listAccounts()]);
+  const [{ snaps, rows }, rates, recorded, defs] = await Promise.all([store.balances.history(from), fetchRates(f), recordedDays(store, from, to), store.accounts.list()]);
   return { points: worthSeries(snaps, rows, rates.rates, from, to, defs, recorded), recordedFrom: recorded[0]?.date ?? null };
 }
 
@@ -53,7 +53,7 @@ export async function loadWorth(store: NeonStore, from: string, to: string, f?: 
 async function worthForMonth(store: NeonStore, month: string, today: string, f?: typeof fetch) {
   const start = daysBefore(`${month}-01`, 1);
   const end = monthEnd(month) < today ? monthEnd(month) : today;
-  const [{ snaps, rows }, rates, recorded, defs] = await Promise.all([store.balanceHistory(start), fetchRates(f), recordedDays(store, start, end), store.listAccounts()]);
+  const [{ snaps, rows }, rates, recorded, defs] = await Promise.all([store.balances.history(start), fetchRates(f), recordedDays(store, start, end), store.accounts.list()]);
   const at = (d: string) => recorded.find((r) => r.date === d)?.total ?? worthOn(snaps, rows, rates.rates, d, defs).total;
   if (!snaps.length) return null;
   return { start: at(start), end: at(end) };
@@ -69,12 +69,12 @@ export async function makeMonthlyReport(store: NeonStore, month: string, now = n
   const from = jan < back ? jan : back;
   // Subscriptions as they looked at the end of the month, so "stopped" and "next" fit the month.
   const [rows, recurring, netWorth, know] = await Promise.all([
-    store.rows({ from: from, to: end }),
-    store.listRecurring(),
+    store.rows.list({ from: from, to: end }),
+    store.recurring.list(),
     worthForMonth(store, month, today, f).catch(() => null),
     store.know(),
   ]);
-  const subRows = await store.rows({ from: daysBefore(end, 400), to: end });
+  const subRows = await store.rows.list({ from: daysBefore(end, 400), to: end });
   const subs = summarizeSubscriptions(recurring, subRows, end, undefined, know.tags);
   return buildMonthlyReport({ month, rows, subscriptions: subs.items, netWorth, now, know });
 }

@@ -35,7 +35,26 @@ await tally.run();                          // decides every new line with your 
 console.log(await tally.report("2026-11")); // { income, spending, saving, ... } after shares and paybacks
 ```
 
-`csv` reads comma, semicolon and tab files (it looks at the header line, or pass `delimiter`) and also takes `dateOrder: "dmy"`, `decimal: ","`, a `currency` column and an `amountOut` column for files that split money in and out. Importing the same file again adds nothing. `tally.rows()` lists the rows as decided, and `tally.undo(batch)` takes a decision back.
+`csv` reads comma, semicolon and tab files (it looks at the header line, or pass `delimiter`) and also takes `dateOrder: "dmy"`, `decimal: ","`, a `currency` column and an `amountOut` column for files that split money in and out. Importing the same file again adds nothing. `tally.rows.list()` lists the rows as decided, and `tally.undo(batch)` takes a decision back.
+
+### What a tally can do
+
+Besides the loop above (`tell`, `import`, `run`, `report`, `undo`, plus `step` for one pipeline step and `know` for what you told it), everything is grouped by what it is about:
+
+| Group | Methods |
+|---|---|
+| `tally.rows` | `list({ from?, to? })`, `get(id)`, `update(id, patch)`, `alreadyHave(lines)` |
+| `tally.categories` | `list()`, `save(name, role)`, `rename(from, to)` |
+| `tally.rules` | `list()`, `save(rule)`, `delete(id)`, `items()`, `setItem(id, { on?, move? })`, `learn(rowId)` |
+| `tally.accounts` | `list()`, `save(account)` |
+| `tally.balances` | `summary(today)`, `addSnapshot(...)`, `archiveSnapshot(id, archived)`, `fromStatement(found)`, `history(from)` |
+| `tally.people` | `list()`, `create(input)`, `update(id, input)`, `joint(months?)` |
+| `tally.debts` | `list()`, `split(rowId, { people, myWeight })`, `assign(rowId, personId)`, `add(personId, amount, note)`, `remove(id)` |
+| `tally.trips` | `list()`, `create(input)`, `update(id, input)`, `delete(id)`, `tag(tripId, rowIds)`, `split(tripId, { people, myWeight })` |
+| `tally.groups` | `list()`, `create(input)`, `update(id, input)` |
+| `tally.receipts` | `save(request)`, `remove({ ledgerRow?, receiptId? })`, `restore(itemIds)`, `link(receiptId, rowId)`, `ofRow(rowId)`, `waiting()`, `linkedItemIds(rowId)`, `sameSaved(date, total)` |
+| `tally.recurring` | `list()`, `set(id, change)` |
+| `tally.decisions` | `suggestions()`, `recent()`, `undo(decisionId)` |
 
 To keep the data, swap the store; nothing else changes:
 
