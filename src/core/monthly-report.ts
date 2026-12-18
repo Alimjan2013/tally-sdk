@@ -148,7 +148,7 @@ export function buildMonthlyReport({ month, rows, subscriptions, netWorth, now =
   const apartLabel = tags.apart.join(" & ");
   const m: MonthReport =
     report.months.find((x) => x.month === month) ??
-    ({ month, income: 0, spending: 0, grossSpending: 0, reimbursements: 0, saved: 0, net: 0, apart: 0, household: { total: 0, mine: 0 }, byCategory: [], needsReview: 0 } as MonthReport);
+    ({ month, income: 0, spending: 0, grossSpending: 0, reimbursements: 0, saved: 0, net: 0, apart: 0, household: { total: 0, mine: 0 }, byCategory: [], outsideCategories: 0, needsReview: 0 } as MonthReport);
   const prev = usualMonths(report.months, month);
   const usual = prev.length
     ? {

@@ -241,7 +241,7 @@ bank CSV / bank API (Enable Banking) / receipt photo or email
 Postgres                            src/core/db, schema in src/core/db/migrations.ts
 ```
 
-Each row gets one of three kinds: **Spend**, **Earn** or **Move** (a Move has a `to`: your own account, savings or investments, or a person). What a row cost you is `myAmount` = amount × your share (`src/core/report.ts`).
+Each row gets one of three kinds: **Spend**, **Earn** or **Move** (a Move has a `to`: your own account, savings or investments, or a person). What a row cost you is `myAmount` = amount × your share, rounded to whole cents once (`src/core/report.ts`). Every total adds those whole cents, so the parts always make the total: in a month report, the `byCategory` amounts plus `outsideCategories` (money paid back that belongs to no category) are exactly `spending`.
 
 | Folder | What's in it |
 |---|---|

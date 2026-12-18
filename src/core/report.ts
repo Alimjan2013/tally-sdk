@@ -1,4 +1,4 @@
-import { r2, daysBetween, addMonth } from "./util";
+import { daysBetween, addMonth, shareCents, toCents, toEur } from "./util";
 import { isJoint, type AccountDef } from "./accounts";
 import type { About } from "./rule-engine";
 import { PERSON, type Account, type Kind } from "./types";
@@ -88,11 +88,16 @@ export const isExchange = (t: KindOf) => t.kind === "Move" && !!t.to && t.to ===
 export const isSaving = (t: KindOf) => t.kind === "Move" && !!t.to && t.to !== PERSON && t.to !== t.account;
 /** Money between you and a person: paying back, lending, being paid back. */
 
-/** What the row means for you: amount × share for Spend, Earn and savings, else 0. */
+/**
+ * What the row means for you: amount × share for Spend, Earn and savings, else 0. Rounded to whole cents
+ * here, once, so every total that adds rows up adds whole cents. Half a cent goes to the even cent (5.005 →
+ * 5.00, 5.015 → 5.02), so a year of 50% rows doesn't drift up or down.
+ */
 export function myAmount(t: Txn): number {
   if (t.amountEur === null || t.kind === null) return 0;
   if (t.kind === "Move" && !isSaving(t)) return 0;
-  return t.amountEur * t.share;
+  const whole = toCents(t.amountEur);
+  return toEur(Math.sign(whole) * halfEven(Math.abs(whole) * t.share));
 }
 
 export const monthOf = (date: string) => date.slice(0, 7);
@@ -115,6 +120,12 @@ export interface MonthReport {
   household: { total: number; mine: number };
   /** Your share by category after paybacks (see categoryParts), largest first. Only categories still above 0. */
   byCategory: { category: string; amount: number }[];
+  /**
+   * The part of `spending` no category shows: money paid back that belongs to no category (no group, and its
+   * own category isn't one you spend in), and categories paid back past 0 (left out of byCategory). Usually
+   * ≤ 0. Always: the byCategory amounts + outsideCategories = spending, to the cent.
+   */
+  outsideCategories: number;
   needsReview: number;
 }
 
@@ -140,6 +151,14 @@ export interface CategoryPart {
   category: string;
   /** Your share, signed: spending is negative, money paid back is positive. */
   amount: number;
+}
+
+/** Nearest whole number; exactly half goes to the even one. */
+function halfEven(x: number): number {
+  const f = Math.floor(x);
+  const d = x - f;
+  if (Math.abs(d - 0.5) < 1e-9) return f % 2 === 0 ? f : f + 1;
+  return Math.round(x);
 }
 
 const UNCATEGORISED = "Uncategorised";
@@ -173,13 +192,19 @@ export function categoryParts(rows: Txn[]): Map<string, CategoryPart[]> {
     if (!mine) continue;
     const g = t.group ? byGroup.get(t.group) : undefined;
     const total = g ? [...g.values()].reduce((a, b) => a + b, 0) : 0;
-    if (g && total > 0) out.set(t.id, [...g].map(([category, v]) => ({ category, amount: (mine * v) / total })));
+    if (g && total > 0) {
+      // Shared by how much each category cost you, in whole cents that add up to exactly what came back.
+      const cats = [...g];
+      const got = shareCents(toCents(mine), cats.map(([, v]) => v));
+      out.set(t.id, cats.map(([category], i) => ({ category, amount: toEur(got[i]!) })));
+    }
     else if (t.category && spendCats.has(t.category)) out.set(t.id, [{ category: t.category, amount: mine }]);
   }
   return out;
 }
 
 function monthReport(month: string, rows: Txn[], parts: Map<string, CategoryPart[]>, apartCats: Set<string>, accounts: AccountDef[]): MonthReport {
+  // Everything is added in whole cents (myAmount and category parts are whole cents), so the parts make the totals exactly.
   let income = 0,
     expenses = 0,
     reimb = 0,
@@ -191,8 +216,8 @@ function monthReport(month: string, rows: Txn[], parts: Map<string, CategoryPart
   const cats = new Map<string, number>();
   for (const t of rows) {
     if (t.needsReview) needsReview++;
-    const mine = myAmount(t);
-    for (const p of parts.get(t.id) ?? []) cats.set(p.category, (cats.get(p.category) ?? 0) + p.amount);
+    const mine = toCents(myAmount(t));
+    for (const p of parts.get(t.id) ?? []) cats.set(p.category, (cats.get(p.category) ?? 0) + toCents(p.amount));
     if (t.kind === "Earn") income += mine;
     else if (isPayback(t)) reimb += mine;
     else if (isSaving(t)) saving += mine;
@@ -200,27 +225,29 @@ function monthReport(month: string, rows: Txn[], parts: Map<string, CategoryPart
       expenses += mine;
       if (t.category && apartCats.has(t.category)) apart += mine;
       if (isJoint(t.account, accounts) && t.amountEur !== null) {
-        jointTotal += t.amountEur;
+        jointTotal += toCents(t.amountEur);
         jointMine += mine;
       }
     }
   }
   const spending = -expenses - reimb;
+  const byCategory = [...cats]
+    .map(([category, amount]) => ({ category, amount: -amount }))
+    // A category paid back in full (or paid back in a later month) has nothing left to show.
+    .filter((c) => c.amount > 0)
+    .sort((a, b) => b.amount - a.amount);
   return {
     month,
-    income: r2(income),
-    spending: r2(spending),
-    grossSpending: r2(-expenses),
-    reimbursements: r2(reimb),
-    saved: r2(-saving),
-    net: r2(income - spending),
-    apart: r2(-apart),
-    household: { total: r2(-jointTotal), mine: r2(-jointMine) },
-    byCategory: [...cats]
-      .map(([category, amount]) => ({ category, amount: r2(-amount) }))
-      // A category paid back in full (or paid back in a later month) has nothing left to show.
-      .filter((c) => c.amount > 0)
-      .sort((a, b) => b.amount - a.amount),
+    income: toEur(income),
+    spending: toEur(spending),
+    grossSpending: toEur(-expenses),
+    reimbursements: toEur(reimb),
+    saved: toEur(-saving),
+    net: toEur(income - spending),
+    apart: toEur(-apart),
+    household: { total: toEur(-jointTotal), mine: toEur(-jointMine) },
+    byCategory: byCategory.map((c) => ({ category: c.category, amount: toEur(c.amount) })),
+    outsideCategories: toEur(spending - byCategory.reduce((a, c) => a + c.amount, 0)),
     needsReview,
   };
 }
