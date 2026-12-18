@@ -6,7 +6,7 @@
  * lookup even right after new rows came in.
  */
 import { load } from "../core/db/core";
-import { readLedger, readView } from "../core/db/read-model";
+import { freshen, readView } from "../core/db/read-model";
 import type { NeonStore } from "../core/db/neon-store";
 import { loadSubscriptions } from "../core/db/reports";
 import { balances } from "../core/debts";
@@ -71,8 +71,7 @@ const complete = (name: ViewName, data: unknown) => name !== "balances" || !!(da
 
 /** Builds the read side ahead: the rows and every list, so the next reads are lookups. Errors are only logged. */
 export async function warm(store: NeonStore, day = todayUtc()): Promise<void> {
-  // A read of no rows: rebuilds the saved rows and report if the core moved.
-  await readLedger(store.db, store, { from: day, to: "0001-01-01" }).catch((e) => console.error("warm rows", e));
+  await freshen(store.db, store).catch((e) => console.error("warm rows", e));
   for (const name of Object.keys(builders) as ViewName[]) await view(store, name, day).catch((e) => console.error("warm", name, e));
 }
 
