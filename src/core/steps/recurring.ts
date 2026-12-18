@@ -5,8 +5,12 @@ import type { StepContext } from "./context";
 
 /** The recurring step: subscriptions and fixed costs, kept on their merchant thing. */
 export function recurringStep(l: Loaded, ctx: Pick<StepContext, "today">) {
-  const since = new Date(Date.parse(ctx.today) - 400 * 86_400_000).toISOString().slice(0, 10);
-  const found = findRecurring(l.rows.filter((t) => t.date >= since && t.kind === "Spend" && (t.amountEur ?? 0) <= 0), ctx.today, categoryTags(l.things));
+  // Judged as of the last imported line, not the clock: a statement imported weeks later
+  // has no news after its end, so its payments haven't "stopped".
+  const lastSeen = l.rows.reduce((m, t) => (t.date > m ? t.date : m), "");
+  const asOf = lastSeen && lastSeen < ctx.today ? lastSeen : ctx.today;
+  const since = new Date(Date.parse(asOf) - 400 * 86_400_000).toISOString().slice(0, 10);
+  const found = findRecurring(l.rows.filter((t) => t.date >= since && t.kind === "Spend" && (t.amountEur ?? 0) <= 0), asOf, categoryTags(l.things));
   const known = new Map(thingsOf(l, "merchant").map((t) => [t.key, t]));
   const changes: Change[][] = found.map((f) => {
     const cur = known.get(f.merchant);

@@ -17,6 +17,8 @@ export interface CsvColumns {
   amountOut?: string;
   /** The description, merchant or counterparty. */
   text: string;
+  /** A second text column (a message or reference), kept as the line's notes; rules see it as `notesIncludes`. */
+  notes?: string;
   /** A currency column, or leave it out and give `currencyCode`. */
   currency?: string;
   /** The currency of every line when the file has no currency column (default EUR). */
@@ -54,11 +56,24 @@ function toDate(s: string | undefined, order: "ymd" | "dmy" | "mdy"): string | n
  * import id from what it says, so importing the same file twice adds nothing; two identical lines in one
  * file stay two.
  */
+const OPTIONS = new Set(["account", "date", "amount", "amountOut", "text", "notes", "currency", "currencyCode", "dateOrder", "decimal", "delimiter"]);
+const COLUMNS = ["date", "amount", "amountOut", "text", "notes", "currency"] as const;
+
 export function csv(text: string, cols: CsvColumns): RawRow[] {
+  const unknown = Object.keys(cols).filter((k) => !OPTIONS.has(k));
+  if (unknown.length) throw new Error(`csv: unknown option ${unknown.map((k) => `"${k}"`).join(", ")}. Options: ${[...OPTIONS].join(", ")}.`);
+  if (!cols.account) throw new Error("csv: say which account the file is (account: \"...\").");
   const decimal = cols.decimal ?? ".";
   const seen = new Map<string, number>();
   const out: RawRow[] = [];
-  for (const r of parseCsv(text, cols.delimiter ?? sniffDelimiter(text))) {
+  const records = parseCsv(text, cols.delimiter ?? sniffDelimiter(text));
+  // A misspelt column name would silently skip every line: say so instead.
+  if (records.length) {
+    const header = Object.keys(records[0]!);
+    const missing = COLUMNS.filter((k) => cols[k] && !header.includes(cols[k]!));
+    if (missing.length) throw new Error(`csv: no column ${missing.map((k) => `"${cols[k]}" (${k})`).join(", ")} in the header. The file has: ${header.join(", ")}.`);
+  }
+  for (const r of records) {
     const date = toDate(r[cols.date], cols.dateOrder ?? "ymd");
     const inn = toNumber(r[cols.amount], decimal);
     const outAmount = cols.amountOut ? toNumber(r[cols.amountOut], decimal) : NaN;
@@ -69,7 +84,8 @@ export function csv(text: string, cols: CsvColumns): RawRow[] {
     const base = ["csv", cols.account, date, amount.toFixed(2), currency, name].join("|");
     const n = (seen.get(base) ?? 0) + 1;
     seen.set(base, n);
-    out.push({ importId: n === 1 ? base : `${base}|${n}`, account: cols.account, date, name, amount, currency, amountEur: currency === "EUR" ? amount : null, fee: 0, bankType: "" });
+    const notes = cols.notes ? r[cols.notes]?.trim() || undefined : undefined;
+    out.push({ importId: n === 1 ? base : `${base}|${n}`, account: cols.account, date, name, amount, currency, amountEur: currency === "EUR" ? amount : null, fee: 0, bankType: "", ...(notes ? { notes } : {}) });
   }
   return out;
 }
