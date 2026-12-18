@@ -182,16 +182,18 @@ async function shortHash(s: string) {
 }
 
 /**
- * What pending (not yet booked) transactions add up to. Some banks (Revolut) take a card payment off the
- * balance the moment it is made, days before it is booked as a row. tally's rows are booked rows only, so
- * the balance tally saves leaves the pending ones out: then a balance and the rows before it always add up.
+ * What today's pending (not yet booked) transactions add up to. Some banks (Revolut) take a card payment off
+ * the balance the moment it is made, and its row comes only once booked, dated the day it was made. So a
+ * pending payment from today is left out of yesterday's balance, like a row booked today; one from an earlier
+ * day stays in, since its row will be dated that day.
  */
-export function pendingSum(txns: EbTransaction[]): number {
+export function pendingSum(txns: EbTransaction[], today: string): number {
   let sum = 0;
   for (const t of txns) {
     if (!t.status || t.status === "BOOK") continue;
+    const date = (t.booking_date || t.value_date || t.transaction_date || today).slice(0, 10);
     const abs = Math.abs(Number(t.transaction_amount.amount));
-    if (Number.isFinite(abs)) sum += t.credit_debit_indicator === "DBIT" ? -abs : abs;
+    if (date >= today && Number.isFinite(abs)) sum += t.credit_debit_indicator === "DBIT" ? -abs : abs;
   }
   return Math.round(sum * 100) / 100;
 }
