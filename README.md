@@ -35,7 +35,7 @@ await tally.run();                          // decides every new line with your 
 console.log(await tally.report("2026-11")); // { income, spending, saving, ... } after shares and paybacks
 ```
 
-`csv` reads comma, semicolon and tab files (it looks at the header line, or pass `delimiter`) and also takes `dateOrder: "dmy"`, `decimal: ","`, a `currency` column and an `amountOut` column for files that split money in and out. Importing the same file again adds nothing. `tally.rows.list()` lists the rows as decided, and `tally.undo(batch)` takes a decision back.
+`csv` reads comma, semicolon and tab files (it looks at the header line, or pass `delimiter`) and also takes `dateOrder: "dmy"`, `decimal: ","`, a `currency` column, an `amountOut` column for files that split money in and out, and a `notes` column (a message or reference; rules match it with `notesIncludes`). A column name that is not in the header, or an option it doesn't know, throws with the header it found. Importing the same file again adds nothing. `tally.rows.list()` lists the rows as decided, and `tally.undo(batch)` takes a decision back.
 
 ### What a tally can do
 

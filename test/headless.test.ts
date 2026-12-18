@@ -147,3 +147,15 @@ describe("headless steps decide exactly what the Worker's pipeline decides", () 
     expect(decided(viaTally, await tally.rows.list())).toEqual(decided(viaWorker, workerRows));
   });
 });
+
+describe("headless: recurring payments in an old statement", () => {
+  it("judges them as of the statement's last line, not today's date", async () => {
+    const lines = ["09", "10", "11"].flatMap((m) => [`2026-${m}-02,LANDLORD OY,-950`, `2026-${m}-05,STREAMFLIX,-15.99`, `2026-${m}-26,CORNER GROCER,-${(Number(m) - 8) * 25}`]);
+    const tally = createTally({ store: memoryStore(), today: () => "2027-01-20" });
+    await tally.tell({ accounts: [{ name: "Main card" }], rules: [{ id: "spend", when: {}, then: { kind: "Spend", category: "Other" } }] });
+    await tally.import(csv(`Date,Text,Amount\n${lines.join("\n")}\n`, { account: "Main card", date: "Date", amount: "Amount", text: "Text" }));
+    await tally.run();
+    // Imported in January, the statement ends 26 Nov: rent last paid 2 Nov has not stopped.
+    expect((await tally.recurring.list()).map((r) => [r.amount, r.nextDate]).sort()).toEqual([[15.99, "2026-12-05"], [950, "2026-12-02"]]);
+  });
+});

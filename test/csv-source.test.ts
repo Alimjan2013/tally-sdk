@@ -23,4 +23,14 @@ describe("csv source: files as banks write them", () => {
     const text = "Date,Text,Amount\n2026-11-03,a,−4.50\n2026-11-03,b,(4.50)\n2026-11-03,c,4.50-\n2026-11-03,d,€-4.50\n2026-11-03,e,-€4.50\n2026-11-03,f,4.50 EUR\n2026-11-03,g,+4.50\n";
     expect(amounts(text)).toEqual([-4.5, -4.5, -4.5, -4.5, -4.5, 4.5, 4.5]);
   });
+
+  it("keeps a second text column as notes", () => {
+    const [r] = csv("Date,Text,Message,Amount\n2026-11-21,MATTI V,dinner,30\n", { ...cols, notes: "Message" });
+    expect(r).toMatchObject({ name: "MATTI V", notes: "dinner" });
+  });
+
+  it("says so when a column name or an option is wrong, instead of reading nothing", () => {
+    expect(() => csv("Date,Description,Amount\n2026-11-03,a,-1\n", cols)).toThrow(/no column "Text" \(text\).*Date, Description, Amount/);
+    expect(() => csv("Date,Text,Amount\n2026-11-03,a,-1\n", { ...cols, message: "Text" } as any)).toThrow(/unknown option "message"/);
+  });
 });
