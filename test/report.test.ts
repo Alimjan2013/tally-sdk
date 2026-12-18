@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { DEMO_ACCOUNTS } from "../src/core/demo";
 import { demoTxns } from "../src/core/demo";
 import { validatePatch } from "../src/core/ledger";
-import { buildReport, categoryParts, findRecurring, merchantKey, sameMerchantKey, type Txn } from "../src/core/report";
+import { buildReport, categoryParts, findRecurring, merchantKey, myAmount, sameMerchantKey, type Txn } from "../src/core/report";
+import { shareCents } from "../src/core/util";
 
 const t = (p: Partial<Txn>): Txn => ({
   id: Math.random().toString(36),
@@ -128,5 +129,40 @@ describe("row edits", () => {
     expect(validatePatch({ category: "a,b" })).toMatch(/category/);
     expect(validatePatch({})).toBe("nothing to change");
     expect(validatePatch({ kind: "Move", needsReview: false })).toEqual({ kind: "Move", needsReview: false });
+  });
+});
+
+describe("money adds up to the cent", () => {
+  const spend = (id: string, amountEur: number, share: number, category: string, extra: Partial<Txn> = {}): Txn =>
+    ({ id, date: "2026-11-05", name: id, kind: "Spend", category, amountEur, share, account: "Main", needsReview: false, notes: "", ...extra }) as Txn;
+
+  it("a row's part is rounded once, to whole cents", () => {
+    expect(myAmount(spend("a", -10.01, 0.5, "Dining"))).toBe(-5);
+    expect(myAmount(spend("d", -10.03, 0.5, "Dining"))).toBe(-5.02);
+    expect(myAmount(spend("b", -10, 1 / 3, "Dining"))).toBe(-3.33);
+    expect(myAmount(spend("c", 10.01, 0.5, "Dining"))).toBe(5);
+  });
+
+  it("categories plus outsideCategories are spending, in every month (random shares, paybacks, groups)", () => {
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let k = 0; k < 300; k++) {
+      const rows: Txn[] = [];
+      for (let i = 0; i < 30; i++) {
+        const payback = rnd() < 0.2;
+        const amount = Math.round((rnd() * 80 + 0.01) * 100) / 100;
+        rows.push(spend(`r${i}`, payback ? amount / 2 : -amount, [1, 0.5, 1 / 3, 0.25, 0.7][Math.floor(rnd() * 5)]!, payback && rnd() < 0.5 ? "Refunds" : ["A", "B", "C"][i % 3]!, { group: rnd() < 0.3 ? "g1" : null }));
+      }
+      const m = buildReport(rows).months[0]!;
+      const cents = (n: number) => Math.round(n * 100);
+      expect(m.byCategory.reduce((s, c) => s + cents(c.amount), 0) + cents(m.outsideCategories)).toBe(cents(m.spending));
+      expect(cents(m.spending)).toBe(cents(m.grossSpending) - cents(m.reimbursements));
+    }
+  });
+
+  it("shareCents shares whole cents by weight, never losing or adding one", () => {
+    expect(shareCents(100, [1, 1, 1])).toEqual([34, 33, 33]);
+    expect(shareCents(-100, [1, 1, 1])).toEqual([-34, -33, -33]);
+    expect(shareCents(5, [3, 1])).toEqual([4, 1]);
   });
 });
