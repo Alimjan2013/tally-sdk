@@ -218,4 +218,21 @@ create trigger things_touch before update on things for each row execute functio
 
 insert into schema_migrations (version) values ('0001_read_model') on conflict do nothing;
 `,
+  "0002_read_views": String.raw`-- Saved answers of the list reads (Inbox, balances, subscriptions, ...: worker/views.ts), each with the
+-- stamp of the core and the day it was built for. Like read_rows: can be dropped at any time.
+create table read_views (
+  owner_id uuid not null default nullif(current_setting('tally.user_id', true), '')::uuid references users (id) on delete cascade,
+  name     text not null,
+  source   text not null,
+  data     jsonb not null,
+  built_at timestamptz not null default now(),
+  primary key (owner_id, name)
+);
+alter table read_views enable row level security;
+create policy owner_only on read_views to tally_user using (owner_id = nullif(current_setting('tally.user_id', true), '')::uuid) with check (owner_id = nullif(current_setting('tally.user_id', true), '')::uuid);
+grant select, insert, update, delete on read_views to tally_user;
+
+insert into schema_migrations (version) values ('0002_read_views') on conflict do nothing;
+`,
 };
+

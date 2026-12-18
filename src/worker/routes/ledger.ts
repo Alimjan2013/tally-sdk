@@ -4,6 +4,7 @@ import { validateGroup } from "../../core/groups";
 import { KINDS, validatePatch } from "../../core/ledger";
 import { MONTH, st, type AppType } from "../context";
 import { route } from "../route";
+import { view } from "../views";
 
 export const ledgerRoutes = new Hono<AppType>();
 
@@ -48,7 +49,7 @@ route(ledgerRoutes, "patch", "/transactions/:id", { body: validatePatch }, async
 });
 
 /** GET /api/groups -> every group (related rows) with its rows, paid and paid back. */
-route(ledgerRoutes, "get", "/groups", { ids: [] }, async (c) => ({ groups: await st(c).listGroups() }));
+route(ledgerRoutes, "get", "/groups", { ids: [] }, (c) => view(st(c), "groups"));
 
 /** POST /api/groups  body: { name, date?, notes? } */
 route(ledgerRoutes, "post", "/groups", { body: (b) => validateGroup(b, true) }, async (c, input) => ({ group: await st(c).createGroup(input) }));

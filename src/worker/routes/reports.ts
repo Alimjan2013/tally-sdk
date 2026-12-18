@@ -1,8 +1,9 @@
 import { Hono } from "hono";
-import { getMonthlyReport, listMonthlyReports, loadSubscriptions, loadWorth, makeMonthlyReport, saveMonthlyReport } from "../../core/db/reports";
+import { getMonthlyReport, listMonthlyReports, loadWorth, makeMonthlyReport, saveMonthlyReport } from "../../core/db/reports";
 import { reportCsv } from "../../core/monthly-report";
 import { engineStore, MONTH, today, type AppType } from "../context";
 import { route } from "../route";
+import { view } from "../views";
 
 export const reportsRoutes = new Hono<AppType>();
 
@@ -12,7 +13,7 @@ const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 const addDaysTo = (d: string, n: number) => new Date(Date.parse(d) + n * 86_400_000).toISOString().slice(0, 10);
 
 /** GET /api/subscriptions -> monthly payments with their next charge, yearly cost, price changes and the quiet ones. */
-route(reportsRoutes, "get", "/subscriptions", { ids: [] }, (c) => loadSubscriptions(engineStore(c.env), today()));
+route(reportsRoutes, "get", "/subscriptions", { ids: [] }, (c) => view(engineStore(c.env), "subscriptions", today()));
 
 /** GET /api/net-worth?from=YYYY-MM-DD&to=YYYY-MM-DD -> one point a day (recorded, or rebuilt for days before recording began). */
 route(reportsRoutes, "get", "/net-worth", { ids: [] }, (c) => {

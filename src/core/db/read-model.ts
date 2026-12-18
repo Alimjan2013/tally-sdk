@@ -13,10 +13,11 @@ import { buildReport, type CategoryTags, type Report, type ReportKnow, type Txn 
 export const READ_MODEL_VERSION = 1;
 
 /** A stamp of the core: changes whenever a fact, judgment or thing is added, changed, undone or removed. */
-export const STAMP_SQL = `select concat_ws('|', ${READ_MODEL_VERSION},
+const STAMP = `concat_ws('|', ${READ_MODEL_VERSION},
   (select count(*) || ',' || coalesce(max(updated_at)::text, '') from facts),
   (select count(*) || ',' || coalesce(max(created_at)::text, '') || ',' || coalesce(max(undone_at)::text, '') from judgments),
-  (select count(*) || ',' || coalesce(max(updated_at)::text, '') from things)) as v`;
+  (select count(*) || ',' || coalesce(max(updated_at)::text, '') from things))`;
+export const STAMP_SQL = `select ${STAMP} as v`;
 
 /** What the ledger screen needs besides the rows. */
 export interface LedgerSummary {
@@ -85,3 +86,33 @@ export const readLedger = (db: Db, src: ReadSource, range: { from: string; to: s
 /** One month's rows ("YYYY-MM") and the summary. */
 export const readMonth = (db: Db, src: ReadSource, month: string) =>
   read(db, src, { text: "select data from read_rows where month = $1 order by pos", params: [month] });
+
+const viewBuilds = new Map<string, Promise<unknown>>();
+
+/**
+ * A saved answer of one read (`name`), valid for one core (its stamp) and one day (`day`, for answers that
+ * depend on today: next charges, balances). A read is one round trip; when the core or the day moved, `build`
+ * runs once (requests that arrive together share it) and its answer is saved for the next read.
+ */
+export async function readView<T>(db: Db, name: string, day: string, build: () => Promise<T>): Promise<T> {
+  const [[stamp], [saved]] = await db.batch([{ text: STAMP_SQL }, { text: "select source, data from read_views where name = $1", params: [name] }]);
+  const source = `${stamp.v}|${day}`;
+  if (saved && saved.source === source) return saved.data as T;
+  const k = `${db.user ?? ""}\u0000${name}\u0000${source}`;
+  let p = viewBuilds.get(k) as Promise<T> | undefined;
+  if (!p) {
+    p = (async () => {
+      const data = await build();
+      // Saved only if the core didn't move while building (else the next read builds from the newer core).
+      await db.query(
+        `insert into read_views (name, source, data)
+         select $1, $2, $3::jsonb where ${STAMP} || '|' || $4 = $2
+         on conflict (owner_id, name) do update set source = excluded.source, data = excluded.data, built_at = now()`,
+        [name, source, JSON.stringify(data ?? null), day],
+      );
+      return data;
+    })().finally(() => viewBuilds.delete(k));
+    viewBuilds.set(k, p);
+  }
+  return p;
+}

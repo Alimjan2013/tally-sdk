@@ -1,13 +1,12 @@
 import { Hono } from "hono";
-import { load } from "../../core/db/core";
 import { neonStore } from "../../core/db/neon-store";
 import type { Db } from "../../core/db/client";
 import { validatePerson } from "../../core/people";
 import { validateTrip } from "../../core/trips";
-import { balances } from "../../core/debts";
 import type { SplitInput } from "../../core/ops/debts";
 import { engineStore, fail, UUID_RE, type AppType } from "../context";
 import { route } from "../route";
+import { view } from "../views";
 
 export const peopleRoutes = new Hono<AppType>();
 
@@ -34,17 +33,7 @@ const settleAfter = (db: Db) => neonStore(db).step("settle").catch((e: Error) =>
  *   joint       who topped up the Revolut Joint account, by month (last 12 months)
  * }
  */
-peopleRoutes.get("/people", async (c) => {
-  const db = engineStore(c.env).db;
-  const [people, debts] = await Promise.all([neonStore(db).listPeople(), neonStore(db).listDebts()]);
-  const [trips, joint, l] = await Promise.all([neonStore(db).listTrips(debts, people), neonStore(db).loadJoint(), load(db)]);
-  const named = new Set(debts.map((d) => d.txnId));
-  const unassigned = l.rows
-    .filter((t) => t.kind === "Move" && t.to === "person" && !named.has(t.id))
-    .slice(0, 50)
-    .map(({ id, date, name, amountEur }) => ({ id, date, name, amountEur }));
-  return c.json({ people, balances: balances(people, debts), unassigned, trips, joint });
-});
+peopleRoutes.get("/people", async (c) => c.json(await view(engineStore(c.env), "people")));
 
 /** POST /api/people {name, relation?, aliases?, notes?} */
 route(peopleRoutes, "post", "/people", {
@@ -87,10 +76,7 @@ route(peopleRoutes, "put", "/trips/:id/rows", {
 });
 
 /** GET /api/trips -> every trip, newest first (for pickers and the trip filter). */
-peopleRoutes.get("/trips", async (c) => {
-  const trips = await engineStore(c.env).listTrips();
-  return c.json({ trips: trips.map(({ id, name, start, end, notes }) => ({ id, name, start, end, notes })) });
-});
+peopleRoutes.get("/trips", async (c) => c.json(await view(engineStore(c.env), "trips")));
 
 /** PUT /api/trips/:id/split {people, myWeight} -> split every cost tagged with the trip the same way. */
 route(peopleRoutes, "put", "/trips/:id/split", { body: splitInput }, async (c, input, id) => {

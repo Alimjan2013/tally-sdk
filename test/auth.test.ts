@@ -23,10 +23,10 @@ describe("who is calling", () => {
     expect(await whoIsCalling(env, req({ cookie: "neon-auth.session_token=s2" }), session("stranger@example.com"))).toBeNull();
   });
 
-  it("compares secrets fully", () => {
-    expect(sameSecret("abc", "abc")).toBe(true);
-    expect(sameSecret("abc", "abd")).toBe(false);
-    expect(sameSecret("abc", "abcd")).toBe(false);
+  it("compares secrets fully", async () => {
+    expect(await sameSecret("abc", "abc")).toBe(true);
+    expect(await sameSecret("abc", "abd")).toBe(false);
+    expect(await sameSecret("abc", "abcd")).toBe(false);
   });
 });
 
