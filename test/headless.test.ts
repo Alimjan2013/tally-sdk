@@ -134,7 +134,9 @@ describe("headless steps decide exactly what the Worker's pipeline decides", () 
     const db = await testDb();
     const seed = await loadCore(db);
     await neonStore(db).import(lines);
-    await runPipeline(dbStore(db), { today: TODAY });
+    // run() matches transfers from the oldest line just imported (older than its usual 60 days here): the same span.
+    const from = (await loadCore(db)).facts.map((f) => f.date).sort()[0];
+    await runPipeline(dbStore(db), { today: TODAY, from });
     const viaWorker = await loadCore(db);
 
     // The headless way, from the same told things, in memory.

@@ -13,27 +13,56 @@ Nothing personal is in the code. Accounts, people, merchants, categories and rul
 
 Not on npm yet. Pin a commit (or a tag, once there are tags); `main` can change at any time.
 
-### Quick start: a bank CSV to a monthly report
+### Quick start: bank CSVs to a monthly report
 
-No database, no bundler: this runs as it is in Bun (`bun report.ts`). Any bank works: tell `csv` which columns hold what.
+No database, no bundler: this runs as it is (`bun examples/quick-start.ts`; the sample files are in `examples/data`). Any bank works: tell `csv` which columns hold what.
 
 ```ts
+// Two bank exports to a monthly report. Run: bun examples/quick-start.ts
+import { readFileSync } from "node:fs";
 import { createTally, memoryStore } from "@is-ali/tally-sdk";
 import { csv } from "@is-ali/tally-sdk/sources";
 
+const file = (name: string) => readFileSync(new URL(`data/${name}`, import.meta.url), "utf8");
+
 const tally = createTally({ store: memoryStore() });
 await tally.tell({
-  accounts: [{ name: "Main card" }],
-  rules: [ // first match wins
-    { id: "salary", when: { name: "salary", direction: "in" }, then: { kind: "Earn", category: "Salary" } },
-    { id: "spend", when: {}, then: { kind: "Spend", category: "@merchant", review: "noCategory" } },
+  accounts: [{ name: "Everyday" }, { name: "Savings" }],
+  // First match wins. `name` is a pattern (regex, any case) on the bank text.
+  rules: [
+    // Money between your own accounts: a Move with no `to`. run() pairs the two sides, so it never counts as spending.
+    { id: "own", when: { name: "own transfer|transfer from everyday" }, then: { kind: "Move" } },
+    { id: "salary", when: { name: "acme", direction: "in" }, then: { kind: "Earn", category: "Salary" } },
+    { id: "interest", when: { name: "interest", direction: "in" }, then: { kind: "Earn", category: "Interest" } },
+    // Only money out is spending. Money in that no rule names waits for you (needsReview) instead of being guessed.
+    { id: "spend", when: { direction: "out" }, then: { kind: "Spend", category: "@merchant", review: "noCategory" } },
   ],
-  categoryRules: [{ pattern: "grocer", category: "Groceries" }, { pattern: "pizza", category: "Dining" }],
+  // "@merchant" looks the category up here: pattern (regex, any case) -> category.
+  categoryRules: [
+    { pattern: "kiinteisto", category: "Housing" },
+    { pattern: "market|prisma|lidl", category: "Groceries" },
+    { pattern: "netflix|spotify|fitness", category: "Subscriptions" },
+    { pattern: "hsl", category: "Transport" },
+    { pattern: "ravintola", category: "Dining" },
+    { pattern: "verkkokauppa", category: "Electronics" },
+  ],
 });
-await tally.import(csv(await Bun.file("export.csv").text(), { account: "Main card", date: "Date", amount: "Amount", text: "Description" }));
-await tally.run();                          // decides every new line with your rules
-console.log(await tally.report("2026-11")); // { income, spending, saving, ... } after shares and paybacks
+
+await tally.import(csv(file("everyday.csv"), { account: "Everyday", date: "Booking date", amount: "Amount", text: "Counterparty", notes: "Message", dateOrder: "dmy", decimal: "," }));
+await tally.import(csv(file("savings.csv"), { account: "Savings", date: "Date", amount: "Amount", text: "Description" }));
+
+const run = await tally.run();
+console.log(`own transfers paired: ${run.transfers.linkedPairs}`);
+
+const oct = (await tally.report("2026-10"))!;
+console.log(`October: income ${oct.income}, spending ${oct.spending}, saved ${oct.saved}`);
+for (const c of oct.byCategory) console.log(`  ${c.category}: ${c.amount}`);
+
+// What tally wasn't sure about: here the 30.00 from a friend in November (see split-bill.ts).
+for (const r of await tally.rows.list()) if (r.needsReview) console.log(`to review: ${r.date} ${r.name} ${r.amountEur}`);
 ```
+
+It prints October's income (3200), spending (1412.43) by category, the three own transfers paired, and the one line it left for you: 30.00 from a friend, which [Split a cost](#split-a-cost-and-settle-up) books as a repayment.
 
 `csv` reads comma, semicolon and tab files (it looks at the header line, or pass `delimiter`) and also takes `dateOrder: "dmy"`, `decimal: ","`, a `currency` column, an `amountOut` column for files that split money in and out, and a `notes` column (a message or reference; rules match it with `notesIncludes`). A column name that is not in the header, or an option it doesn't know, throws with the header it found. Importing the same file again adds nothing. `tally.rows.list()` lists the rows as decided, and `tally.undo(batch)` takes a decision back.
 
@@ -55,6 +84,102 @@ Besides the loop above (`tell`, `import`, `run`, `report`, `undo`, plus `step` f
 | `tally.receipts` | `save(request)`, `remove({ ledgerRow?, receiptId? })`, `restore(itemIds)`, `link(receiptId, rowId)`, `ofRow(rowId)`, `waiting()`, `linkedItemIds(rowId)`, `sameSaved(date, total)` |
 | `tally.recurring` | `list()`, `set(id, change)` |
 | `tally.decisions` | `suggestions()`, `recent()`, `undo(decisionId)` |
+
+### Rules in short
+
+- `when`: every field that is set must hold; `{}` matches every line, money in too, so a catch-all for spending says `direction: "out"`. Fields: `name` (regex on the bank text, any case), `direction` (`"in"` or `"out"`), `account`, `notesIncludes` / `notesIs` (the `notes` column), `currencyNot`.
+- `then.kind`: `Spend`, `Earn` or `Move`. `category` is a name, or `"@merchant"` to look it up in `categoryRules` (pattern, regex any case, to category).
+- A `Move` with no `to` is money between two accounts you import: `run()` pairs the two sides (same amount, within 4 days) and a side with no partner waits for review. `to: "<account>"` is saving into an account you don't import (tell it as `{ name, kind: "savings", ledger: false }`); `to: "person"` is money to or from someone.
+- `review: true` (or `"noCategory"`: only when no category was found) leaves the line in `needsReview`. A line no rule matches waits there too: tally never guesses.
+
+### What a report says
+
+`report(month)` gives `income`, `spending` (what it cost you: your share of each row, minus paybacks), `grossSpending` (before paybacks), `reimbursements`, `saved` (net into savings and investments), `net` (income minus spending), `byCategory` (largest first) and `needsReview` (lines still waiting for you). Moves between your accounts are in none of them.
+
+### Split a cost and settle up
+
+`bun examples/split-bill.ts`: a 90.00 dinner shared three ways, and a friend's 30.00 coming back.
+
+```ts
+// Split a dinner with two friends and see who still owes you. Run: bun examples/split-bill.ts
+import { readFileSync } from "node:fs";
+import { createTally, memoryStore, myAmount } from "@is-ali/tally-sdk";
+import { csv } from "@is-ali/tally-sdk/sources";
+
+const file = (name: string) => readFileSync(new URL(`data/${name}`, import.meta.url), "utf8");
+
+// `today` is pinned so this old sample statement reads the same in any year (settle-up looks 150 days back).
+const tally = createTally({ store: memoryStore(), today: () => "2026-12-01" });
+await tally.tell({
+  // Savings is not imported here (ledger: false): money sent there is saving, not spending.
+  accounts: [{ name: "Everyday" }, { name: "Savings", kind: "savings", ledger: false }],
+  rules: [
+    { id: "own", when: { name: "own transfer" }, then: { kind: "Move", to: "Savings" } },
+    { id: "salary", when: { name: "acme", direction: "in" }, then: { kind: "Earn", category: "Salary" } },
+    { id: "spend", when: { direction: "out" }, then: { kind: "Spend", category: "@merchant" } },
+  ],
+  categoryRules: [{ pattern: "ravintola", category: "Dining" }],
+});
+await tally.import(csv(file("everyday.csv"), { account: "Everyday", date: "Booking date", amount: "Amount", text: "Counterparty", notes: "Message", dateOrder: "dmy", decimal: "," }));
+await tally.run();
+
+// The people you share costs with. `aliases` are how their name shows up in your bank text.
+const matti = await tally.people.create({ name: "Matti", aliases: ["MATTI VIRTANEN"] });
+const liisa = await tally.people.create({ name: "Liisa" });
+
+// Split the dinner three ways: one part each for them, one for you.
+const dinner = (await tally.rows.list({ from: "2026-11-14", to: "2026-11-14" })).find((r) => r.name.includes("SAKURA"))!;
+await tally.debts.split(dinner.id, { people: [{ personId: matti.id, weight: 1 }, { personId: liisa.id, weight: 1 }], myWeight: 1 });
+
+// run() again: settle-up sees Matti's 30.00 coming in, names him, and books it against what he owes.
+await tally.run();
+
+const owes = new Map<string, number>();
+for (const d of await tally.debts.list()) owes.set(d.personId, (owes.get(d.personId) ?? 0) + d.amount);
+for (const p of [matti, liisa]) console.log(`${p.name} owes you ${(owes.get(p.id) ?? 0).toFixed(2)}`);
+
+// What a row cost you: amount x your share (the split made it 1/3).
+const after = (await tally.rows.get(dinner.id))!;
+console.log(`dinner cost you ${(-myAmount(after)).toFixed(2)} of ${(-after.amountEur!).toFixed(2)}`);
+console.log(`November spending ${(await tally.report("2026-11"))!.spending}`);
+```
+
+`debts.split` makes the row's share your part, so every report counts only what it cost you. `run()` then books money coming in against what someone owes: by a name in the bank text (`aliases`), else by an amount equal to what one person owes. `debts.assign(rowId, personId)` books one by hand, `debts.add(personId, amount, note)` writes down an IOU with no bank row, and `debts.remove(id)` takes an entry back.
+
+### Subscriptions and monthly payments
+
+`bun examples/subscriptions.ts`:
+
+```ts
+// Find subscriptions and other monthly payments, and when each charges next. Run: bun examples/subscriptions.ts
+import { readFileSync } from "node:fs";
+import { createTally, memoryStore } from "@is-ali/tally-sdk";
+import { csv } from "@is-ali/tally-sdk/sources";
+
+const file = (name: string) => readFileSync(new URL(`data/${name}`, import.meta.url), "utf8");
+
+const tally = createTally({ store: memoryStore() });
+await tally.tell({
+  accounts: [{ name: "Everyday" }, { name: "Savings", kind: "savings", ledger: false }],
+  // An `everyday` category (groceries, say) is never taken for a subscription, even when a shop's bill repeats.
+  categories: [{ name: "Groceries", everyday: true }],
+  rules: [
+    { id: "own", when: { name: "own transfer" }, then: { kind: "Move", to: "Savings" } }, // moves are never subscriptions
+    { id: "salary", when: { name: "acme", direction: "in" }, then: { kind: "Earn", category: "Salary" } },
+    { id: "spend", when: { direction: "out" }, then: { kind: "Spend", category: "@merchant" } },
+  ],
+  categoryRules: [{ pattern: "market|prisma|lidl", category: "Groceries" }],
+});
+await tally.import(csv(file("everyday.csv"), { account: "Everyday", date: "Booking date", amount: "Amount", text: "Counterparty", dateOrder: "dmy", decimal: "," }));
+
+// run() finds payments to one merchant about a month apart, at least 3 months running, at about the same amount.
+// "Stopped" is judged from the last imported line, so an old statement works too.
+await tally.run();
+
+for (const r of await tally.recurring.list())
+  console.log(`${r.name.padEnd(24)} ${r.amount.toFixed(2).padStart(8)}  next ${r.nextDate}  (${r.status})`);
+// Mark one as tracked, or dismiss it: tally.recurring.set(id, { status: "active" | "dismissed" })
+```
 
 To keep the data, swap the store; nothing else changes:
 
