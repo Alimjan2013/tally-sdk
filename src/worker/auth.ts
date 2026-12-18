@@ -33,12 +33,18 @@ const allowed = (env: AuthEnv) =>
 /** Account sign-in is on once Neon Auth is set and someone is allowed in (until then: the API token only). */
 export const authEnabled = (env: AuthEnv) => !!env.NEON_AUTH_URL && allowed(env).length > 0;
 
-/** Constant-time compare, so the token can't be guessed byte by byte. */
-export function sameSecret(a: string, b: string) {
-  const x = new TextEncoder().encode(a);
-  const y = new TextEncoder().encode(b);
-  let diff = x.length ^ y.length;
-  for (let i = 0; i < Math.max(x.length, y.length); i++) diff |= (x[i] ?? 0) ^ (y[i] ?? 0);
+/**
+ * Constant-time compare, so the token can't be guessed byte by byte. Both sides are hashed first (same length,
+ * so the length doesn't leak either), then compared with the Workers runtime's crypto.subtle.timingSafeEqual
+ * (a plain constant-time loop where that doesn't exist, e.g. Node in tests).
+ */
+export async function sameSecret(a: string, b: string): Promise<boolean> {
+  const hash = async (s: string) => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
+  const [x, y] = await Promise.all([hash(a), hash(b)]);
+  const subtle = crypto.subtle as SubtleCrypto & { timingSafeEqual?: (a: ArrayBufferView, b: ArrayBufferView) => boolean };
+  if (subtle.timingSafeEqual) return subtle.timingSafeEqual(x, y);
+  let diff = 0;
+  for (let i = 0; i < x.length; i++) diff |= x[i]! ^ y[i]!;
   return diff === 0;
 }
 
@@ -65,7 +71,7 @@ export type Who = { by: "token" } | { by: "session"; user: SessionUser } | null;
 export async function whoIsCalling(env: AuthEnv, req: Request, f?: typeof fetch): Promise<Who> {
   const h = req.headers.get("Authorization") ?? "";
   const token = h.startsWith("Bearer ") ? h.slice(7).trim() : "";
-  if (token && env.API_TOKEN && sameSecret(token, env.API_TOKEN)) return { by: "token" };
+  if (token && env.API_TOKEN && (await sameSecret(token, env.API_TOKEN))) return { by: "token" };
   if (!authEnabled(env)) return null;
   const user = await sessionUser(env, req.headers.get("cookie"), f);
   if (!user) return null;

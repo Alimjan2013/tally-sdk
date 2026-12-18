@@ -3,6 +3,7 @@ import { validateRule, type MerchantRule } from "../../core/merchant-rules";
 import { st, type AppType } from "../context";
 import type { CategoryRole } from "../../core/ops/settings";
 import { route } from "../route";
+import { view } from "../views";
 
 export const rulesRoutes = new Hono<AppType>();
 
@@ -12,7 +13,7 @@ export const rulesRoutes = new Hono<AppType>();
 export const importRules = async (c: any): Promise<MerchantRule[]> => await st(c).listRules().catch(() => []);
 
 /** GET /api/rules -> the merchant rules applied at import. */
-rulesRoutes.get("/rules", async (c) => c.json({ rules: await st(c).listRules() }));
+rulesRoutes.get("/rules", async (c) => c.json(await view(st(c), "rules")));
 
 /** POST /api/rules {merchant, kind, category, share?} -> adds (or replaces) the rule for that merchant. */
 route(rulesRoutes, "post", "/rules", { body: validateRule }, async (c, input) => ({ rule: await st(c).saveRule(input) }));
@@ -26,7 +27,7 @@ route(rulesRoutes, "delete", "/rules/:id", {}, async (c, _in, id) => {
 // ---------- Rules you told tally (rule things) ----------
 
 /** GET /api/rule-items -> every rule, in its list's order, with what it does in words. */
-rulesRoutes.get("/rule-items", async (c) => c.json({ rules: await st(c).listRuleItems() }));
+rulesRoutes.get("/rule-items", async (c) => c.json(await view(st(c), "rule-items")));
 
 function validateRuleItem(b: any): { on?: boolean; move?: "up" | "down" } | string {
   const out: { on?: boolean; move?: "up" | "down" } = {};

@@ -3,6 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import { expectedAt, makeSnapshot, validateCalibrate } from "../../core/balances";
 import { st, today, type AppType } from "../context";
 import { route } from "../route";
+import { view } from "../views";
 
 // ---------- Balances ----------
 
@@ -10,7 +11,7 @@ export const balancesRoutes = new Hono<AppType>();
 
 /** GET /api/balances -> every account's balance (last snapshot + rows since), net worth in EUR. */
 balancesRoutes.get("/balances", async (c) => {
-  return c.json((await st(c).loadBalances(today())).summary);
+  return c.json(await view(st(c), "balances", today()));
 });
 
 /**

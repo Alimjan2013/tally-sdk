@@ -6,6 +6,7 @@ import { forUser, rootDb, storeFor, usesStore } from "../core/store-env";
 import { DEMO_ID, OWNER_ID, userIdForEmail } from "../core/users";
 import type { AppType } from "./context";
 import { ensureDemo } from "./migrate";
+import { warmSoon } from "./views";
 import { bankRoutes } from "./routes/bank";
 import { ledgerRoutes } from "./routes/ledger";
 import { receiptsRoutes } from "./routes/receipts";
@@ -56,7 +57,16 @@ api.use("*", async (c, next) => {
     c.env = forUser(c.env, await userIdOf(c.env, who));
   }
   c.set("store", storeFor(c.env));
-  return next();
+  await next();
+  // A write moved the core: build the read side again in the background, so the app's next reads are lookups.
+  if (c.req.method !== "GET" && c.res.status < 400 && !c.req.query("dryRun")) {
+    const store = storeFor(c.env);
+    try {
+      c.executionCtx.waitUntil(warmSoon(store));
+    } catch {
+      // No execution context (tests, scripts): the next read builds it instead.
+    }
+  }
 });
 
 /** GET /api/me -> who is signed in (an account, or the API token). */

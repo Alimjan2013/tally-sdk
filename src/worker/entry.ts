@@ -26,6 +26,7 @@ import { parseSharedBy } from "../core/steps/receipts";
 import { dbFor, forUser, rootDb, storeFor, usesStore } from "../core/store-env";
 import { activeUsers, addUser, OWNER_ID, userIdForSender } from "../core/users";
 import { getSource } from "../sources/index";
+import { warm } from "./views";
 
 export type WorkerEnv = Env & EmailEnv & {
   /** Where mail that isn't a receipt goes (a verified Email Routing address of yours). */
@@ -279,7 +280,9 @@ export function createWorker(opts: WorkerOptions = {}) {
             .then(() => recordJob(db, JOB.netWorth, () => recordNetWorth(storeFor(uenv), new Date().toISOString().slice(0, 10))))
             .then((r) => log("net worth recorded", { date: r.date, total: r.total, missing: r.missing }), (e) => console.error("net worth not recorded", user.id, e))
             .then(() => recordJob(db, JOB.check, () => checksNow(uenv)))
-            .then((r) => log("daily check", r), (e) => console.error("daily check failed", user.id, e)),
+            .then((r) => log("daily check", r), (e) => console.error("daily check failed", user.id, e))
+            // New rows are in: build the read side now, so opening the app is a lookup.
+            .then(() => warm(storeFor(uenv))),
         );
       }
       return;

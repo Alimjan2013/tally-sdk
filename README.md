@@ -113,8 +113,10 @@ Reads and writes are kept apart:
 
 - **Writes** (import, an answer, the pipeline) load the whole core, because deciding needs all of it, and apply changes.
 - **Reads** don't project the core again. `src/core/db/read-model.ts` saves the projected rows (`read_rows`) and the report (`read_state`) together with a *stamp* of the core they came from (row counts and newest times of facts, judgments and things). A read fetches the stamp, the summary and the rows it wants in one round trip; if the stamp moved (any writer, also a cron, the demo reset or hand-written SQL), it rebuilds once and reads again. `GET /api/month/:month` returns one month's rows plus every month's totals; `GET /api/ledger` reads a date range the same way.
+- **Lists** the app reads on open (Inbox, balances, subscriptions, people, trips, accounts, rules, groups) are saved answers too (`read_views`, `src/worker/views.ts`), each valid for one stamp and one day (next charges and balances depend on today). A list read is one round trip.
+- **Warming:** after a write from the app (in the background, `waitUntil`) and after the cron's bank import, the Worker builds the rows and every list for the new core, so opening the app after new rows came in is still a lookup.
 - **Between requests** a Worker keeps the last projected core per user while the stamp matches (`src/core/db/core.ts`), so requests that arrive together share one load. The loaded core is shared, so nothing may change it in place (tests freeze it to check).
-- Bump `READ_MODEL_VERSION` when a change to projection or report code changes what they build: every read side is then rebuilt on its next read.
+- Bump `READ_MODEL_VERSION` when a change to projection, report or list code (`views.ts`) changes what they build: every read side is then rebuilt on its next read (saved lists also expire each day).
 
 Multi-user: every table has `owner_id` with Postgres row-level security; each request runs as one user (`asUser` in `src/core/db/client.ts`). A new table needs `owner_id` and RLS too.
 

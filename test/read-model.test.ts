@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { neonStore } from "../src/core/db/neon-store";
-import { readLedger, readMonth } from "../src/core/db/read-model";
+import { readLedger, readMonth, readView } from "../src/core/db/read-model";
+import { view, warm } from "../src/worker/views";
 import { buildReport } from "../src/core/report";
 import type { LedgerRow } from "../src/core/types";
 import { testDb } from "./helpers/pglite";
@@ -85,5 +86,55 @@ describe("read side (read_rows / read_state)", () => {
     expect((await readLedger(odb, o, ALL)).rows).toEqual([]);
     const s = next();
     expect((await readLedger(s.db, s, ALL)).rows).toHaveLength(4);
+  });
+});
+
+describe("saved list reads (read_views)", () => {
+  const savedAt = async (name: string) => (await db.query("select built_at::text from read_views where name = $1", [name]))[0]?.built_at;
+
+  it("answers like the live list, builds once per core and day, and again when either moves", async () => {
+    let builds = 0;
+    const build = (s: ReturnType<typeof next>) => async () => (builds++, (await s.rows()).map((r) => r.name));
+    let s = next();
+    expect(await readView(s.db, "names", "2026-12-18", build(s))).toEqual((await next().rows()).map((r) => r.name));
+    const first = await savedAt("names");
+    s = next();
+    expect(await readView(s.db, "names", "2026-12-18", build(s))).toHaveLength(4);
+    expect(builds).toBe(1);
+    expect(await savedAt("names")).toBe(first);
+
+    // The day moved: built again.
+    s = next();
+    await readView(s.db, "names", "2026-12-19", build(s));
+    expect(builds).toBe(2);
+
+    // The core moved: built again, with the new row.
+    await next().import([row("e", "2026-12-05", -7)]);
+    s = next();
+    expect(await readView(s.db, "names", "2026-12-19", build(s))).toContain("Shop e");
+    expect(builds).toBe(3);
+  });
+
+  it("doesn't save an answer when the core moved while it was being built", async () => {
+    const s = next();
+    const out = await readView(s.db, "late", "2026-12-18", async () => {
+      await next().import([row("f", "2026-12-06", -1)]);
+      return "old";
+    });
+    expect(out).toBe("old");
+    expect(await savedAt("late")).toBeUndefined();
+  });
+
+  it("the Inbox, accounts and people lists come from the saved reads and follow writes", async () => {
+    const s = next();
+    const first = await view(s, "inbox");
+    expect(await savedAt("inbox")).toBeDefined();
+    expect(await view(next(), "inbox")).toEqual(first);
+    await warm(next());
+    // No exchange rates here (fetch fails): balances are answered but not kept, so the next read tries again.
+    expect(await savedAt("balances")).toBeUndefined();
+    for (const name of ["subscriptions", "accounts", "people", "rules", "rule-items", "groups", "trips"]) expect(await savedAt(name)).toBeDefined();
+    await next().saveAccount({ name: "Cash", currency: "EUR" } as never);
+    expect((await view(next(), "accounts")).accounts.map((a) => a.name)).toContain("Cash");
   });
 });

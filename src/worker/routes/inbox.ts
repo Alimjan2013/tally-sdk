@@ -3,9 +3,9 @@ import { HTTPException } from "hono/http-exception";
 import { checksNow, pipelineNow } from "../ingest";
 import { JOB, listAlerts, recordJob, setAlertStatus } from "../../core/alerts";
 import { decisionsRequest, readChoice } from "../../core/engine/engine";
-import { priceChanged } from "../../core/ops/decisions";
 import { engineStore, type AppType } from "../context";
 import { route } from "../route";
+import { view } from "../views";
 
 export const inboxRoutes = new Hono<AppType>();
 
@@ -20,32 +20,8 @@ export const inboxRoutes = new Hono<AppType>();
  */
 inboxRoutes.get("/inbox", async (c) => {
   const store = engineStore(c.env);
-  const [suggestions, waiting, recurring, auto, alerts] = await Promise.all([
-    store.suggestionsFor(),
-    store.waitingWithSuggestions(),
-    store.listRecurring(),
-    store.recentAuto(),
-    listAlerts(store.db).catch((e) => (console.error("alerts", e), [])),
-  ]);
-  return c.json({
-    alerts,
-    suggestions,
-    documents: waiting.map(({ receipt: r, suggestions: s }) => ({
-      receiptId: r.receiptId,
-      date: r.date,
-      store: r.store ?? null,
-      total: r.total,
-      currency: r.currency ?? "EUR",
-      kind: r.docKind ?? null,
-      note: r.note ?? null,
-      dueDate: r.dueDate ?? null,
-      items: r.items.length,
-      candidates: s,
-    })),
-    recurring: recurring.filter((r) => r.status === "suggested" || priceChanged(r)).map((r) => ({ ...r, priceChanged: priceChanged(r) })),
-    tracked: recurring.filter((r) => r.status === "active"),
-    auto,
-  });
+  const [saved, alerts] = await Promise.all([view(store, "inbox"), listAlerts(store.db).catch((e) => (console.error("alerts", e), []))]);
+  return c.json({ alerts, ...saved });
 });
 
 // ---------- Alerts: balances that don't add up, jobs that failed ----------
