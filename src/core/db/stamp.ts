@@ -4,7 +4,7 @@
  * from, and the shared core (core.ts) is kept while its stamp matches.
  */
 /** Bump when the projection or report code changes what it builds: every user's read side is rebuilt on next read. */
-export const READ_MODEL_VERSION = 2;
+export const READ_MODEL_VERSION = 3;
 
 /** A stamp of the core: changes whenever a fact, judgment or thing is added, changed, undone or removed. */
 export const STAMP = `concat_ws('|', ${READ_MODEL_VERSION},

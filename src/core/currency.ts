@@ -1,0 +1,20 @@
+/**
+ * Your home currency: the one every total is counted in. Set once with `tell({ currency })` (an ISO 4217
+ * code such as "SEK"); "EUR" until you do. A line in it counts as it is; a line in another currency counts
+ * by what it cost you in your home currency (core/fx.ts, or the bank's own value).
+ */
+import type { Thing } from "./project";
+import type { RawRow } from "./types";
+
+export const DEFAULT_CURRENCY = "EUR";
+export const CURRENCY_CODE = /^[A-Z]{3}$/;
+
+/** The home currency you told tally (a "setting" thing with key "currency"). */
+export function homeCurrency(things: readonly Thing[]): string {
+  const t = things.find((x) => x.type === "setting" && x.key === "currency" && !x.archived);
+  return typeof t?.data.value === "string" && CURRENCY_CODE.test(t.data.value) ? t.data.value : DEFAULT_CURRENCY;
+}
+
+/** A bank line's value in your home currency: the bank's own value, else its amount when it is in your home currency, else not known yet. */
+export const homeValue = (r: Pick<RawRow, "amount" | "currency" | "amountEur">, home: string): number | null =>
+  r.amountEur ?? ((r.currency || home).toUpperCase() === home ? r.amount : null);

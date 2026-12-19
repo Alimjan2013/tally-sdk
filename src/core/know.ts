@@ -10,6 +10,7 @@
  */
 import { rowToAccount, type AccountDef } from "./accounts";
 import { aliasHit } from "./names";
+import { homeCurrency } from "./currency";
 import { namesMatcher, type Know, type Rule } from "./rule-engine";
 import type { Thing } from "./project";
 import { categoryTags } from "./report";
@@ -34,6 +35,7 @@ export function knowFrom(things: Thing[]): Know {
     categories: inList(things, "category").map((t) => [t.data.pattern, t.data.category]),
     savings: inList(things, "savings").map((t) => [t.data.pattern, t.data.account]),
     accounts: accountsFrom(things),
+    currency: homeCurrency(things),
     tags: categoryTags(things),
   };
 }

@@ -96,7 +96,9 @@ The verbs mean the same everywhere: `create` / `update` for things with an id (p
 
 ### What a report says
 
-`report(month)` gives `income`, `spending` (what it cost you: your share of each row, minus paybacks), `grossSpending` (before paybacks), `reimbursements`, `saved` (net into savings and investments), `net` (income minus spending), `byCategory` (largest first) and `needsReview` (how many lines still wait for you; `rows.list()` has them, each with `needsReview: true`). Amounts are plain numbers in EUR, positive in a report; on rows, money out is negative. Moves between your accounts are in none of them.
+**Home currency.** Every total is counted in one currency: `tell({ currency: "SEK" })` (any ISO 4217 code: "EUR", "SEK", "CNY", "USD", ...), "EUR" if you never say. Set it before your first import. A line in your home currency counts as it is (a CSV with no currency column is in your home currency); a line in another currency counts by what it cost you, worked out from your conversions, and otherwise waits for review (`run()` returns how many as `noHomeValue`). `know().currency` reads it back, and the Worker's `GET /api/ledger` and `GET /api/month/:month` include it as `currency`. Rows still call that value `amountEur`, a name from before; it is in your home currency.
+
+`report(month)` gives `income`, `spending` (what it cost you: your share of each row, minus paybacks), `grossSpending` (before paybacks), `reimbursements`, `saved` (net into savings and investments), `net` (income minus spending), `byCategory` (largest first) and `needsReview` (how many lines still wait for you; `rows.list()` has them, each with `needsReview: true`). Amounts are plain numbers in your home currency, positive in a report; on rows, money out is negative. Moves between your accounts are in none of them.
 
 ### Split a cost and settle up
 
@@ -199,7 +201,7 @@ await pg.close();                              // a script that leaves PGlite op
 
 PGlite is not a dependency of the SDK: `bun add @electric-sql/pglite` in your app.
 
-`run()` runs the whole pipeline: EUR values for foreign lines, your rules, transfer matching, waiting receipts, settle-up, the model step and recurring payments. The model step only files rows from your own history unless you give it a model: `createTally({ store, ask: aiAsker({ apiKey }) })` with `aiAsker` from `@is-ali/tally-sdk/worker`.
+`run()` runs the whole pipeline: home-currency values for foreign lines, your rules, transfer matching, waiting receipts, settle-up, the model step and recurring payments. The model step only files rows from your own history unless you give it a model: `createTally({ store, ask: aiAsker({ apiKey }) })` with `aiAsker` from `@is-ali/tally-sdk/worker`.
 
 Entry points:
 

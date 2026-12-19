@@ -97,11 +97,11 @@ describe("headless: what a first-time user gets wrong is said, not swallowed", (
   it("a line in another currency with no EUR value is marked for review, not left out silently", async () => {
     const tally = await setup();
     await tally.import(csv(file("USD"), cols));
-    expect(await tally.run()).toMatchObject({ noEurValue: 1 });
+    expect(await tally.run()).toMatchObject({ noHomeValue: 1 });
     const hotel = (await tally.rows.list()).find((r) => r.name === "Hotel abroad")!;
     expect(hotel).toMatchObject({ needsReview: true, amountEur: null });
     expect(hotel.notes).toMatch(/No EUR value/);
-    expect(await tally.run()).toMatchObject({ noEurValue: 0 });
+    expect(await tally.run()).toMatchObject({ noHomeValue: 0 });
   });
 
   it("an account nobody told tally about is refused", async () => {
@@ -178,5 +178,46 @@ describe("debts.balances: who owes you what, without summing entries by hand", (
     const b = await tally.debts.balances();
     expect(b.map((x) => [x.name, x.owes]).sort()).toEqual([["Liisa", 10], ["Matti", 10]]);
     expect((await tally.report("2026-11"))?.spending).toBe(10);
+  });
+});
+
+describe("home currency: a tally that counts in SEK", () => {
+  it("counts SEK lines as they are, asks about a line in euros, and says SEK everywhere", async () => {
+    const tally = createTally({ store: memoryStore() });
+    await tally.tell({ currency: "SEK", accounts: [{ name: "Kort" }], rules: [{ id: "spend", when: {}, then: { kind: "Spend", category: "Mat" } }] });
+    expect((await tally.know()).currency).toBe("SEK");
+    expect((await tally.accounts.list())[0]).toMatchObject({ name: "Kort", currency: "SEK" });
+    const file = "Datum,Text,Belopp,Valuta\n2026-11-03,ICA Maxi,-245.50,SEK\n2026-11-04,Cafe Paris,-12.00,EUR\n";
+    await tally.import(csv(file, { account: "Kort", date: "Datum", amount: "Belopp", text: "Text", currency: "Valuta" }));
+    expect(await tally.run()).toMatchObject({ noHomeValue: 1 });
+    const rows = await tally.rows.list();
+    expect(rows.find((r) => r.name === "ICA Maxi")).toMatchObject({ amountEur: -245.5 });
+    expect(rows.find((r) => r.name === "Cafe Paris")).toMatchObject({ amountEur: null, needsReview: true });
+    expect(rows.find((r) => r.name === "Cafe Paris")!.notes).toContain("No SEK value");
+    expect((await tally.report("2026-11"))?.spending).toBe(245.5);
+  });
+
+  it("refuses a currency that isn't a three-letter code", async () => {
+    await expect(createTally({ store: memoryStore() }).tell({ currency: "kr" })).rejects.toThrow(/three-letter/);
+  });
+});
+
+describe("home currency: a file with no currency column is in your home currency", () => {
+  it("counts its lines in SEK", async () => {
+    const tally = createTally({ store: memoryStore() });
+    await tally.tell({ currency: "SEK", accounts: [{ name: "Kort" }], rules: [{ id: "spend", when: {}, then: { kind: "Spend", category: "Mat" } }] });
+    await tally.import(csv("Datum,Text,Belopp\n2026-11-03,ICA Maxi,-245.50\n", { account: "Kort", date: "Datum", amount: "Belopp", text: "Text" }));
+    await tally.run();
+    expect((await tally.report("2026-11"))?.spending).toBe(245.5);
+  });
+});
+
+describe("home currency is kept in Postgres too", () => {
+  it("a setting thing passes the schema", async () => {
+    const pg = new PGlite();
+    const tally = createTally({ store: await openPostgres(pgliteDb(pg)) });
+    await tally.tell({ currency: "CNY" });
+    expect((await tally.know()).currency).toBe("CNY");
+    await pg.close();
   });
 });

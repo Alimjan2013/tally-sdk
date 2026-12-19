@@ -30,6 +30,8 @@ export interface Know {
   /** Where an own-account transfer with no other side found went (first match wins). */
   unpaired: Rule[];
   accounts: AccountDef[];
+  /** Your home currency (core/currency.ts): what every amount is counted in. */
+  currency: string;
   /** Categories you keep apart in reports or that are everyday spending (category things). */
   tags?: CategoryTags;
 }

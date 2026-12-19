@@ -21,7 +21,7 @@ export interface CsvColumns {
   notes?: string;
   /** A currency column, or leave it out and give `currencyCode`. */
   currency?: string;
-  /** The currency of every line when the file has no currency column (default EUR). */
+  /** The currency of every line when the file has no currency column (default: your home currency). */
   currencyCode?: string;
   /** How dates are written: "ymd" 2026-11-03 (default), "dmy" 03.11.2026 or 03/11/2026, "mdy" 11/03/2026. */
   dateOrder?: "ymd" | "dmy" | "mdy";
@@ -79,13 +79,13 @@ export function csv(text: string, cols: CsvColumns): RawRow[] {
     const outAmount = cols.amountOut ? toNumber(r[cols.amountOut], decimal) : NaN;
     const amount = Number.isFinite(inn) && inn !== 0 ? inn : Number.isFinite(outAmount) ? -Math.abs(outAmount) : inn;
     if (!date || !Number.isFinite(amount)) continue;
-    const currency = ((cols.currency && r[cols.currency]) || cols.currencyCode || "EUR").toUpperCase();
+    const currency = ((cols.currency && r[cols.currency]) || cols.currencyCode || "").toUpperCase(); // "": your home currency
     const name = r[cols.text] ?? "";
     const base = ["csv", cols.account, date, amount.toFixed(2), currency, name].join("|");
     const n = (seen.get(base) ?? 0) + 1;
     seen.set(base, n);
     const notes = cols.notes ? r[cols.notes]?.trim() || undefined : undefined;
-    out.push({ importId: n === 1 ? base : `${base}|${n}`, account: cols.account, date, name, amount, currency, amountEur: currency === "EUR" ? amount : null, fee: 0, bankType: "", ...(notes ? { notes } : {}) });
+    out.push({ importId: n === 1 ? base : `${base}|${n}`, account: cols.account, date, name, amount, currency, fee: 0, bankType: "", ...(notes ? { notes } : {}) });
   }
   return out;
 }

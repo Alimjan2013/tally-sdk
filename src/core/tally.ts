@@ -11,6 +11,7 @@
  */
 import { acc, accountData, type AccountDef } from "./accounts";
 import { accountsFrom } from "./know";
+import { CURRENCY_CODE, homeCurrency } from "./currency";
 import type { Core, Thing } from "./project";
 import { buildReport, categoryTags, type CategoryAnswer, type MonthReport, type Report } from "./report";
 import type { Rule } from "./rule-engine";
@@ -37,6 +38,8 @@ import type { Change, NewThing, Store } from "./store";
  * deciding. A list you leave out stays as it was.
  */
 export interface Telling {
+  /** Your home currency, an ISO 4217 code ("EUR", "SEK", "CNY", ...): every total is counted in it. Default "EUR". Set it before your first import. */
+  currency?: string;
   /** Your accounts. Only `name` is needed; the rest defaults to an everyday account of yours in EUR. */
   accounts?: (Partial<AccountDef> & Pick<AccountDef, "name">)[];
   /** Categories and what they mean: kept apart from everyday spending, counted as everyday, or an answer tally uses. */
@@ -59,9 +62,11 @@ function tellingChanges(t: Telling, things: Thing[]): Change[] {
   const dropped: Change[] = things
     .filter((x) => x.type === "rule" && !x.archived && lists[x.data.list as keyof typeof lists] && !keep.has(x.key ?? ""))
     .map((x) => ({ op: "setThing", id: x.id, set: { archived: true } }));
+  if (t.currency !== undefined && !CURRENCY_CODE.test(t.currency)) throw new Error(`currency must be a three-letter code like "EUR" (got "${t.currency}")`);
   return [
     ...dropped,
-    ...(t.accounts ?? []).map((a, i) => put({ type: "account", key: a.name, name: a.name, data: accountData(acc({ ledger: true, ...a }), i + 1) })),
+    ...(t.currency ? [put({ type: "setting", key: "currency", name: "Home currency", data: { value: t.currency } })] : []),
+    ...(t.accounts ?? []).map((a, i) => put({ type: "account", key: a.name, name: a.name, data: accountData(acc({ ledger: true, currency: t.currency ?? homeCurrency(things), ...a }), i + 1) })),
     ...(t.categories ?? []).map((c) => {
       const { name, ...data } = typeof c === "string" ? { name: c } : c;
       return put({ type: "category", key: name, name, data });
@@ -195,8 +200,8 @@ export function createTally(o: TallyOptions) {
 
     /**
      * Decide what nobody has decided yet: the whole pipeline (core/pipeline.ts; the model step asks a model only
-     * with `ask`). Amounts are counted in EUR: a line in another currency with no EUR value can't be counted, so
-     * it is marked for review (never left out silently) and listed in `noEurValue`.
+     * with `ask`). Amounts are counted in your home currency: a line in another currency with no value in it can't
+     * be counted, so it is marked for review (never left out silently) and listed in `noHomeValue`.
      */
     async run(only?: { steps?: readonly StepName[]; from?: string | null }) {
       // Transfers are matched over the last 60 days, or from the oldest line imported since the last run when
@@ -206,12 +211,13 @@ export function createTally(o: TallyOptions) {
       const steps = await runPipeline(store, { ...c, ask: o.ask, fetch: o.fetch, ...only, from });
       importedFrom = null;
       const l = await io.load();
+      const home = homeCurrency(l.things);
       const open = l.rows.filter((r) => r.amountEur === null && !l.current("fact", r.id, "review")?.value);
       await io.write(open.flatMap((r): Change[] => [
-        { op: "judge", judgment: { of: r.id, field: "review", value: true, by: "rule", reason: "No EUR value" } },
-        { op: "judge", judgment: { of: r.id, field: "notes", value: [r.notes, `No EUR value for this ${r.origCurrency ?? ""} line: give its EUR amount to count it`].filter(Boolean).join(" · "), by: "rule" } },
+        { op: "judge", judgment: { of: r.id, field: "review", value: true, by: "rule", reason: `No ${home} value` } },
+        { op: "judge", judgment: { of: r.id, field: "notes", value: [r.notes, `No ${home} value for this ${r.origCurrency ?? ""} line: give its ${home} amount to count it`].filter(Boolean).join(" · "), by: "rule" } },
       ]));
-      return { ...steps, noEurValue: open.length };
+      return { ...steps, noHomeValue: open.length };
     },
 
     /** One pipeline step now; with dryRun its changes are worked out and reported, not applied. */

@@ -1,5 +1,5 @@
 /**
- * EUR values for bank lines in another currency. A bank that keeps several currencies (Wise) shows money
+ * Home-currency values (core/currency.ts; EUR in the examples below) for bank lines in another currency. A bank that keeps several currencies (Wise) shows money
  * converted into a currency and then spent or sent from it: "Converted 300.00 EUR to 2,153.69 CNY (fee: 1.40 EUR)"
  * on the EUR account, then lines in CNY on the CNY account. What a CNY line cost you is the euros that bought
  * that CNY, taken first in, first out: each conversion is a lot (the CNY it bought, the euros it took less its
@@ -9,9 +9,11 @@
  * Nothing is guessed: a line that needs CNY tally has no record of buying (no conversion, or money in from
  * somewhere else) keeps no EUR value and waits for review. Values are worked out again on every run from all
  * the lines, so a conversion that arrives late corrects them; a value you set yourself is kept.
- * The value is a judgment (field "eur"): the fact stays as the bank sent it.
+ * The value is a judgment (field "eur", the name it had when tally only counted euros; it holds your home
+ * currency): the fact stays as the bank sent it.
  */
 import { r2 } from "./util";
+import { DEFAULT_CURRENCY, homeCurrency } from "./currency";
 import { judge, type Loaded } from "./view";
 import type { Change } from "./store";
 import type { StepContext } from "./steps/context";
@@ -20,7 +22,7 @@ import type { Fact } from "./project";
 export const CONVERSION = /\bconverted ([\d,.]+) ([a-z]{3}) to ([\d,.]+) ([a-z]{3})\b/i;
 const num = (s: string) => Number(s.replace(/,/g, ""));
 const EPS = 0.005;
-const currencyOf = (f: Fact) => (f.data.origCurrency ?? "EUR").toUpperCase();
+const currencyOf = (f: Fact, home: string) => (f.data.origCurrency ?? home).toUpperCase();
 
 interface Lot {
   date: string;
@@ -35,7 +37,7 @@ type Step =
   | { at: 2 | 3; date: string; f: Fact; qty: number }; // other money in (2), money out (3)
 
 /** For each line in another currency: the EUR value its conversions give it, or null when they don't. */
-export function foreignValues(facts: Fact[], known: (f: Fact) => number | null): Map<string, number | null> {
+export function foreignValues(facts: Fact[], known: (f: Fact) => number | null, home = DEFAULT_CURRENCY): Map<string, number | null> {
   const byPool = new Map<string, Step[]>();
   const add = (f: Fact, cur: string, s: Step) => {
     const key = `${f.account}|${cur}`;
@@ -43,17 +45,17 @@ export function foreignValues(facts: Fact[], known: (f: Fact) => number | null):
   };
   for (const f of facts) {
     if (f.type !== "bank") continue;
-    const cur = currencyOf(f);
+    const cur = currencyOf(f, home);
     const m = CONVERSION.exec(f.data.bankText ?? "");
-    if (cur === "EUR") {
-      // A conversion out of euros: the euros that left, less the fee (it has its own row).
-      if (m && f.amount != null && f.amount < 0 && m[2].toUpperCase() === "EUR")
+    if (cur === home) {
+      // A conversion out of your home currency: what left, less the fee (it has its own row).
+      if (m && f.amount != null && f.amount < 0 && m[2].toUpperCase() === home)
         add(f, m[4].toUpperCase(), { at: 0, date: f.date, lot: { date: f.date, qty: num(m[3]), eur: r2(-f.amount - Number(f.data.fee ?? 0)) } });
       continue;
     }
     const amount = f.data.origAmount;
     if (amount == null) continue;
-    if (m && amount > 0 && m[2].toUpperCase() === "EUR" && m[4].toUpperCase() === cur) add(f, cur, { at: 1, date: f.date, f, bought: num(m[3]) });
+    if (m && amount > 0 && m[2].toUpperCase() === home && m[4].toUpperCase() === cur) add(f, cur, { at: 1, date: f.date, f, bought: num(m[3]) });
     else add(f, cur, { at: amount > 0 ? 2 : 3, date: f.date, f, qty: Math.abs(amount) });
   }
 
@@ -97,7 +99,8 @@ export function foreignValues(facts: Fact[], known: (f: Fact) => number | null):
 
 /** The value step: an "eur" judgment for each line whose worked-out value changed (one decision each). */
 export function valueStep(l: Loaded, ctx: Pick<StepContext, "id">) {
-  const values = foreignValues(l.core.facts, (f) => f.amount ?? (l.current("fact", f.id, "eur")?.by === "you" ? l.current("fact", f.id, "eur")!.value : null));
+  const home = homeCurrency(l.core.things);
+  const values = foreignValues(l.core.facts, (f) => f.amount ?? (l.current("fact", f.id, "eur")?.by === "you" ? l.current("fact", f.id, "eur")!.value : null), home);
   const out = { valued: 0, changed: 0, noValue: 0 };
   const changes: Change[][] = [];
   for (const f of l.core.facts) {
@@ -117,7 +120,7 @@ export function valueStep(l: Loaded, ctx: Pick<StepContext, "id">) {
         by: "transfer",
         batch: ctx.id(),
         confidence: eur == null ? null : 1,
-        reason: eur == null ? `No conversion into ${currencyOf(f)} covers this line` : `What the ${currencyOf(f)} cost when you converted it`,
+        reason: eur == null ? `No conversion into ${currencyOf(f, home)} covers this line` : `What the ${currencyOf(f, home)} cost when you converted it`,
       }),
     ]);
   }

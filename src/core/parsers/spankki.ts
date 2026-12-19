@@ -43,7 +43,6 @@ export function parseSPankki(text: string): RawRow[] {
       name,
       amount,
       currency: "EUR",
-      amountEur: amount,
       fee: 0,
       bankType: amount > 0 ? "IN" : "OUT",
     });

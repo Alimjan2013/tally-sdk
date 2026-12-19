@@ -34,7 +34,7 @@ describe("rules as data give the same decisions as the code they replaced", () =
             for (const notes of notesList)
               for (const amount of amounts)
                 for (const currency of currencies) {
-                  const r = { importId: `x${n}`, account, date: "2026-11-02", name, amount, currency, amountEur: n % 7 === 0 ? null : amount, fee: 0, bankType, notes } as unknown as RawRow;
+                  const r = { importId: `x${n}`, account, date: "2026-11-02", name, amount, currency, amountEur: currency !== "EUR" && n % 7 === 0 ? null : amount, fee: 0, bankType, notes } as unknown as RawRow;
                   const want = legacy.classify(r, p as legacy.Profile);
                   const got = classify(r, knows.get(p)!);
                   if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`differs for ${JSON.stringify(r)} with ${JSON.stringify(p)}:\n new ${JSON.stringify(got)}\n old ${JSON.stringify(want)}`);

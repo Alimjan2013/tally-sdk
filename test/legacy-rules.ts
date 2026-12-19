@@ -153,7 +153,7 @@ export function classify(r: RawRow, p: Profile, accounts?: AccountDef[]): Ledger
   return {
     ...r,
     amount,
-    amountEur: dec.amount !== undefined && r.amountEur !== null ? (r.amountEur * dec.amount) / r.amount : r.amountEur,
+    amountEur: dec.amount !== undefined && r.amountEur != null ? (r.amountEur * dec.amount) / r.amount : (r.amountEur ?? null),
     kind,
     category: dec.category ?? null,
     ...(to ? { to } : {}),

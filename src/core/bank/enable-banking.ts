@@ -218,7 +218,6 @@ export async function toRawRow(t: EbTransaction, account: Account): Promise<RawR
     name,
     amount,
     currency,
-    amountEur: currency === "EUR" ? amount : null,
     fee: 0,
     // A bank's own fee line says so in its reference (Wise: "FEE-TRANSFER-…", "FEE-BALANCE-…"), even when the
     // counterparty (the bank itself) becomes the name; the statement CSV has it as the type FEE.
