@@ -5,8 +5,13 @@
  * Neon Auth, so the session cookie belongs to tally's domain (no third-party cookies).
  * Every other API call is let in with either
  *   - a signed-in session whose email is in ALLOWED_EMAILS, or
- *   - the API token (Authorization: Bearer ...), kept for the iPhone Shortcut and scripts.
- * Without NEON_AUTH_URL nothing changes: the API token is the only way in, as before.
+ *   - the API token (Authorization: Bearer ...), kept for the iPhone Shortcut and scripts, or
+ *   - a token session: a browser that gave the API token once to POST /api/session gets an HttpOnly cookie
+ *     instead, so the token itself never sits where page scripts can read it.
+ * Without NEON_AUTH_URL the API token (header or token session) is the only way in.
+ *
+ * Cookies alone never let in a write from another origin (see crossOrigin): a sibling subdomain counts as the
+ * same "site" for SameSite, so SameSite by itself doesn't stop it.
  */
 import type { Context, Next } from "hono";
 
@@ -67,11 +72,67 @@ export async function sessionUser(env: AuthEnv, cookie: string | null, f: typeof
 
 export type Who = { by: "token" } | { by: "session"; user: SessionUser } | null;
 
-/** Who is calling: the API token, an allowed signed-in user, or nobody. */
+/** The token session's cookie. __Host-: only this exact host, Secure, Path=/ (a subdomain can't set or read it). */
+export const TOKEN_COOKIE = "__Host-tally-session";
+/** How long a token session lasts before the API token has to be given again. */
+export const TOKEN_SESSION_DAYS = 30;
+
+const b64url = (b: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+async function sign(secret: string, msg: string): Promise<string> {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return b64url(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`tally-session:${msg}`)));
+}
+
+/**
+ * Set-Cookie for a token session: "<expiry>.<HMAC of the expiry, keyed by the API token>". Nothing is stored, and the
+ * token can't be read back from it. Changing API_TOKEN ends every token session at once.
+ */
+export async function tokenSessionCookie(env: Pick<AuthEnv, "API_TOKEN">, now = Date.now()): Promise<string> {
+  const exp = String(Math.floor(now / 1000) + TOKEN_SESSION_DAYS * 86400);
+  const value = `${exp}.${await sign(env.API_TOKEN, exp)}`;
+  return `${TOKEN_COOKIE}=${value}; Path=/; Max-Age=${TOKEN_SESSION_DAYS * 86400}; HttpOnly; Secure; SameSite=Strict`;
+}
+/** Set-Cookie that ends a token session. */
+export const clearTokenSessionCookie = `${TOKEN_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict`;
+
+function cookieValue(header: string | null, name: string): string | null {
+  for (const part of (header ?? "").split(";")) {
+    const i = part.indexOf("=");
+    if (i > 0 && part.slice(0, i).trim() === name) return part.slice(i + 1).trim();
+  }
+  return null;
+}
+
+/** True when the request carries a token session that this API token signed and that hasn't run out. */
+export async function hasTokenSession(env: Pick<AuthEnv, "API_TOKEN">, req: Request, now = Date.now()): Promise<boolean> {
+  const v = env.API_TOKEN ? cookieValue(req.headers.get("cookie"), TOKEN_COOKIE) : null;
+  const m = v && /^(\d{1,12})\.([\w-]{20,})$/.exec(v);
+  if (!m || Number(m[1]) * 1000 <= now) return false;
+  return sameSecret(m[2]!, await sign(env.API_TOKEN, m[1]!));
+}
+
+const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
+/**
+ * A write sent by a page on another origin (a sibling subdomain included). Browsers send Origin on every
+ * cross-origin and every POST/PUT/PATCH/DELETE request; Sec-Fetch-Site is the fallback. A request with
+ * neither isn't from a browser page, so it has no browser cookies to abuse.
+ */
+export function crossOriginWrite(req: Request): boolean {
+  if (SAFE.has(req.method)) return false;
+  const origin = req.headers.get("origin");
+  if (origin) return origin !== new URL(req.url).origin;
+  const site = req.headers.get("sec-fetch-site");
+  return !!site && site !== "same-origin" && site !== "none";
+}
+
+/** Who is calling: the API token (header or token session), an allowed signed-in user, or nobody. */
 export async function whoIsCalling(env: AuthEnv, req: Request, f?: typeof fetch): Promise<Who> {
   const h = req.headers.get("Authorization") ?? "";
   const token = h.startsWith("Bearer ") ? h.slice(7).trim() : "";
   if (token && env.API_TOKEN && (await sameSecret(token, env.API_TOKEN))) return { by: "token" };
+  // Everything below is a cookie, which the browser adds on its own: never for another origin's writes.
+  if (crossOriginWrite(req)) return null;
+  if (await hasTokenSession(env, req)) return { by: "token" };
   if (!authEnabled(env)) return null;
   const user = await sessionUser(env, req.headers.get("cookie"), f);
   if (!user) return null;
@@ -116,9 +177,17 @@ export async function proxyAuth(env: AuthEnv, req: Request, path: string, f: typ
     if (key === "set-cookie" || key === "content-length" || key === "content-encoding" || key.startsWith("access-control-")) continue;
     out.append(k, v);
   }
-  for (const c of getSetCookies(res.headers)) out.append("set-cookie", c.replace(/;\s*domain=[^;]*/i, ""));
+  for (const c of getSetCookies(res.headers)) out.append("set-cookie", hardenCookie(c));
   if (path === "/sign-out") cache.clear();
   return new Response(res.body, { status: res.status, headers: out });
+}
+
+/** A Neon Auth cookie as tally's own: no Domain (this host only), and never readable by page scripts or sent over http. */
+function hardenCookie(c: string): string {
+  let out = c.replace(/;\s*domain=[^;]*/i, "");
+  if (!/;\s*httponly/i.test(out)) out += "; HttpOnly";
+  if (!/;\s*secure/i.test(out)) out += "; Secure";
+  return out;
 }
 
 function getSetCookies(h: Headers): string[] {
