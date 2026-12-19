@@ -65,8 +65,10 @@ export async function write(db: Db, changes: Change[]): Promise<void> {
   cache.delete(db);
 }
 
+import { groupsIO } from "./groups";
+
 /** The same reads and writes as a Store (for the pipeline): writes forget the cached core. */
-export const dbStore = (db: Db): Store => ({ load: async () => (await load(db)).core, apply: (changes) => write(db, changes) });
+export const dbStore = (db: Db): Store => ({ load: async () => (await load(db)).core, apply: (changes) => write(db, changes), groups: groupsIO(db) });
 
 /** Tests set this (test/helpers/setup.ts): a shared core must never be changed in place, so there it can't be. */
 function freezeInTests<T>(o: T): T {

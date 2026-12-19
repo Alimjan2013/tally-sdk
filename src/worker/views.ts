@@ -52,7 +52,7 @@ const builders = {
     const [trips, joint, l] = await Promise.all([store.trips.list(debts, people), store.people.joint(), load(store.db)]);
     const named = new Set(debts.map((d) => d.txnId));
     const unassigned = l.rows
-      .filter((t) => t.kind === "Move" && t.to === "person" && !named.has(t.id))
+      .filter((t) => t.kind === "Move" && t.to === "person" && !named.has(t.id) && !l.current("fact", t.id, "shared")?.value)
       .slice(0, 50)
       .map(({ id, date, name, amountHome }) => ({ id, date, name, amountHome }));
     return { people, balances: balances(people, debts), unassigned, trips, joint };

@@ -166,6 +166,8 @@ export function settleStep(l: Loaded, ctx: Pick<StepContext, "id" | "today">): {
     if (j.subjectType === "person" && j.field === "debt" && !j.undone && j.value?.txn) touched.add(j.value.txn);
     if (j.subjectType === "fact" && j.by === "settle" && j.undone) touched.add(j.subjectId);
     if (j.subjectType === "fact" && j.by === "you" && j.batch && !j.undone) yours.add(j.subjectId);
+    // A row in a shared event belongs to the event (core/steps/groups.ts), not to one person's balance.
+    if (j.subjectType === "fact" && j.field === "shared" && !j.undone && l.current("fact", j.subjectId, "shared")?.value) touched.add(j.subjectId);
   }
   const since = addDays(ctx.today, -150);
   const accounts = accountsFrom(l.things);

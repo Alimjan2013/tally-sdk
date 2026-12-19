@@ -53,11 +53,20 @@ export type Change =
   | { op: "setThing"; id: string; set: { name?: string; data?: Record<string, unknown>; archived?: boolean } }
   | { op: "removeThing"; id: string };
 
+import type { GroupLink, GroupState, NewGroupPayment } from "./steps/groups";
+
 export interface Store {
   /** One user's whole core, judgments in the order they were made. */
   load(): Promise<Core>;
   /** Apply the changes in order, in one transaction: all or nothing. */
   apply(changes: Change[]): Promise<void>;
+  /** Shared events, when the store keeps them (Postgres): read for the "groups" step, and its links written back. */
+  groups?: GroupsIO;
+}
+
+export interface GroupsIO {
+  load(): Promise<GroupState[]>;
+  save(links: GroupLink[], created: NewGroupPayment[]): Promise<void>;
 }
 
 const round3 = (n: number | null | undefined) => (n == null ? null : Math.round(n * 1000) / 1000);

@@ -50,7 +50,7 @@ describe("one ingest path", () => {
     expect(saved).toMatchObject({ created: 1, from: "2026-11-02", summary: { decided: 1 } });
     expect((await store.rows.list({ from: "2026-11-01", to: "2026-11-30" }))[0]).toMatchObject({ category: "Groceries & Food" });
     const linked = await linkImported({ store }, saved.from);
-    expect(Object.keys(linked)).toEqual(["rules", "transfers", "receipts", "settle", "model", "recurring"]);
+    expect(Object.keys(linked)).toEqual(["rules", "transfers", "receipts", "groups", "settle", "model", "recurring"]);
     const again = await ingest({ store }, [raw("a", "2026-11-02", "Prisma", -5)]);
     expect(again).toMatchObject({ created: 0 });
     expect(again).not.toHaveProperty("model");

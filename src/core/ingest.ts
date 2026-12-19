@@ -51,7 +51,7 @@ export async function ingestRows(deps: IngestDeps, raw: RawRow[], opts: { closin
 /** Second half: the rest of the pipeline, matching transfers from a few days before `from`. */
 export function linkImported(deps: IngestDeps, from: string | null, opts: { engine?: boolean } = {}) {
   // The other side of a transfer can be a few days earlier. The model, settle-up and recurring steps only run when rows came in.
-  const steps: StepName[] = ["rules", ...(from ? (["transfers"] as const) : []), "receipts", ...(opts.engine === false ? [] : (["settle", "model", "recurring"] as const))];
+  const steps: StepName[] = ["rules", ...(from ? (["transfers"] as const) : []), "receipts", ...(opts.engine === false ? [] : (["groups", "settle", "model", "recurring"] as const))];
   return runPipeline(dbStore(deps.store.db), { fetch: deps.store.fetch, from: from ? daysBefore(from, 5) : null, ask: deps.ask, steps });
 }
 

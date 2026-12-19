@@ -89,6 +89,7 @@ export const isExchange = (t: KindOf) => t.kind === "Move" && !!t.to && t.to ===
 /** Money put into (or taken out of) a savings or investment account. */
 export const isSaving = (t: KindOf) => t.kind === "Move" && !!t.to && t.to !== PERSON && t.to !== t.account;
 /** Money between you and a person: paying back, lending, being paid back. */
+export const isWithPerson = (t: KindOf) => t.kind === "Move" && t.to === PERSON;
 
 /**
  * What the row means for you: amount × share for Spend, Earn and savings, else 0. Rounded to whole cents
