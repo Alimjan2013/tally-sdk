@@ -24,7 +24,7 @@ describe("splitting a cost", () => {
     expect(splitParts(100, [{ personId: "a", weight: 1 }, { personId: "b", weight: 1 }], 1)).toEqual({
       parts: [{ personId: "a", weight: 1, amount: 33.33 }, { personId: "b", weight: 1, amount: 33.33 }],
       mine: 33.34,
-      share: 0.3334,
+      share: 0.3334, // 33.34 / 100
     });
     expect(splitParts(4000, [{ personId: "a", weight: 2 }, { personId: "b", weight: 1 }], 1).parts.map((p) => p.amount)).toEqual([2000, 1000]);
   });
@@ -303,5 +303,21 @@ describe("splitParts refuses weights it can't share by", () => {
     expect(() => splitParts(10, [{ personId: "a", weight: 0 }], 0)).toThrow(/weight/);
     expect(() => splitParts(10, [{ personId: "a", weight: Number.NaN }], 1)).toThrow(/weight/);
     expect(() => splitParts(10, [{ personId: "a", weight: -1 }], 1)).toThrow(/weight/);
+  });
+});
+
+describe("a split row adds up to the cent", () => {
+  it("your part (myAmount from the share) plus everyone's parts is the row, for many rows", () => {
+    let seed = 11;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let k = 0; k < 3000; k++) {
+      const total = -Math.round((rnd() * 2900 + 100) * 100) / 100;
+      const people = Array.from({ length: 2 + Math.floor(rnd() * 3) }, (_, i) => ({ personId: `p${i}`, weight: 1 + Math.floor(rnd() * 3) }));
+      const { parts, share } = splitParts(total, people, 1);
+      const mine = myAmount({ kind: "Spend", amountEur: total, share } as never);
+      expect(Math.round(mine * 100) + parts.reduce((s, p) => s + Math.round(p.amount * 100), 0)).toBe(-Math.round(-total * 100));
+    }
+    const r = splitParts(-2950.48, [{ personId: "a", weight: 1 }, { personId: "b", weight: 1 }], 1);
+    expect(myAmount({ kind: "Spend", amountEur: -2950.48, share: r.share } as never)).toBe(-983.5);
   });
 });

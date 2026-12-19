@@ -85,6 +85,8 @@ Besides the loop above (`tell`, `import`, `run`, `report`, `undo`, plus `step` f
 | `tally.recurring` | `list()`, `set(id, change)` |
 | `tally.decisions` | `suggestions()`, `recent()`, `undo(decisionId)` |
 
+The verbs mean the same everywhere: `create` / `update` for things with an id (people, trips, groups); `save` adds or replaces by its name or merchant (accounts, categories, rules, receipts); `add` writes an entry in a ledger (a debt); `remove` takes something back and can be restored or undone (a receipt, a debt entry); `delete` makes it gone (a trip, a rule).
+
 ### Rules in short
 
 - `when`: every field that is set must hold; `{}` matches every line, money in too, so a catch-all for spending says `direction: "out"`. Fields: `name` (regex on the bank text, any case), `direction` (`"in"` or `"out"`), `account`, `notesIncludes` / `notesIs` (the `notes` column), `currencyNot`.
