@@ -201,7 +201,10 @@ export async function addMember(db: Db, eventId: string, name: string, by: strin
   const [pos] = await db.query("select coalesce(max(pos), -1) + 1 as p, count(*)::int as n from group_members where event_id = $1", [eventId]);
   if (pos.n >= MAX_MEMBERS) throw new GroupError(`an event has at most ${MAX_MEMBERS} people`);
   await db.transaction([
-    { text: "insert into group_members (event_id, id, name, is_owner, person_id, pos) values ($1, $2, $3, $4, $5, $6)", params: [eventId, id, n, !!o.isOwner, o.personId ?? null, Number(pos.p)] },
+    // A guest may only write the columns the page uses (migration 0006), so the owner's ones go in only when set.
+    o.isOwner || o.personId
+      ? { text: "insert into group_members (event_id, id, name, is_owner, person_id, pos) values ($1, $2, $3, $4, $5, $6)", params: [eventId, id, n, !!o.isOwner, o.personId ?? null, Number(pos.p)] }
+      : { text: "insert into group_members (event_id, id, name, pos) values ($1, $2, $3, $4)", params: [eventId, id, n, Number(pos.p)] },
     log(eventId, by, "member.add", { id, name: n }),
   ]);
   return id;
@@ -229,7 +232,9 @@ export async function addCost(db: Db, eventId: string, input: CostInput, by: str
   if (input.date != null && !DAY.test(input.date)) throw new GroupError("date must be YYYY-MM-DD");
   const id = crypto.randomUUID();
   await db.transaction([
-    { text: "insert into group_costs (event_id, id, title, cents, paid_by, split, date, fact_id, added_by) values ($1, $2, $3, $4, $5, $6, coalesce($7::date, current_date), $8, $9)", params: [eventId, id, title, input.cents, input.paidBy, JSON.stringify(input.split), input.date ?? null, o.factId ?? null, by] },
+    o.factId
+      ? { text: "insert into group_costs (event_id, id, title, cents, paid_by, split, date, fact_id, added_by) values ($1, $2, $3, $4, $5, $6, coalesce($7::date, current_date), $8, $9)", params: [eventId, id, title, input.cents, input.paidBy, JSON.stringify(input.split), input.date ?? null, o.factId, by] }
+      : { text: "insert into group_costs (event_id, id, title, cents, paid_by, split, date, added_by) values ($1, $2, $3, $4, $5, $6, coalesce($7::date, current_date), $8)", params: [eventId, id, title, input.cents, input.paidBy, JSON.stringify(input.split), input.date ?? null, by] },
     log(eventId, by, "cost.add", { id, title, cents: input.cents }),
   ]);
   return id;
@@ -268,7 +273,9 @@ export async function addPayment(db: Db, eventId: string, p: { from: string; to:
   if (!Number.isInteger(p.cents) || p.cents <= 0 || p.cents > 100_000_000) throw new GroupError("cents must be a whole number above 0");
   const id = crypto.randomUUID();
   await db.transaction([
-    { text: "insert into group_payments (event_id, id, from_member, to_member, cents, fact_id, added_by) values ($1, $2, $3, $4, $5, $6, $7)", params: [eventId, id, p.from, p.to, p.cents, o.factId ?? null, by] },
+    o.factId
+      ? { text: "insert into group_payments (event_id, id, from_member, to_member, cents, fact_id, added_by) values ($1, $2, $3, $4, $5, $6, $7)", params: [eventId, id, p.from, p.to, p.cents, o.factId, by] }
+      : { text: "insert into group_payments (event_id, id, from_member, to_member, cents, added_by) values ($1, $2, $3, $4, $5, $6)", params: [eventId, id, p.from, p.to, p.cents, by] },
     log(eventId, by, "payment.add", { id, ...p }),
   ]);
   return id;

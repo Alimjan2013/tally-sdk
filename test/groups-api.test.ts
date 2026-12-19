@@ -10,6 +10,7 @@ import api from "../src/worker/api";
 import { GUEST_WRITES_PER_HOUR, shareRoutes } from "../src/worker/routes/share";
 import { neonStore } from "../src/core/db/neon-store";
 import { myAmount } from "../src/core/report";
+import { OWNER_ID } from "../src/core/db/client";
 
 const env = { DATABASE_URL: "postgres://x", API_TOKEN: "t", SHARE_ORIGINS: "https://split.test" } as any;
 const owner = (method = "GET", body?: unknown) => ({ method, headers: { Authorization: "Bearer t", "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -115,6 +116,14 @@ describe("shared event API", () => {
     const row = (await neonStore(h.db).rows.list({ from: "0001-01-01", to: "9999-12-31" })).find((t: any) => t.id === fact)!;
     // 5 of this row plus 30 of Bea's groceries (the guest's Fuel claim has no real bank row, so it doesn't count).
     expect(myAmount(row)).toBe(-35);
+    // A friend's new cost you share moves your part on that row right away (no import needed).
+    await h.db.root.query("delete from group_log where action = 'x'");
+    const t = (await j(await api.request(`/events/${event}/links`, owner("POST", {}), env))).body.token;
+    expect((await shareRoutes.request("/costs", guest(t, "POST", { title: "Boat", cents: 1000, paidBy: p3, split: { by: "weights", weights: { [me]: 1, [p3]: 1 } } }), env)).status).toBe(200);
+    await new Promise((r) => setTimeout(r, 1500));
+    // Read with a fresh connection: this test's own one keeps the core it loaded before.
+    const after = (await neonStore(h.db.as(OWNER_ID)).rows.list({ from: "0001-01-01", to: "9999-12-31" })).find((t: any) => t.id === fact)!;
+    expect(myAmount(after)).toBe(-40);
     // The same row can't be a second cost; money in can't be a cost.
     expect((await api.request(`/events/${event}/costs`, owner("POST", { factId: fact, split: { by: "weights", weights: { [me]: 1 } } }), env)).status).toBe(400);
   });

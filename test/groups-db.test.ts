@@ -50,6 +50,27 @@ describe("share links", () => {
 });
 
 describe("a shared event's costs", () => {
+  it("the database itself keeps a guest to the page's columns, off bank rows, and inside its event", async () => {
+    const { db, event, other } = await setup();
+    const g = asGuest(db.root, OWNER_ID, event);
+    const [me, p2] = (await loadGroup(db, event)).members.map((m) => m.id);
+    const stranger = (await loadGroup(db, other)).members[1].id;
+    // The owner's columns: not writable by a guest, whatever the route does.
+    await expect(g.query("update group_members set is_owner = true where id = $1", [p2])).rejects.toThrow(/permission denied/);
+    await expect(g.query("update group_members set person_id = gen_random_uuid() where id = $1", [p2])).rejects.toThrow(/permission denied/);
+    await expect(g.query("insert into group_costs (event_id, title, cents, paid_by, split, fact_id) values ($1, 'x', 100, $2, '{}', gen_random_uuid())", [event, p2])).rejects.toThrow(/permission denied/);
+    // A cost that is the owner's bank row: a guest's update changes nothing.
+    const cost = await addCost(db, event, { title: "Villa", cents: 30000, paidBy: me, split: { by: "weights", weights: { [me]: 1, [p2]: 1 } } }, null, { factId: crypto.randomUUID() });
+    expect(await g.query("update group_costs set cents = 1 where id = $1 returning id", [cost])).toEqual([]);
+    expect((await loadGroup(db, event)).costs[0].cents).toBe(30000);
+    // A payer from another event is refused by the database, even for the owner.
+    await expect(db.query("insert into group_costs (event_id, title, cents, paid_by, split) values ($1, 'x', 100, $2, '{}')", [event, stranger])).rejects.toThrow(/foreign key/);
+    // The page's own writes still work.
+    await addCost(g, event, { title: "Food", cents: 600, paidBy: p2, split: { by: "weights", weights: { [me]: 1, [p2]: 1 } } }, p2);
+    await addPayment(g, event, { from: p2, to: me, cents: 300 }, p2);
+    await addMember(g, event, "Mika", p2);
+  });
+
   it("adds, edits and deletes costs with a log, and settles", async () => {
     const { db, event } = await setup();
     const g = asGuest(db.root, OWNER_ID, event);
