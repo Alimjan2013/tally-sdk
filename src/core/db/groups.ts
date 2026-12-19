@@ -104,12 +104,12 @@ export async function resolveShare(root: Db, token: string): Promise<SharedEvent
 }
 
 /** A new link for an event (owner only). Returns the secret once; it can't be read back. */
-export async function createShareLink(owner: Db, eventId: string, o: { expiresAt?: string | null; canEdit?: boolean } = {}): Promise<string> {
+export async function createShareLink(owner: Db, eventId: string, o: { expiresAt?: string | null; canEdit?: boolean; scansPerWeek?: number } = {}): Promise<string> {
   const token = newShareToken();
   // A new link of a locked event is locked too.
   await owner.query(
-    "insert into event_links (event_id, token_hash, can_edit, expires_at) values ($1, $2, coalesce($3::boolean, not exists (select 1 from event_links where event_id = $1 and revoked_at is null and not can_edit)), $4)",
-    [eventId, await hashToken(token), o.canEdit ?? null, o.expiresAt ?? null],
+    "insert into event_links (event_id, token_hash, can_edit, expires_at, scans_per_week) values ($1, $2, coalesce($3::boolean, not exists (select 1 from event_links where event_id = $1 and revoked_at is null and not can_edit)), $4, coalesce($5::int, 10))",
+    [eventId, await hashToken(token), o.canEdit ?? null, o.expiresAt ?? null, o.scansPerWeek ?? null],
   );
   return token;
 }
@@ -126,9 +126,30 @@ export async function lockShareLinks(owner: Db, eventId: string, locked: boolean
   return rows.length;
 }
 
-export async function shareLinks(owner: Db, eventId: string): Promise<{ created: string; expiresAt: string | null; canEdit: boolean }[]> {
-  const rows = await owner.query("select created_at, expires_at, can_edit from event_links where event_id = $1 and revoked_at is null and (expires_at is null or expires_at > now()) order by created_at desc", [eventId]);
-  return rows.map((r) => ({ created: new Date(r.created_at).toISOString(), expiresAt: r.expires_at ? new Date(r.expires_at).toISOString() : null, canEdit: !!r.can_edit }));
+export async function shareLinks(owner: Db, eventId: string): Promise<{ created: string; expiresAt: string | null; canEdit: boolean; scansPerWeek: number }[]> {
+  const rows = await owner.query("select created_at, expires_at, can_edit, scans_per_week from event_links where event_id = $1 and revoked_at is null and (expires_at is null or expires_at > now()) order by created_at desc", [eventId]);
+  return rows.map((r) => ({ created: new Date(r.created_at).toISOString(), expiresAt: r.expires_at ? new Date(r.expires_at).toISOString() : null, canEdit: !!r.can_edit, scansPerWeek: Number(r.scans_per_week) }));
+}
+
+// ---------- receipt scans from a link ----------
+
+/** Take one receipt scan from the link's weekly allowance (and the owner's daily one), as tally_guest. */
+export async function useShareScan(root: Db, token: string, ownerPerDay: number): Promise<{ allowed: boolean; used: number; perWeek: number }> {
+  const [, rows] = await root.batch([{ text: "set local role tally_guest" }, { text: "select * from use_share_scan($1, $2)", params: [await hashToken(token), ownerPerDay] }]);
+  const r = rows?.[0] ?? {};
+  return { allowed: !!r.allowed, used: Number(r.used ?? 0), perWeek: Number(r.per_week ?? 0) };
+}
+
+/** Scans the link has left this week. */
+export async function shareScansLeft(root: Db, token: string): Promise<number> {
+  const [, rows] = await root.batch([{ text: "set local role tally_guest" }, { text: "select share_scans_left($1) as n", params: [await hashToken(token)] }]);
+  return Number(rows?.[0]?.n ?? 0);
+}
+
+/** Receipt scans friends made in the event over the last 7 days (owner). */
+export async function scansThisWeek(owner: Db, eventId: string): Promise<number> {
+  const [r] = await owner.query("select count(*)::int as n from share_scans where event_id = $1 and at > now() - interval '7 days'", [eventId]);
+  return r.n;
 }
 
 // ---------- reading ----------

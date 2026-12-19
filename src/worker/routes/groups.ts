@@ -5,7 +5,7 @@
 import { Hono, type Context } from "hono";
 import {
   addCost, addMember, addPayment, createShareLink, deleteCost, deletePayment, GroupError, loadGroup, lockShareLinks,
-  linkRow, removeMember, renameMember, revokeShareLinks, setMember, shareLinks, startGroup, updateCost,
+  linkRow, removeMember, scansThisWeek, renameMember, revokeShareLinks, setMember, shareLinks, startGroup, updateCost,
 } from "../../core/db/groups";
 import { load } from "../../core/db/core";
 import { neonStore } from "../../core/db/neon-store";
@@ -51,7 +51,7 @@ async function bankRow(db: Db, factId: string, sign: 1 | -1) {
 route(groupRoutes, "get", "/events/:id/group", { ids }, async (c, _in, id) => {
   const db = await ownerEvent(c, id);
   const has = await db.query("select 1 from group_members where event_id = $1 limit 1", [id]);
-  return { group: has.length ? await loadGroup(db, id) : null, links: await shareLinks(db, id) };
+  return { group: has.length ? await loadGroup(db, id) : null, links: await shareLinks(db, id), scansThisWeek: await scansThisWeek(db, id) };
 });
 
 /** POST /api/events/:id/group {ownerName, count} -> share the event: you plus count - 1 people friends rename. */
@@ -69,7 +69,7 @@ route(groupRoutes, "post", "/events/:id/group", {
 });
 
 /**
- * POST /api/events/:id/links {days?} -> {token}: a new link (shown once; only its hash is kept).
+ * POST /api/events/:id/links {days?, scansPerWeek?} -> {token}: a new link (shown once; only its hash is kept).
  * The page opens it as <share page>#<token>, so the secret never travels in a URL path or a log.
  */
 route(groupRoutes, "post", "/events/:id/links", {
@@ -77,12 +77,14 @@ route(groupRoutes, "post", "/events/:id/links", {
   body: (raw: any) => {
     const days = raw?.days ?? null;
     if (days != null && (!Number.isInteger(days) || days < 1 || days > 365)) return "days must be 1 to 365";
-    return { days: days as number | null };
+    const scans = raw?.scansPerWeek ?? null;
+    if (scans != null && (!Number.isInteger(scans) || scans < 0 || scans > 100)) return "scansPerWeek must be 0 to 100";
+    return { days: days as number | null, scansPerWeek: scans as number | null };
   },
 }, async (c, input, id) => {
   const db = await ownerEvent(c, id);
   const expiresAt = input.days ? new Date(Date.now() + input.days * 86_400_000).toISOString() : null;
-  return { token: await createShareLink(db, id, { expiresAt }) };
+  return { token: await createShareLink(db, id, { expiresAt, scansPerWeek: input.scansPerWeek ?? undefined }) };
 });
 
 /** POST /api/events/:id/lock -> the page stays readable but nobody can change it. DELETE opens it again. */

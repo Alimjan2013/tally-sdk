@@ -384,5 +384,50 @@ alter table group_payments add constraint group_payments_to_event foreign key (e
 
 insert into schema_migrations (version) values ('0006_guest_limits') on conflict do nothing;
 `,
+  "0007_share_scans": String.raw`-- Receipt scans from a share link (routes/share.ts): each one is an OpenAI call anyone holding the link can start,
+-- so every link has a weekly allowance and every owner a daily one. Scans are counted here; the photo is never kept.
+alter table event_links add column scans_per_week integer not null default 10 check (scans_per_week between 0 and 100);
+create table share_scans (
+  owner_id   uuid not null references users (id) on delete cascade,
+  event_id   uuid not null,
+  token_hash text not null,
+  at         timestamptz not null default now()
+);
+create index share_scans_link on share_scans (token_hash, at);
+create index share_scans_owner on share_scans (owner_id, at);
+alter table share_scans enable row level security;
+create policy owner_only on share_scans to tally_user using (owner_id = nullif(current_setting('tally.user_id', true), '')::uuid) with check (owner_id = nullif(current_setting('tally.user_id', true), '')::uuid);
+grant select on share_scans to tally_user;
+
+-- Take one scan from the link's week and the owner's day, or say no. The link row is locked while counting, so
+-- two scans at once can't both take the last one. A closed, revoked or expired link gets none.
+create or replace function use_share_scan(hash text, owner_per_day integer)
+returns table (allowed boolean, used integer, per_week integer)
+language plpgsql volatile security definer set search_path = public as $f$
+declare l event_links%rowtype; n integer; d integer;
+begin
+  select * into l from event_links where token_hash = hash and revoked_at is null and (expires_at is null or expires_at > now()) and can_edit for update;
+  if not found then return query select false, 0, 0; return; end if;
+  select count(*) into n from share_scans s where s.token_hash = hash and s.at > now() - interval '7 days';
+  select count(*) into d from share_scans s where s.owner_id = l.owner_id and s.at > now() - interval '1 day';
+  if n >= l.scans_per_week or d >= owner_per_day then return query select false, n, l.scans_per_week; return; end if;
+  insert into share_scans (owner_id, event_id, token_hash) values (l.owner_id, l.event_id, hash);
+  return query select true, n + 1, l.scans_per_week;
+end
+$f$;
+-- How many scans the link has left this week (for the page).
+create or replace function share_scans_left(hash text)
+returns integer
+language sql stable security definer set search_path = public as $f$
+  select greatest(0, l.scans_per_week - (select count(*)::integer from share_scans s where s.token_hash = hash and s.at > now() - interval '7 days'))
+  from event_links l where l.token_hash = hash
+$f$;
+revoke all on function use_share_scan(text, integer) from public;
+revoke all on function share_scans_left(text) from public;
+grant execute on function use_share_scan(text, integer) to tally_guest;
+grant execute on function share_scans_left(text) to tally_guest;
+
+insert into schema_migrations (version) values ('0007_share_scans') on conflict do nothing;
+`,
 };
 
