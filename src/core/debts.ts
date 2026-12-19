@@ -7,6 +7,9 @@
  * - Money between you and a person (they pay you back, you lend or pay them) is a Move with them (to = "person"):
  *   it counts 0 in your totals and only moves their balance (`repaid` / `lent`).
  * - A balance is the sum of a person's live entries: > 0 they owe you, < 0 you owe them.
+ * - Money that won't come back (a deposit returned only in part, a part a friend never pays) is
+ *   `forgiven`: it clears their balance and becomes your cost on the row you paid it from, so every
+ *   total stays a sum of rows.
  *
  * Settle-up (an engine step): money in that names a person who owes you, or is exactly what one
  * person owes, becomes their repayment. Undo puts the row back as it was.

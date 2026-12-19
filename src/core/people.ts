@@ -13,7 +13,8 @@ import { isJoint, type AccountDef } from "./accounts";
 import { accountsFrom } from "./know";
 import { personIn } from "./names";
 
-export const RELATIONS = ["me", "partner", "friend", "family"] as const;
+/** "other": a landlord, a company, anyone you only lay money out for (a deposit, an advance) and get it back from. */
+export const RELATIONS = ["me", "partner", "friend", "family", "other"] as const;
 export type Relation = (typeof RELATIONS)[number];
 
 export interface Person {
@@ -50,7 +51,7 @@ export const validatePerson = person.validate;
 export const createPerson = person.create;
 export const updatePerson = person.update;
 
-const ORDER = ["me", "partner", "family", "friend"];
+const ORDER = ["me", "partner", "family", "friend", "other"];
 
 export async function listPeople(io: Ledger): Promise<Person[]> {
   return (await person.list(io)).sort((a, b) => +a.archived - +b.archived || ORDER.indexOf(a.relation) - ORDER.indexOf(b.relation) || a.name.localeCompare(b.name));

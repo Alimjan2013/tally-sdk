@@ -6,6 +6,10 @@ import { setRow } from "../row-change";
 import type { Maker } from "../project";
 import { PERSON } from "../types";
 import { debtJudgment, splitParts, type Debt, type DebtKind } from "../debts";
+import type { Change } from "../store";
+import type { Txn } from "../report";
+
+const cents = (n: number) => Math.round(n * 100);
 
 export interface SplitInput {
   people: { personId: string; weight: number }[];
@@ -30,6 +34,7 @@ export function debtOps(io: Ledger) {
     const t = l.rows.find((r) => r.id === txnId);
     if (!t) throw new Error("No such row.");
     if (t.kind !== "Spend" || !((t.amountEur ?? 0) < 0)) throw new Error("Only a cost you paid can be split.");
+    if (entriesOn(l, txnId, ["lent", "forgiven"]).length) throw new Error("Part of that row was money you laid out for someone; undo what they kept first.");
     const total = -t.amountEur!;
     const { parts, share } = input.people.length ? splitParts(total, input.people, input.myWeight) : { parts: [], share: 1 };
     await io.write([
@@ -82,6 +87,7 @@ export function debtOps(io: Ledger) {
     if (!j) throw new Error("No such entry.");
     if (j.undone) throw new Error("Already taken back.");
     const txn: string | null = j.value.txn ?? null;
+    if (txn && j.value.kind !== "forgiven" && entriesOn(l, txn, ["forgiven"]).length) throw new Error("Part of that row is kept as your cost; undo that first.");
     if (j.value.kind === "split" && txn) {
       const all = entriesOn(l, txn, ["split"]);
       const rest = all.filter((x) => x.id !== j.id);
@@ -100,6 +106,52 @@ export function debtOps(io: Ledger) {
     return { decision: null };
   }
 
+  /**
+   * They won't pay back (part of) what they owe: a deposit came back short, an advance or a friend's part
+   * you let go. That much becomes your cost on the rows you paid it from (newest first), so it counts
+   * in that row's month like any cost: money you lent becomes a Spend in `category` for the part kept;
+   * a split row's share goes up by it. Anything owed with no bank row behind it (written down by hand)
+   * is only cleared. `amount` defaults to all they owe. One decision: undo any of its entries to take it back.
+   */
+  async function writeOff(personId: string, o: { amount?: number; category?: string | null } = {}) {
+    const l = await io.load();
+    if (!l.people.some((p) => p.id === personId)) throw new Error("No such person.");
+    const mine = l.core.judgments.filter((j) => j.subjectType === "person" && j.subjectId === personId && j.field === "debt" && !j.undone && !j.proposed);
+    const owes = mine.reduce((s, j) => s + cents(Number(j.value.amount)), 0);
+    if (owes <= 0) throw new Error("They don't owe you anything.");
+    const want = o.amount == null ? owes : cents(o.amount);
+    if (!(want > 0) || want > owes) throw new Error(`Give an amount above 0 and at most what they owe (${(owes / 100).toFixed(2)}).`);
+    const keptOn = (txn: string) => mine.filter((j) => j.value.kind === "forgiven" && j.value.txn === txn).reduce((s, j) => s - cents(Number(j.value.amount)), 0);
+    const paid = mine
+      .filter((j) => (j.value.kind === "lent" || j.value.kind === "split") && j.value.txn)
+      .map((j) => ({ j, t: l.rows.find((r) => r.id === j.value.txn) }))
+      .filter((x): x is { j: (typeof mine)[number]; t: Txn } => !!x.t && (x.t.amountEur ?? 0) < 0)
+      .sort((a, b) => b.t.date.localeCompare(a.t.date) || b.t.id.localeCompare(a.t.id));
+    const batch = crypto.randomUUID();
+    const changes: Change[] = [];
+    let left = want;
+    let onRows = 0;
+    for (const { j, t } of paid) {
+      if (!left) break;
+      const before = keptOn(t.id);
+      const k = Math.min(left, cents(Number(j.value.amount)) - before);
+      if (k <= 0) continue;
+      const total = -cents(t.amountEur!);
+      let next: Record<string, unknown>;
+      if (j.value.kind === "lent") {
+        const category = o.category?.trim();
+        if (!category) throw new Error("Choose a category for the part they kept.");
+        next = { kind: "Spend", to: null, category, review: null, share: (before + k) / total };
+      } else next = { share: Math.min(1, t.share + k / total) };
+      changes.push(debtJudgment(personId, { kind: "forgiven", amount: -k / 100, txn: t.id }, "you", batch), ...setRow(l, t, next, "you", { batch }));
+      left -= k;
+      onRows += k;
+    }
+    if (left) changes.push(debtJudgment(personId, { kind: "forgiven", amount: -left / 100, note: "Let go" }, "you", batch));
+    await io.write(changes);
+    return { id: debtIdOf(await io.load(), batch)!, cost: onRows / 100, cleared: left / 100 };
+  }
+
   /** Split every cost in a trip the same way. Rows already split differently are redone. */
   async function splitTrip(tripId: string, input: SplitInput) {
     const rows = (await io.load()).rows.filter((t) => t.trip === tripId && t.kind === "Spend" && (t.amountEur ?? 0) < 0).sort((a, b) => a.date.localeCompare(b.date));
@@ -107,5 +159,5 @@ export function debtOps(io: Ledger) {
     return { rows: rows.length };
   }
 
-  return { listDebts, splitRow, assignRow, addManual, removeDebt, splitTrip };
+  return { listDebts, splitRow, assignRow, addManual, removeDebt, writeOff, splitTrip };
 }
