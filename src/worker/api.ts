@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { authEnabled, proxyAuth, whoIsCalling, type Who } from "./auth";
+import { authEnabled, clearTokenSessionCookie, crossOriginWrite, proxyAuth, sameSecret, tokenSessionCookie, whoIsCalling, type Who } from "./auth";
 import type { StoreEnv } from "../core/store-env";
 import { HTTPException } from "hono/http-exception";
 import { forUser, rootDb, storeFor, usesStore } from "../core/store-env";
@@ -33,6 +33,19 @@ api.get("/auth-config", (c) => c.json({ signIn: authEnabled(c.env) ? "account" :
 
 /** Sign in, sign out and the session, passed on to Neon Auth (see auth.ts). */
 api.all("/auth/*", (c) => proxyAuth(c.env, c.req.raw, c.req.path.replace(/^\/api\/auth/, "")));
+
+/**
+ * POST /api/session {token}: swap the API token for an HttpOnly cookie, so a browser never keeps the token where
+ * page scripts could read it. DELETE /api/session ends it. Scripts and the iPhone Shortcut keep sending the header.
+ */
+api.post("/session", async (c) => {
+  if (crossOriginWrite(c.req.raw)) return c.json({ error: "Wrong origin" }, 403);
+  const body = await c.req.json().catch(() => ({}) as { token?: unknown });
+  const token = typeof body?.token === "string" ? body.token.trim() : "";
+  if (!token || !c.env.API_TOKEN || !(await sameSecret(token, c.env.API_TOKEN))) return c.json({ error: "Wrong token" }, 401);
+  return c.json({ ok: true }, 200, { "Set-Cookie": await tokenSessionCookie(c.env), "Cache-Control": "no-store" });
+});
+api.delete("/session", (c) => c.json({ ok: true }, 200, { "Set-Cookie": clearTokenSessionCookie }));
 
 /** Shop logos for <img> tags, which can't send a token (routes/logo.ts: known shops only). */
 api.route("/", logoRoutes);

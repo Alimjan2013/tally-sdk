@@ -302,7 +302,7 @@ Multi-user: every table has `owner_id` with Postgres row-level security; each re
 
 ## Environment (Worker)
 
-`DATABASE_URL` (Postgres), `API_TOKEN` (bearer token for scripts), optional `NEON_AUTH_URL` + `ALLOWED_EMAILS` (account sign-in through Neon Auth / Better Auth, each deployment brings its own), `OPENAI_API_KEY` (receipt reading, Ask), Enable Banking keys for bank sync, an R2 bucket `BACKUPS`, optional `SHARE_ORIGINS` (the shared-event page's host). See `src/worker/context.ts`.
+`DATABASE_URL` (Postgres), `API_TOKEN` (bearer token for scripts; a browser swaps it once at `POST /api/session` for an HttpOnly cookie and never stores it), optional `NEON_AUTH_URL` + `ALLOWED_EMAILS` (account sign-in through Neon Auth / Better Auth, each deployment brings its own), `OPENAI_API_KEY` (receipt reading, Ask), Enable Banking keys for bank sync, an R2 bucket `BACKUPS`, optional `SHARE_ORIGINS` (the shared-event page's host). See `src/worker/context.ts`. Cookie sign-ins (account or token session) are refused for writes from any other origin, a sibling subdomain included.
 
 ## Develop
 
