@@ -240,5 +240,120 @@ alter table things add constraint things_type_check check (type in ('account', '
 
 insert into schema_migrations (version) values ('0003_setting_things') on conflict do nothing;
 `,
+  "0004_groups": String.raw`-- Shared events (core/group-split.ts, core/db/groups.ts): friends add their own costs to one event through a
+-- link, with no account. Kept apart from facts/judgments/things on purpose: a friend's cost is never a bank
+-- row, so nothing here can reach the ledger, reports or the read side; and a friend's write doesn't touch
+-- the owner's data version. The owner's own money still comes only from bank rows (group_costs.fact_id).
+--
+-- Who can see what:
+--   tally_user  (the owner, as everywhere): owner_only, every row of their events.
+--   tally_guest (someone with a share link): only rows of the one event the link opened (tally.event_id),
+--               never event_links, never any other table. A request finds its owner and event only through
+--               resolve_share(token hash), a security definer function that returns those and nothing else.
+
+create table group_members (
+  owner_id   uuid not null default nullif(current_setting('tally.user_id', true), '')::uuid references users (id) on delete cascade,
+  event_id   uuid not null,
+  id         uuid primary key default gen_random_uuid(),
+  name       text not null check (length(name) between 1 and 60),
+  is_owner   boolean not null default false,
+  person_id  uuid,
+  left_at    timestamptz,
+  pos        integer not null default 0,
+  created_at timestamptz not null default now()
+);
+create index group_members_event on group_members (owner_id, event_id, pos);
+
+create table group_costs (
+  owner_id   uuid not null default nullif(current_setting('tally.user_id', true), '')::uuid references users (id) on delete cascade,
+  event_id   uuid not null,
+  id         uuid primary key default gen_random_uuid(),
+  title      text not null check (length(title) between 1 and 80),
+  cents      integer not null check (cents > 0 and cents <= 100000000),
+  paid_by    uuid not null references group_members (id) on delete restrict,
+  split      jsonb not null,
+  date       date not null default current_date,
+  fact_id    uuid,
+  added_by   uuid references group_members (id) on delete set null,
+  deleted_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index group_costs_event on group_costs (owner_id, event_id);
+
+create table group_payments (
+  owner_id    uuid not null default nullif(current_setting('tally.user_id', true), '')::uuid references users (id) on delete cascade,
+  event_id    uuid not null,
+  id          uuid primary key default gen_random_uuid(),
+  from_member uuid not null references group_members (id) on delete restrict,
+  to_member   uuid not null references group_members (id) on delete restrict,
+  cents       integer not null check (cents > 0 and cents <= 100000000),
+  fact_id     uuid,
+  added_by    uuid references group_members (id) on delete set null,
+  deleted_at  timestamptz,
+  created_at  timestamptz not null default now()
+);
+create index group_payments_event on group_payments (owner_id, event_id);
+
+-- Every change anyone made, for the history on the page and for undo by the owner.
+create table group_log (
+  owner_id  uuid not null default nullif(current_setting('tally.user_id', true), '')::uuid references users (id) on delete cascade,
+  event_id  uuid not null,
+  id        bigint generated always as identity primary key,
+  member_id uuid,
+  action    text not null,
+  data      jsonb not null default '{}'::jsonb,
+  at        timestamptz not null default now()
+);
+create index group_log_event on group_log (owner_id, event_id, at desc);
+
+create table event_links (
+  owner_id   uuid not null default nullif(current_setting('tally.user_id', true), '')::uuid references users (id) on delete cascade,
+  event_id   uuid not null,
+  token_hash text primary key,
+  can_edit   boolean not null default true,
+  expires_at timestamptz,
+  revoked_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index event_links_event on event_links (owner_id, event_id);
+
+do $$ begin if not exists (select 1 from pg_roles where rolname = 'tally_guest') then create role tally_guest nologin; end if; end $$;
+grant tally_guest to current_user;
+grant usage on schema public to tally_guest;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['group_members', 'group_costs', 'group_payments', 'group_log', 'event_links'] loop
+    execute format('alter table %I enable row level security', t);
+    execute format('create policy owner_only on %I to tally_user using (owner_id = nullif(current_setting(''tally.user_id'', true), '''')::uuid) with check (owner_id = nullif(current_setting(''tally.user_id'', true), '''')::uuid)', t);
+    execute format('grant select, insert, update, delete on %I to tally_user', t);
+  end loop;
+  foreach t in array array['group_members', 'group_costs', 'group_payments', 'group_log'] loop
+    execute format('create policy one_event on %I to tally_guest using (owner_id = nullif(current_setting(''tally.user_id'', true), '''')::uuid and event_id = nullif(current_setting(''tally.event_id'', true), '''')::uuid) with check (owner_id = nullif(current_setting(''tally.user_id'', true), '''')::uuid and event_id = nullif(current_setting(''tally.event_id'', true), '''')::uuid)', t);
+  end loop;
+end $$;
+grant select, insert, update on group_members, group_costs, group_payments to tally_guest;
+grant select, insert on group_log to tally_guest;
+grant usage on all sequences in schema public to tally_guest;
+
+-- A share link's owner and event, plus what the page shows about the event (name, dates, notes, currency).
+-- Only for a link that is not revoked or expired. Security definer: it reads event_links and the event
+-- thing without RLS, and returns nothing else.
+create or replace function resolve_share(hash text)
+returns table (owner_id uuid, event_id uuid, can_edit boolean, name text, data jsonb, currency text)
+language sql stable security definer set search_path = public as $f$
+  select l.owner_id, l.event_id, l.can_edit and not coalesce((t.data ->> 'locked')::boolean, false), t.name, t.data,
+         coalesce((select s.data ->> 'value' from things s where s.owner_id = l.owner_id and s.type = 'setting' and s.key = 'currency' and not s.archived limit 1), 'EUR')
+  from event_links l
+  join things t on t.id = l.event_id and t.owner_id = l.owner_id and t.type = 'event' and not t.archived
+  where l.token_hash = hash and l.revoked_at is null and (l.expires_at is null or l.expires_at > now())
+$f$;
+revoke all on function resolve_share(text) from public;
+grant execute on function resolve_share(text) to tally_guest;
+
+insert into schema_migrations (version) values ('0004_groups') on conflict do nothing;
+`,
 };
 
