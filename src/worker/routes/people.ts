@@ -105,5 +105,19 @@ peopleRoutes.post("/debts", async (c) => {
   }
 });
 
+/**
+ * POST /api/people/:id/write-off {amount?, category?} -> they won't pay (part of) it back (a deposit came back short).
+ * That much (default: all they owe) becomes your cost on the rows you paid it from; `category` is needed when it was money you lent.
+ */
+route(peopleRoutes, "post", "/people/:id/write-off", {
+  body: (raw: any) => {
+    const amount = raw?.amount;
+    if (amount != null && (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0 || amount > 1e6)) return "amount must be a number above 0";
+    const category = raw?.category;
+    if (category != null && (typeof category !== "string" || category.length > 100)) return "category must be a name";
+    return { amount: amount ?? undefined, category: category ?? null };
+  },
+}, (c, input, id) => engineStore(c.env).debts.writeOff(id, input));
+
 /** DELETE /api/debts/:id -> take an entry back (a split comes off the row; a repayment's row goes back as it was). */
 route(peopleRoutes, "delete", "/debts/:id", {}, (c, _in, id) => engineStore(c.env).debts.remove(id));

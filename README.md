@@ -148,6 +148,8 @@ console.log(`November spending ${(await tally.report("2026-11"))!.spending}`);
 
 Split after `run()` has the row, then `run()` again so settle-up sees the repayment. `debts.balances()` gives each person's balance with its entries. `debts.split` makes the row's share your part, so every report counts only what it cost you. `run()` then books money coming in against what someone owes: by a name in the bank text (`aliases`), else by an amount equal to what one person owes. `debts.assign(rowId, personId)` books one by hand, `debts.add(personId, amount, note)` writes down an IOU with no bank row, and `debts.remove(id)` takes an entry back.
 
+A deposit or an advance you expect back works the same way: add the landlord or company as a person (`relation: "other"`) and `debts.assign` the payment, so it counts 0 and they owe you it; assign the refund when it comes. If only part comes back, `debts.writeOff(personId, { category })` turns what they kept into your cost on the deposit's row (in that row's month, in `category`), so totals stay sums of rows. On a split row it raises your share instead; an IOU with no bank row is only cleared. Give `amount` to write off less than all they owe. `debts.remove` on its entry undoes it.
+
 ### Subscriptions and monthly payments
 
 `bun examples/subscriptions.ts`:

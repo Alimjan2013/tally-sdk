@@ -259,6 +259,49 @@ describe("the ledger on Postgres", () => {
     expect((await runStep(dbStore(db), "settle", { today: "2026-12-05" })).settled).toBe(0);
   });
 
+  it("a deposit that comes back short: the part kept becomes your cost on the deposit's row, and undo puts it back", async () => {
+    const landlord = await neonStore(db).people.create({ name: "Landlord Oy", relation: "other" });
+    const deposit = await insertTxn("2026-09-01", -1000, "Vuokranantaja Oy", { kind: "Spend", category: "Housing" });
+    expect(await neonStore(db).debts.assign(deposit, landlord.id)).toMatchObject({ kind: "lent" });
+    expect(await rowOf(deposit)).toMatchObject({ kind: "Move", to: "person" });
+    const refund = await insertTxn("2026-12-10", 800, "Vuokranantaja Oy", { kind: "Spend", category: null, needsReview: true });
+    await neonStore(db).debts.assign(refund, landlord.id);
+    expect(await owes(landlord)).toBe(200);
+
+    await expect(neonStore(db).debts.writeOff(landlord.id)).rejects.toThrow(/category/);
+    await expect(neonStore(db).debts.writeOff(landlord.id, { amount: 250, category: "Housing" })).rejects.toThrow(/at most/);
+    const res = await neonStore(db).debts.writeOff(landlord.id, { category: "Housing" });
+    expect(res).toMatchObject({ cost: 200, cleared: 0 });
+    expect(await owes(landlord)).toBe(0);
+    const row = await rowOf(deposit);
+    expect(row).toMatchObject({ kind: "Spend", category: "Housing", to: null, needsReview: false });
+    expect(myAmount(row)).toBe(-200);
+    // A row with a kept part can't be split, and the loan under it can't be undone on its own.
+    await expect(neonStore(db).debts.split(deposit, { people: [{ personId: a.id, weight: 1 }], myWeight: 1 })).rejects.toThrow(/kept/);
+    const lent = (await neonStore(db).debts.list()).find((d) => d.txnId === deposit && d.kind === "lent")!;
+    await expect(neonStore(db).debts.remove(lent.id)).rejects.toThrow(/undo that first/);
+
+    await neonStore(db).debts.remove(res.id);
+    expect(await owes(landlord)).toBe(200);
+    expect(await rowOf(deposit)).toMatchObject({ kind: "Move", to: "person" });
+    expect(myAmount(await rowOf(deposit))).toBe(0);
+  });
+
+  it("writing off part of a friend's split raises your share; owed with no row is only cleared", async () => {
+    await neonStore(db).debts.split(hotel, { people: [{ personId: b.id, weight: 1 }], myWeight: 1 });
+    await neonStore(db).debts.add(b.id, 25, "Concert tickets");
+    expect(await owes(b)).toBe(1225);
+    const res = await neonStore(db).debts.writeOff(b.id, { amount: 300 });
+    expect(res.cost).toBe(300);
+    expect(myAmount(await rowOf(hotel))).toBe(-1500);
+    expect(await owes(b)).toBe(925);
+    // All the rest: 900 more on the hotel row (its whole part), 25 cleared with nothing to count it on.
+    expect(await neonStore(db).debts.writeOff(b.id)).toMatchObject({ cost: 900, cleared: 25 });
+    expect(await owes(b)).toBe(0);
+    expect(myAmount(await rowOf(hotel))).toBe(-2400);
+    await expect(neonStore(db).debts.writeOff(b.id)).rejects.toThrow(/don't owe/);
+  });
+
   it("re-checks when names change", async () => {
     await neonStore(db).debts.split(hotel, { people: [{ personId: b.id, weight: 1 }], myWeight: 1 });
     await neonStore(db).people.update(b.id, { aliases: ["Maija Virtanen"] });

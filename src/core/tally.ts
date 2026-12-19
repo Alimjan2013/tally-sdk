@@ -141,11 +141,13 @@ export function createTally(o: TallyOptions) {
       update: (id: string, input: PersonInput) => updatePerson(io, id, input),
       joint: (months?: number) => loadJoint(io, months),
     },
-    /** Who owes whom: each person's balance, the entries, split a row, assign it to someone, add an entry by hand, take one back. */
+    /** Who owes whom: each person's balance, the entries, split a row, assign it to someone, add an entry by hand, write off what won't come back, take one back. */
     debts: {
       /** Each person's balance (> 0: they owe you) with their entries, biggest first. People with no entries are left out. */
       balances: async () => balances(await listPeople(io), await debt.listDebts()),
       list: debt.listDebts, split: debt.splitRow, assign: debt.assignRow, add: debt.addManual, remove: debt.removeDebt,
+      /** They won't pay (part of) it back: a deposit returned short, a part you let go. It becomes your cost on the row you paid it from. */
+      writeOff: debt.writeOff,
     },
     /** Trips: a name and dates over rows; split every cost of a trip at once. */
     trips: {
