@@ -37,7 +37,7 @@ describe("shared events in the owner's ledger (groups step)", () => {
 
   it("links a cost you paid to its bank row, and puts only your part of the event on it", async () => {
     const hotel = await bank(day(-9), -300, "Cabin Rentals");
-    await addCost(db, event, { title: "Cabin", cents: 30000, paidBy: me, split: equal(), date: day(-10) }, bea);
+    await addCost(db, event, { title: "Cabin", cents: 30000, paidBy: me, split: equal(), date: day(-10) }, me);
     // A friend's cost you share: your part of it also goes on your row.
     await addCost(db, event, { title: "Food", cents: 6000, paidBy: bea, split: equal(), date: day(-8) }, bea);
     const r = (await run()) as any;
@@ -119,5 +119,15 @@ describe("shared events in the owner's ledger (groups step)", () => {
     await neonStore(db).rows.update(hotel, { share: 0.5 } as any);
     await run();
     expect((await row(hotel)).share).toBe(0.5);
+  });
+
+  it("a friend saying you paid something waits for you to pick the row", async () => {
+    const hotel = await bank(day(-9), -300, "Cabin Rentals");
+    const cost = await addCost(db, event, { title: "Cabin", cents: 30000, paidBy: me, split: equal(), date: day(-10) }, bea);
+    expect(await run()).toMatchObject({ linked: 0 });
+    expect((await row(hotel)).share).toBe(1);
+    await linkRow(db, event, "cost", cost, { id: hotel, cents: 30000 });
+    await run();
+    expect((await row(hotel)).share).toBeCloseTo(1 / 3);
   });
 });

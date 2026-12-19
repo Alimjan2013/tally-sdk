@@ -17,7 +17,8 @@ import {
   type CostInput, type Group, type SharedEvent,
 } from "../../core/db/groups";
 import type { Db } from "../../core/db/client";
-import { rootDb, usesStore } from "../../core/store-env";
+import { dbFor, forUser, rootDb, usesStore } from "../../core/store-env";
+import { neonStore } from "../../core/db/neon-store";
 import { UUID_RE, type Env } from "../context";
 
 export type ShareEnv = Env & {
@@ -120,12 +121,26 @@ function write<I>(path: string, method: "post" | "patch" | "delete", check: ((ra
       const member = c.var.member && g.members.some((x) => x.id === c.var.member) ? c.var.member : null;
       c.set("member", member);
       await run(c, input, g);
+      ownerNumbersSoon(c);
       return c.json(guestView(event, await loadGroup(db, event.eventId)));
     } catch (e) {
       if (e instanceof GroupError) return c.json({ error: e.message }, 400);
       throw e;
     }
   });
+}
+
+/**
+ * A friend's change moves the owner's part of the event, so the owner's rows follow right after, in the
+ * background (the groups step as the owner; it writes only when a row's numbers really change).
+ */
+function ownerNumbersSoon(c: Context<ShareApp>) {
+  const job = neonStore(dbFor(forUser(c.env, c.var.event.ownerId))).step("groups").catch((e: Error) => console.error("groups after a guest write", e.message));
+  try {
+    c.executionCtx.waitUntil(job);
+  } catch {
+    // No execution context (tests): the job just runs.
+  }
 }
 
 /** A cost that is the owner's bank row is the owner's to change. */

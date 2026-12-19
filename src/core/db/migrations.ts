@@ -364,5 +364,25 @@ create unique index if not exists group_payments_fact on group_payments (owner_i
 
 insert into schema_migrations (version) values ('0005_group_rows') on conflict do nothing;
 `,
+  "0006_guest_limits": String.raw`-- What a link's guest can write is limited in the database too, not only in routes/share.ts.
+-- 1. Only the columns the page uses: never is_owner, person_id or fact_id (the owner's link to people and bank rows).
+revoke insert, update on group_members, group_costs, group_payments from tally_guest;
+grant insert (event_id, id, name, pos) on group_members to tally_guest;
+grant update (name) on group_members to tally_guest;
+grant insert (event_id, id, title, cents, paid_by, split, date, added_by) on group_costs to tally_guest;
+grant update (title, cents, paid_by, split, date, deleted_at, updated_at) on group_costs to tally_guest;
+grant insert (event_id, id, from_member, to_member, cents, added_by) on group_payments to tally_guest;
+grant update (deleted_at) on group_payments to tally_guest;
+-- 2. A cost or payment that is the owner's bank row is read-only for a guest.
+create policy guest_not_bank on group_costs as restrictive for update to tally_guest using (fact_id is null);
+create policy guest_not_bank on group_payments as restrictive for update to tally_guest using (fact_id is null);
+-- 3. Who paid, and who paid whom, are members of the same event (a foreign key doesn't see row-level security).
+alter table group_members add constraint group_members_event_id unique (event_id, id);
+alter table group_costs add constraint group_costs_payer_event foreign key (event_id, paid_by) references group_members (event_id, id) on delete restrict;
+alter table group_payments add constraint group_payments_from_event foreign key (event_id, from_member) references group_members (event_id, id) on delete restrict;
+alter table group_payments add constraint group_payments_to_event foreign key (event_id, to_member) references group_members (event_id, id) on delete restrict;
+
+insert into schema_migrations (version) values ('0006_guest_limits') on conflict do nothing;
+`,
 };
 

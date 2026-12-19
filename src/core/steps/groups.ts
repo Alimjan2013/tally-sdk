@@ -4,8 +4,8 @@
  * The group tables (core/db/groups.ts) say who paid what and who shares it. The owner's money still comes
  * only from bank rows, so this step does three things:
  *
- * 1. Links claims to bank rows: a cost the owner paid, or money between the owner and a friend, that a guest
- *    (or the owner) wrote down waits until one bank row matches it exactly (same cents, close in time;
+ * 1. Links claims to bank rows: a cost the owner wrote down as paid by them, or money between the owner and a
+ *    friend, waits until one bank row matches it exactly (a friend's "you paid this" waits for the owner to pick it) (same cents, close in time;
  *    a row tagged with the event, or naming the friend, wins a tie). Money in that is exactly what a friend
  *    owes in the event's plan, from a bank text naming that friend, becomes their payment.
  * 2. Puts the owner's part on those rows: the owner's share of the event (their part of every cost, whoever
@@ -81,7 +81,9 @@ export function groupsStep(l: Loaded, groups: GroupState[], ctx: Pick<StepContex
     const owner = g.members.find((m) => m.isOwner);
     if (!owner) continue;
     const memberById = new Map(g.members.map((m) => [m.id, m]));
-    for (const c of g.costs.filter((c) => c.paidBy === owner.id && !c.factId)) {
+    // Only a cost the owner wrote down is linked by itself. A friend saying "you paid this" waits for the owner to
+    // pick the row: it would lower what the owner's bank row counts for them.
+    for (const c of g.costs.filter((c) => c.paidBy === owner.id && !c.factId && (c.addedBy == null || c.addedBy === owner.id))) {
       const cands = l.rows.filter((t) => free(t) && t.amountHome! < 0 && cents(-t.amountHome!) === c.cents && t.date >= addDays(c.date, -3) && t.date <= addDays(c.date, 7) && (isExpense(t) || t.kind == null || t.needsReview));
       const t = one(cands, (r) => inEvent(r, g.eventId));
       if (t) link(g, "cost", c, t);
