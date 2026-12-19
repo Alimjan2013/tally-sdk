@@ -174,7 +174,7 @@ export function project({ facts, judgments, things }: Core): State {
       ...(renamed != null ? { bankName: f.data.bankText } : {}),
       account: f.account as Txn["account"],
       // A line in another currency has no EUR amount from the bank; its EUR value is a judgment (core/fx.ts).
-      amountEur: (f.amount ?? val(f.id, "eur")) == null ? null : (f.amount ?? val(f.id, "eur")) * sign,
+      amountHome: (f.amount ?? val(f.id, "eur")) == null ? null : (f.amount ?? val(f.id, "eur")) * sign,
       kind: val(f.id, "kind") as Kind | null,
       category: val(f.id, "category"),
       to: val(f.id, "to") ?? null,
@@ -223,7 +223,7 @@ export function project({ facts, judgments, things }: Core): State {
         note: v.note ?? "",
         date: row?.date ?? j.created.slice(0, 10),
         name: row?.name || v.note || "",
-        rowAmount: row?.amountEur ?? null,
+        rowAmount: row?.amountHome ?? null,
       };
     });
 

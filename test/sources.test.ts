@@ -40,7 +40,7 @@ describe("sources", () => {
     const db = await testDb({ empty: true });
     await tellTally(db);
     const store = neonStore(db, { fetch: (async () => new Response("{}", { status: 500 })) as unknown as typeof fetch });
-    const src = mockSource({ rows: [{ importId: "m1", account: "Revolut", date: "2026-11-02", name: "Prisma", amount: -5, currency: "EUR", amountEur: -5, fee: 0, bankType: "Card Payment" } as RawRow] });
+    const src = mockSource({ rows: [{ importId: "m1", account: "Revolut", date: "2026-11-02", name: "Prisma", amount: -5, currency: "EUR", amountHome: -5, fee: 0, bankType: "Card Payment" } as RawRow] });
     expect(await ingest({ store }, src.doParse(""))).toMatchObject({ created: 1 });
   });
 });

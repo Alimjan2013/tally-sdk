@@ -8,7 +8,7 @@ import { tellTally } from "./helpers/know";
 import type { RawRow } from "../src/core/types";
 
 const raw = (name: string, amount: number, extra: Partial<RawRow> = {}) =>
-  ({ importId: name, account: "Revolut", date: "2026-11-02", name, amount, currency: "EUR", amountEur: amount, fee: 0, bankType: "Card Payment", ...extra }) as RawRow;
+  ({ importId: name, account: "Revolut", date: "2026-11-02", name, amount, currency: "EUR", amountHome: amount, fee: 0, bankType: "Card Payment", ...extra }) as RawRow;
 
 describe("what you told tally is data, not code", () => {
   it("a new user has no rules: every row asks, nothing is guessed", async () => {
@@ -69,13 +69,13 @@ describe("renaming a category", () => {
       { ...raw("Clinic", -60), kind: "Spend", category: "Health", share: 1, needsReview: false },
     ] as any);
     const before = await store.rows.list({ from: "2026-11-01", to: "2026-11-30" });
-    const total = before.reduce((s, r) => s + (r.amountEur ?? 0), 0);
+    const total = before.reduce((s, r) => s + (r.amountHome ?? 0), 0);
 
     const done = await store.categories.rename("Gym", "Health");
     expect(done.rows).toBe(1);
     const after = await store.rows.list({ from: "2026-11-01", to: "2026-11-30" });
     expect(after.map((r) => r.category)).toEqual(["Health", "Health"]);
-    expect(after.reduce((s, r) => s + (r.amountEur ?? 0), 0)).toBe(total);
+    expect(after.reduce((s, r) => s + (r.amountHome ?? 0), 0)).toBe(total);
     const know = await store.know();
     expect(know.categories).toContainEqual(["gym", "Health"]);
     expect(know.tags).toMatchObject({ apart: ["Health"], everyday: [] });

@@ -28,10 +28,10 @@ describe("every data table belongs to a user (migration 0008_users)", () => {
     const db = await testDb();
     const bea = (await addUser(db.root, "bea@x.test")).id;
     const owner = neonStore(db);
-    await owner.import([{ importId: "same-id", account: "Revolut", date: "2026-11-01", name: "K-Market", amount: -10, currency: "EUR", amountEur: -10, fee: 0, bankType: "Card", kind: "Spend", category: "Groceries & Food", share: 1, needsReview: false } as any]);
+    await owner.import([{ importId: "same-id", account: "Revolut", date: "2026-11-01", name: "K-Market", amount: -10, currency: "EUR", amountHome: -10, fee: 0, bankType: "Card", kind: "Spend", category: "Groceries & Food", share: 1, needsReview: false } as any]);
     const beaDb = db.as(bea);
     // The same bank row id can exist once per user.
-    await neonStore(beaDb).import([{ importId: "same-id", account: "Revolut", date: "2026-11-02", name: "Lidl", amount: -20, currency: "EUR", amountEur: -20, fee: 0, bankType: "Card", kind: "Spend", category: "Groceries & Food", share: 1, needsReview: false } as any]);
+    await neonStore(beaDb).import([{ importId: "same-id", account: "Revolut", date: "2026-11-02", name: "Lidl", amount: -20, currency: "EUR", amountHome: -20, fee: 0, bankType: "Card", kind: "Spend", category: "Groceries & Food", share: 1, needsReview: false } as any]);
     const names = (d: typeof db | typeof beaDb) => d.query("select data ->> 'bankText' as name from facts where type = 'bank'").then((r) => r.map((x) => x.name));
     expect(await names(beaDb)).toEqual(["Lidl"]);
     expect(await names(db)).toEqual(["K-Market"]);

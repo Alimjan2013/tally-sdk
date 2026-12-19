@@ -5,7 +5,7 @@ export const r2 = (n: number) => Math.round(n * 100) / 100 + 0;
 
 /** Euros to whole cents, and back. Sums of money are added in whole cents, so the parts always make the total. */
 export const toCents = (eur: number) => Math.round(eur * 100);
-export const toEur = (cents: number) => cents / 100 + 0;
+export const fromCents = (cents: number) => cents / 100 + 0;
 
 /**
  * `whole` cents shared by `weights` (all 0 or more, at least one above 0) in whole cents that add up to

@@ -36,9 +36,9 @@ export interface TripSummary extends Trip {
   byCategory: { category: string; amount: number }[];
   /** Who you split the trip's rows with, and their part. What they still owe is on their balance. */
   parts: { personId: string; name: string; amount: number }[];
-  rows: Pick<Txn, "id" | "date" | "name" | "account" | "amountEur" | "kind" | "category" | "share">[];
+  rows: Pick<Txn, "id" | "date" | "name" | "account" | "amountHome" | "kind" | "category" | "share">[];
   /** Untagged costs dated inside the trip's dates: likely part of it. */
-  suggested: Pick<Txn, "id" | "date" | "name" | "amountEur" | "category">[];
+  suggested: Pick<Txn, "id" | "date" | "name" | "amountHome" | "category">[];
 }
 
 
@@ -48,8 +48,8 @@ export function summarizeTrip(trip: Trip, rows: Txn[], debts: Debt[], people: Pi
   let back = 0;
   const by = new Map<string, number>();
   for (const t of rows) {
-    if (isExpense(t) && t.amountEur != null) {
-      total -= t.amountEur;
+    if (isExpense(t) && t.amountHome != null) {
+      total -= t.amountHome;
       mine -= myAmount(t);
       const c = t.category ?? "No category";
       by.set(c, (by.get(c) ?? 0) - myAmount(t));
@@ -67,9 +67,9 @@ export function summarizeTrip(trip: Trip, rows: Txn[], debts: Debt[], people: Pi
     byCategory: [...by].map(([category, amount]) => ({ category, amount: r2(amount) })).filter((c) => c.amount).sort((a, b) => b.amount - a.amount),
     parts: partsFor(new Set(rows.map((r) => r.id)), debts, people),
     rows: rows
-      .map(({ id, date, name, account, amountEur, kind, category, share }) => ({ id, date, name, account, amountEur, kind, category, share }))
+      .map(({ id, date, name, account, amountHome, kind, category, share }) => ({ id, date, name, account, amountHome, kind, category, share }))
       .sort((a, b) => a.date.localeCompare(b.date)),
-    suggested: suggested.map(({ id, date, name, amountEur, category }) => ({ id, date, name, amountEur, category })),
+    suggested: suggested.map(({ id, date, name, amountHome, category }) => ({ id, date, name, amountHome, category })),
   };
 }
 
@@ -87,7 +87,7 @@ export async function listTrips(io: Ledger, debts?: Debt[], people?: Person[]): 
   const ps = people ?? l.people;
   const ranged = trips.filter((t) => t.start && t.end);
   const accounts = accountsFrom(l.things);
-  const loose = l.rows.filter((t) => !t.trip && t.kind === "Spend" && (t.amountEur ?? 0) < 0 && !isJoint(t.account, accounts) && ranged.some((p) => t.date >= p.start! && t.date <= p.end!));
+  const loose = l.rows.filter((t) => !t.trip && t.kind === "Spend" && (t.amountHome ?? 0) < 0 && !isJoint(t.account, accounts) && ranged.some((p) => t.date >= p.start! && t.date <= p.end!));
   return trips.map((trip) => {
     const near = trip.start && trip.end ? loose.filter((t) => t.date >= trip.start! && t.date <= trip.end!).sort((a, b) => a.date.localeCompare(b.date)) : [];
     return summarizeTrip(trip, l.rows.filter((t) => t.trip === trip.id), ds, ps, near);

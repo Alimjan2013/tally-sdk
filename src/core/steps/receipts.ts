@@ -128,7 +128,7 @@ export async function suggestionsFor(l: Loaded, r: WaitingReceipt, f?: typeof fe
 /** Puts a waiting document on a bank row: one decision (undo takes it all back). */
 export function linkChanges(l: Loaded, r: Waiting, row: Txn, d: { step: Maker; confidence: number | null; reason: string; batch: string }): Change[] {
   const { batch, confidence, reason } = d;
-  const items = r.currency ? scaleTo(r.items, Math.abs(row.amountEur ?? 0)) : r.items;
+  const items = r.currency ? scaleTo(r.items, Math.abs(row.amountHome ?? 0)) : r.items;
   const prices = new Map(r.items.map((i, n) => [(i as any).id as string, items[n].price]));
   const fact = l.core.facts.find((x) => x.id === r.doc.id)!;
   const { dateGuessed, ...data } = fact.data;
@@ -164,7 +164,7 @@ export async function receiptsStep(l: Loaded, ctx: Pick<StepContext, "id"> & { f
       continue;
     }
     taken.add(pick.row.id);
-    linked.push(`${label} -> ${pick.row.date} ${pick.row.name} ${pick.row.amountEur} (${pick.row.why.join(", ")})${r.sharedBy && r.sharedBy > 1 ? ` (shared by ${r.sharedBy})` : ""}`);
+    linked.push(`${label} -> ${pick.row.date} ${pick.row.name} ${pick.row.amountHome} (${pick.row.why.join(", ")})${r.sharedBy && r.sharedBy > 1 ? ` (shared by ${r.sharedBy})` : ""}`);
     const row = l.rows.find((x) => x.id === pick.row.id)!;
     changes.push(linkChanges(l, r, row, { step: "receipt", confidence: pick.confidence, reason: pick.row.why.join(", "), batch: ctx.id() }));
   }

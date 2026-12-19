@@ -114,7 +114,7 @@ export function decisionOps(io: Ledger, listRules: () => Promise<MerchantRule[]>
         const result: Record<string, any> = { ...d.result };
         if (d.result.person) result.personName = people.get(d.result.person) ?? null;
         if (d.result.link) result.store = docs.get(d.result.link) ?? null;
-        return { id: d.id, txnId: d.txnId, step: d.step, result, confidence: d.confidence, reason: d.reason, at: d.at, row: r ? { name: r.name, date: r.date, amountEur: r.amountEur } : null };
+        return { id: d.id, txnId: d.txnId, step: d.step, result, confidence: d.confidence, reason: d.reason, at: d.at, row: r ? { name: r.name, date: r.date, amountHome: r.amountHome } : null };
       });
   }
 

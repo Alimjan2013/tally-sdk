@@ -76,11 +76,11 @@ export interface JointSplit {
   partner: number;
   unknown: number;
   spent: number;
-  unknownRows: { id: string; date: string; name: string; amountEur: number }[];
+  unknownRows: { id: string; date: string; name: string; amountHome: number }[];
 }
 
 /** Money out of one of your own accounts, to match top-ups that carry no name. */
-export type OwnOutflow = Pick<Txn, "id" | "date" | "amountEur">;
+export type OwnOutflow = Pick<Txn, "id" | "date" | "amountHome">;
 
 const dayGap = (a: string, b: string) => Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000;
 
@@ -96,10 +96,10 @@ export function jointSplit(rows: Txn[], people: Person[], ownOut: OwnOutflow[], 
   const months = new Map<string, JointMonth>();
   const out: JointSplit = { partnerId: partners[0]?.id ?? null, months: [], you: 0, partner: 0, unknown: 0, spent: 0, unknownRows: [] };
   for (const t of rows) {
-    if (!isJoint(t.account, accounts) || t.amountEur == null) continue;
+    if (!isJoint(t.account, accounts) || t.amountHome == null) continue;
     const m = months.get(t.date.slice(0, 7)) ?? months.set(t.date.slice(0, 7), { month: t.date.slice(0, 7), you: 0, partner: 0, unknown: 0, spent: 0 }).get(t.date.slice(0, 7))!;
-    if (t.amountEur < 0) {
-      if (t.kind === "Spend") m.spent -= t.amountEur;
+    if (t.amountHome < 0) {
+      if (t.kind === "Spend") m.spent -= t.amountHome;
       continue;
     }
     if (!isTransfer(t)) continue;
@@ -107,17 +107,17 @@ export function jointSplit(rows: Txn[], people: Person[], ownOut: OwnOutflow[], 
     let isMe = me.some((p) => personIn(text, p));
     const isPartner = !isMe && partners.some((p) => personIn(text, p));
     if (!isMe && !isPartner) {
-      const i = unused.findIndex((o) => o.amountEur != null && cents(-o.amountEur) === cents(t.amountEur!) && dayGap(o.date, t.date) <= 1);
+      const i = unused.findIndex((o) => o.amountHome != null && cents(-o.amountHome) === cents(t.amountHome!) && dayGap(o.date, t.date) <= 1);
       if (i >= 0) {
         unused.splice(i, 1);
         isMe = true;
       }
     }
-    if (isMe) m.you += t.amountEur;
-    else if (isPartner) m.partner += t.amountEur;
+    if (isMe) m.you += t.amountHome;
+    else if (isPartner) m.partner += t.amountHome;
     else {
-      m.unknown += t.amountEur;
-      out.unknownRows.push({ id: t.id, date: t.date, name: t.name, amountEur: t.amountEur });
+      m.unknown += t.amountHome;
+      out.unknownRows.push({ id: t.id, date: t.date, name: t.name, amountHome: t.amountHome });
     }
   }
   out.months = [...months.values()].sort((a, b) => b.month.localeCompare(a.month)).map((m) => ({ ...m, you: r2(m.you), partner: r2(m.partner), unknown: r2(m.unknown), spent: r2(m.spent) }));
@@ -140,7 +140,7 @@ export async function loadJoint(io: Ledger, months = 12): Promise<JointSplit> {
   const rows = l.rows.filter((t) => joint(t.account) && t.date >= from);
   const dayBefore = new Date(Date.parse(`${from}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
   const out = l.rows
-    .filter((t) => t.account && !joint(t.account) && t.kind === "Move" && !t.to && (t.amountEur ?? 0) < 0 && t.date >= dayBefore)
-    .map(({ id, date, amountEur }) => ({ id, date, amountEur }));
+    .filter((t) => t.account && !joint(t.account) && t.kind === "Move" && !t.to && (t.amountHome ?? 0) < 0 && t.date >= dayBefore)
+    .map(({ id, date, amountHome }) => ({ id, date, amountHome }));
   return jointSplit(rows, await listPeople(io), out, accounts);
 }

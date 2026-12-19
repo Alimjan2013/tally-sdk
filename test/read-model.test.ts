@@ -7,7 +7,7 @@ import type { LedgerRow } from "../src/core/types";
 import { testDb } from "./helpers/pglite";
 
 const row = (importId: string, date: string, amount: number, extra: Partial<LedgerRow> = {}): LedgerRow => ({
-  importId, account: "Revolut", date, name: `Shop ${importId}`, amount, currency: "EUR", amountEur: amount, fee: 0,
+  importId, account: "Revolut", date, name: `Shop ${importId}`, amount, currency: "EUR", amountHome: amount, fee: 0,
   bankType: "Card Payment", kind: "Spend", category: "Groceries & Food", share: 1, needsReview: false, ...extra,
 });
 const noFetch = (async () => new Response("{}", { status: 500 })) as unknown as typeof fetch;
@@ -76,7 +76,7 @@ describe("read side (read_rows / read_state)", () => {
     await readMonth(s.db, s, "2026-12");
     await db.query("update facts set amount = -6 where date = '2026-12-01'");
     s = next();
-    expect((await readMonth(s.db, s, "2026-12")).rows[0]!.amountEur).toBe(-6);
+    expect((await readMonth(s.db, s, "2026-12")).rows[0]!.amountHome).toBe(-6);
   });
 
   it("keeps users apart", async () => {

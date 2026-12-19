@@ -13,8 +13,8 @@ import type { StepContext } from "./context";
 export const AUTO_APPLY = 0.9;
 
 /** A row the engine may file on its own: a payment to a shop, not money between people. */
-export function isShopQuestion(t: Pick<Txn, "amountEur" | "kind" | "about" | "account">): boolean {
-  if (t.amountEur == null || t.amountEur >= 0 || !t.account) return false;
+export function isShopQuestion(t: Pick<Txn, "amountHome" | "kind" | "about" | "account">): boolean {
+  if (t.amountHome == null || t.amountHome >= 0 || !t.account) return false;
   if (t.kind && t.kind !== "Spend") return false;
   return !t.about;
 }

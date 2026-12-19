@@ -104,7 +104,7 @@ function decidePersonal(r: RawRow, p: Profile): Decision {
   if (r.bankType === "FEE") return { kind: "Expense", category: "Fees" };
   // Wise -> family abroad: you decided this counts as spending.
   if (r.account === "Wise" && r.currency !== "EUR" && !isIn && mentionsSelf)
-    return { kind: "Expense", category: "Family abroad", review: r.amountEur === null };
+    return { kind: "Expense", category: "Family abroad", review: r.amountHome === null };
   if (mentionsSelf) return { kind: "Transfer", category: "Internal Transfer", note: "Own account" };
   if (TOP_UP.test(d)) return { kind: "Transfer", category: "Internal Transfer" };
   if (/cashback/i.test(d)) return { kind: "Income", category: "Other Income" };
@@ -153,7 +153,7 @@ export function classify(r: RawRow, p: Profile, accounts?: AccountDef[]): Ledger
   return {
     ...r,
     amount,
-    amountEur: dec.amount !== undefined && r.amountEur != null ? (r.amountEur * dec.amount) / r.amount : (r.amountEur ?? null),
+    amountHome: dec.amount !== undefined && r.amountHome != null ? (r.amountHome * dec.amount) / r.amount : (r.amountHome ?? null),
     kind,
     category: dec.category ?? null,
     ...(to ? { to } : {}),
@@ -166,18 +166,18 @@ export function classify(r: RawRow, p: Profile, accounts?: AccountDef[]): Ledger
 /** Totals that should match what you'd expect from a statement: your share only, transfers ignored. */
 export function summarize(rows: LedgerRow[]) {
   const sum = (is: (r: LedgerRow) => boolean) =>
-    Math.round(rows.filter(is).reduce((s, r) => s + (r.amountEur ?? 0) * r.share, 0) * 100) / 100;
+    Math.round(rows.filter(is).reduce((s, r) => s + (r.amountHome ?? 0) * r.share, 0) * 100) / 100;
   const byCategory: Record<string, number> = {};
   for (const r of rows)
-    if (r.kind === "Spend" && (r.amountEur ?? 0) <= 0) {
+    if (r.kind === "Spend" && (r.amountHome ?? 0) <= 0) {
       const c = r.category ?? "Uncategorised";
-      byCategory[c] = Math.round(((byCategory[c] ?? 0) + (r.amountEur ?? 0) * r.share) * 100) / 100;
+      byCategory[c] = Math.round(((byCategory[c] ?? 0) + (r.amountHome ?? 0) * r.share) * 100) / 100;
     }
   return {
     rows: rows.length,
-    expenses: sum((r) => r.kind === "Spend" && (r.amountEur ?? 0) <= 0),
+    expenses: sum((r) => r.kind === "Spend" && (r.amountHome ?? 0) <= 0),
     income: sum((r) => r.kind === "Earn"),
-    reimbursements: sum((r) => r.kind === "Spend" && (r.amountEur ?? 0) > 0),
+    reimbursements: sum((r) => r.kind === "Spend" && (r.amountHome ?? 0) > 0),
     saved: sum((r) => r.kind === "Move" && !!r.to && r.to !== "person" && r.to !== r.account),
     needsReview: rows.filter((r) => r.needsReview).length,
     byCategory,

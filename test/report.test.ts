@@ -10,7 +10,7 @@ const t = (p: Partial<Txn>): Txn => ({
   date: "2026-10-05",
   name: "x",
   account: "Revolut",
-  amountEur: -10,
+  amountHome: -10,
   kind: "Spend",
   category: null,
   share: 1,
@@ -23,16 +23,16 @@ const t = (p: Partial<Txn>): Txn => ({
 describe("buildReport", () => {
   it("counts your share, ignores transfers and exchanges, nets paybacks", () => {
     const rows = [
-      t({ kind: "Earn", amountEur: 3150, category: "Salary" }),
-      t({ account: "Revolut Joint", share: 0.5, amountEur: -1180, category: "Housing & Rent" }),
-      t({ amountEur: -50, category: "Groceries & Food" }),
-      t({ kind: "Move", amountEur: -800 }),
-      t({ kind: "Move", to: "Wise", account: "Wise", amountEur: -500 }),
-      t({ category: "Family support", account: "Wise", amountEur: -420 }),
-      t({ kind: "Spend", amountEur: 100 }),
-      t({ kind: "Move", to: "Revolut Savings", amountEur: -150 }),
-      t({ kind: "Move", to: "Revolut Savings", amountEur: 20 }), // taken back out of savings
-      t({ amountEur: -12, needsReview: true }),
+      t({ kind: "Earn", amountHome: 3150, category: "Salary" }),
+      t({ account: "Revolut Joint", share: 0.5, amountHome: -1180, category: "Housing & Rent" }),
+      t({ amountHome: -50, category: "Groceries & Food" }),
+      t({ kind: "Move", amountHome: -800 }),
+      t({ kind: "Move", to: "Wise", account: "Wise", amountHome: -500 }),
+      t({ category: "Family support", account: "Wise", amountHome: -420 }),
+      t({ kind: "Spend", amountHome: 100 }),
+      t({ kind: "Move", to: "Revolut Savings", amountHome: -150 }),
+      t({ kind: "Move", to: "Revolut Savings", amountHome: 20 }), // taken back out of savings
+      t({ amountHome: -12, needsReview: true }),
     ];
     const [m] = buildReport(rows, { tags: { apart: ["Family support"], everyday: [] }, accounts: DEMO_ACCOUNTS }).months;
     expect(m.income).toBe(3150);
@@ -51,13 +51,13 @@ describe("buildReport", () => {
 
   it("shows categories after paybacks: a trip's paybacks come off its expenses' categories", () => {
     const rows = [
-      t({ id: "flight", amountEur: -1600, category: "Transport & Travel", group: "trip" }),
-      t({ id: "flat", amountEur: -2000, category: "Accommodation", group: "trip" }),
-      t({ id: "back1", kind: "Spend", amountEur: 900, category: "Trip", group: "trip" }),
-      t({ id: "back2", kind: "Spend", amountEur: 1800, category: "Trip", group: "trip" }),
-      t({ id: "meal", amountEur: -30, category: "Dining & Cafes" }),
-      t({ id: "half", kind: "Spend", amountEur: 15, category: "Dining & Cafes" }),
-      t({ id: "room", kind: "Spend", amountEur: 50, category: "Reimbursement / Roommate" }),
+      t({ id: "flight", amountHome: -1600, category: "Transport & Travel", group: "trip" }),
+      t({ id: "flat", amountHome: -2000, category: "Accommodation", group: "trip" }),
+      t({ id: "back1", kind: "Spend", amountHome: 900, category: "Trip", group: "trip" }),
+      t({ id: "back2", kind: "Spend", amountHome: 1800, category: "Trip", group: "trip" }),
+      t({ id: "meal", amountHome: -30, category: "Dining & Cafes" }),
+      t({ id: "half", kind: "Spend", amountHome: 15, category: "Dining & Cafes" }),
+      t({ id: "room", kind: "Spend", amountHome: 50, category: "Reimbursement / Roommate" }),
     ];
     const [m] = buildReport(rows).months;
     const cat = (c: string) => m.byCategory.find((x) => x.category === c)?.amount;
@@ -74,8 +74,8 @@ describe("buildReport", () => {
 
   it("drops a category paid back in full", () => {
     const [m] = buildReport([
-      t({ amountEur: -100, category: "Phone & Utilities", group: "g" }),
-      t({ kind: "Spend", amountEur: 100, category: "Reimbursement / Roommate", group: "g" }),
+      t({ amountHome: -100, category: "Phone & Utilities", group: "g" }),
+      t({ kind: "Spend", amountHome: 100, category: "Reimbursement / Roommate", group: "g" }),
     ]).months;
     expect(m.byCategory).toEqual([]);
   });
@@ -97,10 +97,10 @@ describe("buildReport", () => {
 describe("findRecurring", () => {
   it("needs 3 months at a similar amount", () => {
     const rows = ["2026-08", "2026-09", "2026-10"].flatMap((m, i) => [
-      t({ date: `${m}-06`, name: `Spotify P${1000 + i}`, amountEur: -11.99 }),
-      t({ date: `${m}-08`, name: "Random Shop", amountEur: i === 2 ? -300 : -20 }),
+      t({ date: `${m}-06`, name: `Spotify P${1000 + i}`, amountHome: -11.99 }),
+      t({ date: `${m}-08`, name: "Random Shop", amountHome: i === 2 ? -300 : -20 }),
     ]);
-    rows.push(t({ date: "2026-08-09", name: "Once Only", amountEur: -5 }));
+    rows.push(t({ date: "2026-08-09", name: "Once Only", amountHome: -5 }));
     const rec = findRecurring(rows, "2026-10-31");
     expect(rec).toHaveLength(1);
     expect(rec[0]).toMatchObject({ amount: 11.99, hits: 3 });
@@ -116,7 +116,7 @@ describe("findRecurring", () => {
     expect(merchantKey("Amazon*AB12CD")).toBe("amazon");
     expect(sameMerchantKey(merchantKey("PTL*Moi Mobiili"), merchantKey("Moi"))).toBe(true);
     expect(sameMerchantKey("moi", "moikka")).toBe(false);
-    const rows = ["2026-08-03", "2026-09-03", "2026-10-03"].map((date, i) => t({ date, name: i === 1 ? "Moi" : "PTL*Moi Mobiili", amountEur: -22.15 }));
+    const rows = ["2026-08-03", "2026-09-03", "2026-10-03"].map((date, i) => t({ date, name: i === 1 ? "Moi" : "PTL*Moi Mobiili", amountHome: -22.15 }));
     const rec = findRecurring(rows, "2026-10-31");
     expect(rec).toHaveLength(1);
     expect(rec[0].hits).toBe(3);
@@ -133,8 +133,8 @@ describe("row edits", () => {
 });
 
 describe("money adds up to the cent", () => {
-  const spend = (id: string, amountEur: number, share: number, category: string, extra: Partial<Txn> = {}): Txn =>
-    ({ id, date: "2026-11-05", name: id, kind: "Spend", category, amountEur, share, account: "Main", needsReview: false, notes: "", ...extra }) as Txn;
+  const spend = (id: string, amountHome: number, share: number, category: string, extra: Partial<Txn> = {}): Txn =>
+    ({ id, date: "2026-11-05", name: id, kind: "Spend", category, amountHome, share, account: "Main", needsReview: false, notes: "", ...extra }) as Txn;
 
   it("a row's part is rounded once, to whole cents", () => {
     expect(myAmount(spend("a", -10.01, 0.5, "Dining"))).toBe(-5);

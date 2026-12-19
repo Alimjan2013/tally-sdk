@@ -16,8 +16,8 @@ export function homeCurrency(things: readonly Thing[]): string {
 }
 
 /** A bank line's value in your home currency: the bank's own value, else its amount when it is in your home currency, else not known yet. */
-export const homeValue = (r: Pick<RawRow, "amount" | "currency" | "amountEur">, home: string): number | null =>
-  r.amountEur ?? ((r.currency || home).toUpperCase() === home ? r.amount : null);
+export const homeValue = (r: Pick<RawRow, "amount" | "currency" | "amountHome">, home: string): number | null =>
+  r.amountHome ?? ((r.currency || home).toUpperCase() === home ? r.amount : null);
 
 /** "€1,234.50", "SEK 1,234.50", "−$3.20": an amount in the messages tally writes. */
 export function formatMoney(n: number, currency: string = DEFAULT_CURRENCY, digits = 2): string {

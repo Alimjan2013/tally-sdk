@@ -172,7 +172,7 @@ export function receiptOps(io: Ledger, f: typeof fetch | undefined, { getTxn }: 
     const r = waitingOf(l).find((w) => w.receiptId === receiptId);
     if (!r) throw new Error("That document is not waiting for a payment any more.");
     const t = UUID.test(txnId) ? l.rows.find((x) => x.id === txnId) : undefined;
-    if (!t || t.amountEur == null) throw new Error("No such payment.");
+    if (!t || t.amountHome == null) throw new Error("No such payment.");
     if (t.receiptItems) throw new Error("That payment already has a document.");
     await io.write(linkChanges(l, r, t, { step: "you", confidence: null, reason: "You picked this payment", batch: crypto.randomUUID() }));
     return (await getTxn(t.id))!;

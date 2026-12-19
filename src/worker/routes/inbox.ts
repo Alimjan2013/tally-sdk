@@ -63,7 +63,7 @@ inboxRoutes.post("/engine/decisions-check", async (c) => {
   const store = engineStore(c.env);
   if (!c.env.OPENAI_API_KEY || !c.env.DECISIONS_MODEL) return c.json({ error: "OPENAI_API_KEY or DECISIONS_MODEL is not set" }, 503);
   const rows = (await store.rows.list({ from: new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10), to: new Date().toISOString().slice(0, 10) }))
-    .filter((r) => r.kind === "Spend" && (r.amountEur ?? 0) < 0 && r.category)
+    .filter((r) => r.kind === "Spend" && (r.amountHome ?? 0) < 0 && r.category)
     .slice(0, 3);
   const move = (await store.know()).tags?.answers?.move;
   const categories = [...new Set((await store.categories.list()).filter((x) => x !== move))];

@@ -14,7 +14,7 @@ export interface MatchRow {
   id: string;
   account: Account | null;
   date: string; // YYYY-MM-DD
-  amountEur: number | null;
+  amountHome: number | null;
   kind: Kind | null;
   /** Move only: where the money went, when not another row (see isTransfer in report.ts). */
   to?: string | null;
@@ -52,17 +52,17 @@ const days = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) /
  */
 export function matchTransfers(rows: MatchRow[], know?: Pick<Know, "unpaired" | "me" | "partner" | "accounts">, windowDays = 4): MatchResult {
   const transfers = rows.filter(
-    (r) => (isTransfer(r) || r.settlement) && r.amountEur !== null && r.amountEur !== 0,
+    (r) => (isTransfer(r) || r.settlement) && r.amountHome !== null && r.amountHome !== 0,
   );
-  const outs = transfers.filter((r) => r.amountEur! < 0);
-  const ins = transfers.filter((r) => r.amountEur! > 0);
+  const outs = transfers.filter((r) => r.amountHome! < 0);
+  const ins = transfers.filter((r) => r.amountHome! > 0);
 
   // Every possible pair, best (closest in time) first.
   const candidates: { o: MatchRow; i: MatchRow; gap: number }[] = [];
   for (const o of outs)
     for (const i of ins) {
       if (o.account === i.account) continue;
-      if (Math.abs(o.amountEur! + i.amountEur!) > 0.005) continue;
+      if (Math.abs(o.amountHome! + i.amountHome!) > 0.005) continue;
       const gap = days(o.date, i.date);
       if (gap <= windowDays) candidates.push({ o, i, gap });
     }
@@ -82,8 +82,8 @@ export function matchTransfers(rows: MatchRow[], know?: Pick<Know, "unpaired" | 
   // No other side found: your "unpaired" rules say where unimported own money went.
   const savings: MatchResult["savings"] = [];
   for (const r of transfers) {
-    if (used.has(r.id) || r.amountEur! >= 0 || r.settlement || !know) continue;
-    const asRaw = { account: r.account ?? "", amount: r.amountEur!, bankType: "", name: r.name, notes: "", currency: "" }; // "": the home currency
+    if (used.has(r.id) || r.amountHome! >= 0 || r.settlement || !know) continue;
+    const asRaw = { account: r.account ?? "", amount: r.amountHome!, bankType: "", name: r.name, notes: "", currency: "" }; // "": the home currency
     // "Names you" means the row goes to an account in your name (toSelf), as transfer matching worked it out.
     const who = { me: { test: () => !!r.toSelf }, partner: know.partner };
     const rule = know.unpaired.find((u) => matches(u.when, asRaw, who, isJoint(r.account, know.accounts)));
@@ -94,7 +94,7 @@ export function matchTransfers(rows: MatchRow[], know?: Pick<Know, "unpaired" | 
 
   const unmatched = transfers
     .filter((r) => !used.has(r.id))
-    .filter((r) => !(isJoint(r.account, know?.accounts ?? []) && r.amountEur! > 0))
+    .filter((r) => !(isJoint(r.account, know?.accounts ?? []) && r.amountHome! > 0))
     // A settlement is already counted as a joint expense; missing its other side is fine
     // when that side (e.g. your partner's account) is not imported.
     .filter((r) => !r.settlement)
@@ -127,7 +127,7 @@ export function planMatch(rows: MatchCandidate[], know?: Know) {
       }
   const name = (id: string) => {
     const r = rows.find((x) => x.id === id)!;
-    return `${r.date} ${r.account} ${r.amountEur} ${r.name}`;
+    return `${r.date} ${r.account} ${r.amountHome} ${r.name}`;
   };
   const summary = {
     checked: open.length,
@@ -161,7 +161,7 @@ export function transfersStep(l: Loaded, ctx: Pick<StepContext, "id"> & { from: 
       id: t.id,
       account: t.account,
       date: t.date,
-      amountEur: t.amountEur,
+      amountHome: t.amountHome,
       kind: t.kind,
       to: t.to ?? null,
       name: t.bankName ?? t.name,

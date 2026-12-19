@@ -98,10 +98,10 @@ export const priceMoved = (a: number, b: number) => Math.abs(a - b) > Math.max(0
 
 /** The rows that are charges of this payment: expenses whose bank text has its merchant key. */
 export function chargesOf(rows: Txn[], merchant: string): Charge[] {
-  return rowsOf(rows, merchant).map((t) => ({ id: t.id, date: t.date, price: r2(-t.amountEur!), mine: r2(-myAmount(t)), account: t.account }));
+  return rowsOf(rows, merchant).map((t) => ({ id: t.id, date: t.date, price: r2(-t.amountHome!), mine: r2(-myAmount(t)), account: t.account }));
 }
 const rowsOf = (rows: Txn[], merchant: string) =>
-  rows.filter((t) => t.kind === "Spend" && t.amountEur != null && t.amountEur < 0 && merchantKey(bankText(t)) === merchant).sort((a, b) => a.date.localeCompare(b.date));
+  rows.filter((t) => t.kind === "Spend" && t.amountHome != null && t.amountHome < 0 && merchantKey(bankText(t)) === merchant).sort((a, b) => a.date.localeCompare(b.date));
 
 /** The name the ledger shows for it ("HSL", or what you renamed it to), unless that is card noise like "PTL*Moi 123". */
 function displayName(r: RecurringLike, rows: Txn[]) {

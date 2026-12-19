@@ -54,7 +54,7 @@ const builders = {
     const unassigned = l.rows
       .filter((t) => t.kind === "Move" && t.to === "person" && !named.has(t.id))
       .slice(0, 50)
-      .map(({ id, date, name, amountEur }) => ({ id, date, name, amountEur }));
+      .map(({ id, date, name, amountHome }) => ({ id, date, name, amountHome }));
     return { people, balances: balances(people, debts), unassigned, trips, joint };
   },
 } satisfies Record<string, (store: NeonStore, day: string) => Promise<unknown>>;

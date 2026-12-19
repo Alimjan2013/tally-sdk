@@ -69,8 +69,8 @@ export interface Then {
    * exchange) or "@savings" (look it up from the pack's savings accounts).
    */
   to?: string;
-  /** true; or a condition: no merchant category found, no category or a payment to a person, no EUR amount. */
-  review?: boolean | "noCategory" | "noCategoryOrTransfer" | "noEurAmount";
+  /** true; or a condition: no merchant category found, no category or a payment to a person, no amount in your home currency. */
+  review?: boolean | "noCategory" | "noCategoryOrTransfer" | "noHomeAmount";
   note?: string;
   share?: number;
   /** "negate": money the bank shows as coming in is, for you, money out. */
@@ -154,7 +154,7 @@ export function decide(r: RawRow, know: Know, joint: boolean): Decision | null {
     const review =
       t.review === "noCategory" ? !category
       : t.review === "noCategoryOrTransfer" ? !category || r.bankType === "Transfer"
-      : t.review === "noEurAmount" ? r.amountEur === null
+      : t.review === "noHomeAmount" ? r.amountHome === null
       : t.review;
     const to = t.to === "@account" ? r.account : t.to === "@savings" ? savingsAccount(`${r.name} ${r.notes ?? ""}`, know) : t.to;
     return { kind: t.kind, category, ...(to ? { to } : {}), review, note: t.note, share: t.share, amount: t.amount === "negate" ? -r.amount : undefined, ...(t.skip ? { skip: true } : {}), ...(t.about ? { about: t.about } : {}), ruleId: rule.id };

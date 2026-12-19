@@ -16,7 +16,7 @@ describe("home currency helpers", () => {
     expect(homeValue({ amount: -10, currency: "SEK" }, "SEK")).toBe(-10);
     expect(homeValue({ amount: -10, currency: "EUR" }, "SEK")).toBeNull();
     expect(homeValue({ amount: -10, currency: "" }, "SEK")).toBe(-10);
-    expect(homeValue({ amount: -10, currency: "EUR", amountEur: -115 }, "SEK")).toBe(-115);
+    expect(homeValue({ amount: -10, currency: "EUR", amountHome: -115 }, "SEK")).toBe(-115);
   });
 
   it("asks for rates from the home currency to the accounts' currencies, home itself at 1", async () => {
@@ -29,7 +29,7 @@ describe("home currency helpers", () => {
   });
 
   it("the monthly story names the home currency", () => {
-    const row = { id: "a", date: "2026-11-05", name: "ICA", kind: "Spend", category: "Mat", amountEur: -1245.5, share: 1, account: "Kort", needsReview: false, notes: "" } as Txn;
+    const row = { id: "a", date: "2026-11-05", name: "ICA", kind: "Spend", category: "Mat", amountHome: -1245.5, share: 1, account: "Kort", needsReview: false, notes: "" } as Txn;
     const r = buildMonthlyReport({ month: "2026-11", rows: [row], subscriptions: [], netWorth: null, now: new Date("2026-12-02"), know: { currency: "CNY" } });
     expect(r.story.join(" ")).toContain("You spent ¥1,246.");
   });

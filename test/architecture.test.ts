@@ -86,7 +86,7 @@ describe("data rules", () => {
 describe("money", () => {
   it("what a row cost you is myAmount (amount x share), never hand-rolled", () => {
     const files = sdkSrc.filter((f) => !rel(f).endsWith("core/report.ts"));
-    const hits = lines(files, /amountEur\s*\*\s*[\w.]*share|share\s*\*\s*[\w.]*amountEur/);
+    const hits = lines(files, /amountHome\s*\*\s*[\w.]*share|share\s*\*\s*[\w.]*amountHome/);
     expect(hits, "use myAmount(t) from core/report.ts").toEqual([]);
   });
 });

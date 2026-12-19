@@ -37,5 +37,5 @@ for (const p of [matti, liisa]) console.log(`${p.name} owes you ${(balances.find
 
 // What a row cost you: amount x your share (the split made it 1/3).
 const after = (await tally.rows.get(dinner.id))!;
-console.log(`dinner cost you ${(-myAmount(after)).toFixed(2)} of ${(-after.amountEur!).toFixed(2)}`);
+console.log(`dinner cost you ${(-myAmount(after)).toFixed(2)} of ${(-after.amountHome!).toFixed(2)}`);
 console.log(`November spending ${(await tally.report("2026-11"))!.spending}`);

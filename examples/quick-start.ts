@@ -39,4 +39,4 @@ console.log(`October: income ${oct.income}, spending ${oct.spending}, saved ${oc
 for (const c of oct.byCategory) console.log(`  ${c.category}: ${c.amount}`);
 
 // What tally wasn't sure about: here the 30.00 from a friend in November (see split-bill.ts).
-for (const r of await tally.rows.list()) if (r.needsReview) console.log(`to review: ${r.date} ${r.name} ${r.amountEur}`);
+for (const r of await tally.rows.list()) if (r.needsReview) console.log(`to review: ${r.date} ${r.name} ${r.amountHome}`);

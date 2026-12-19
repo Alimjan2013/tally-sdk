@@ -14,16 +14,16 @@ describe("Wise", () => {
 
   it("turns EUR -> CNY -> family abroad into one expense plus the conversion fee (its EUR value: test/fx.test.ts)", () => {
     expect(find("Converted")).toMatchObject({ kind: "Move", to: "Wise" });
-    expect(find("Wise conversion fee")).toMatchObject({ kind: "Spend", category: "Fees", amountEur: -2.34 });
-    expect(find("Sent money")).toMatchObject({ kind: "Spend", category: "Family abroad", currency: "CNY", amountEur: null });
+    expect(find("Wise conversion fee")).toMatchObject({ kind: "Spend", category: "Fees", amountHome: -2.34 });
+    expect(find("Sent money")).toMatchObject({ kind: "Spend", category: "Family abroad", currency: "CNY", amountHome: null });
     // the CNY credit side of the conversion is not a row of its own
     expect(rows.filter((r) => r.name.startsWith("Converted"))).toHaveLength(1);
   });
 
   it("never counts a conversion as spending, also as the bank API words it", () => {
     const raw = { importId: "eb|Wise|1.BALANCE-1", account: "Wise" as const, date: "2026-11-22", currency: "EUR", fee: 0, notes: undefined };
-    expect(classify({ ...raw, name: "BALANCE-6534897086 Converted 500.00 EUR to 3,641.72 CNY (fee: 2.34 EUR)", amount: -497.66, amountEur: -497.66, bankType: "OUT" }, profile)).toMatchObject({ kind: "Move", to: "Wise" });
-    expect(classify({ ...raw, name: "BALANCE-6534897086 Converted 500.00 EUR to 3,641.72 CNY", amount: 3641.72, currency: "CNY", amountEur: null, bankType: "IN" }, profile)).toMatchObject({ kind: "Move", to: "Wise" });
+    expect(classify({ ...raw, name: "BALANCE-6534897086 Converted 500.00 EUR to 3,641.72 CNY (fee: 2.34 EUR)", amount: -497.66, amountHome: -497.66, bankType: "OUT" }, profile)).toMatchObject({ kind: "Move", to: "Wise" });
+    expect(classify({ ...raw, name: "BALANCE-6534897086 Converted 500.00 EUR to 3,641.72 CNY", amount: 3641.72, currency: "CNY", amountHome: null, bankType: "IN" }, profile)).toMatchObject({ kind: "Move", to: "Wise" });
   });
 
   it("handles top-ups, card payments and cashback", () => {

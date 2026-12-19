@@ -99,7 +99,7 @@ describe("headless: what a first-time user gets wrong is said, not swallowed", (
     await tally.import(csv(file("USD"), cols));
     expect(await tally.run()).toMatchObject({ noHomeValue: 1 });
     const hotel = (await tally.rows.list()).find((r) => r.name === "Hotel abroad")!;
-    expect(hotel).toMatchObject({ needsReview: true, amountEur: null });
+    expect(hotel).toMatchObject({ needsReview: true, amountHome: null });
     expect(hotel.notes).toMatch(/No EUR value/);
     expect(await tally.run()).toMatchObject({ noHomeValue: 0 });
   });
@@ -122,7 +122,7 @@ describe("headless steps decide exactly what the Worker's pipeline decides", () 
   /** Each bank line's decided fields, keyed by import id (fact ids are random per store). */
   const decided = (core: Core, rows: Awaited<ReturnType<ReturnType<typeof createTally>["rows"]["list"]>>) => {
     const ext = new Map(core.facts.map((f) => [f.id, f.externalId]));
-    return Object.fromEntries(rows.map((r) => [ext.get(r.id), [r.kind, r.category, r.to ?? null, r.share, r.needsReview, r.amountEur, r.notes]]).sort());
+    return Object.fromEntries(rows.map((r) => [ext.get(r.id), [r.kind, r.category, r.to ?? null, r.share, r.needsReview, r.amountHome, r.notes]]).sort());
   };
 
   it("on a household's real-shaped statements (Revolut, S-Pankki)", async () => {
@@ -191,8 +191,8 @@ describe("home currency: a tally that counts in SEK", () => {
     await tally.import(csv(file, { account: "Kort", date: "Datum", amount: "Belopp", text: "Text", currency: "Valuta" }));
     expect(await tally.run()).toMatchObject({ noHomeValue: 1 });
     const rows = await tally.rows.list();
-    expect(rows.find((r) => r.name === "ICA Maxi")).toMatchObject({ amountEur: -245.5 });
-    expect(rows.find((r) => r.name === "Cafe Paris")).toMatchObject({ amountEur: null, needsReview: true });
+    expect(rows.find((r) => r.name === "ICA Maxi")).toMatchObject({ amountHome: -245.5 });
+    expect(rows.find((r) => r.name === "Cafe Paris")).toMatchObject({ amountHome: null, needsReview: true });
     expect(rows.find((r) => r.name === "Cafe Paris")!.notes).toContain("No SEK value");
     expect((await tally.report("2026-11"))?.spending).toBe(245.5);
   });
