@@ -22,7 +22,7 @@ export interface GroupSummary extends Group {
   paidBack: number;
   /** paid − paidBack: what the rows have cost you together. */
   netCost: number;
-  rows: Pick<Txn, "id" | "date" | "name" | "account" | "amountEur" | "kind">[];
+  rows: Pick<Txn, "id" | "date" | "name" | "account" | "amountHome" | "kind">[];
 }
 
 
@@ -39,7 +39,7 @@ export function summarizeGroup(g: Group, rows: Txn[]): GroupSummary {
     paidBack: r2(paidBack),
     netCost: r2(paid - paidBack),
     rows: rows
-      .map(({ id, date, name, account, amountEur, kind }) => ({ id, date, name, account, amountEur, kind }))
+      .map(({ id, date, name, account, amountHome, kind }) => ({ id, date, name, account, amountHome, kind }))
       .sort((a, b) => a.date.localeCompare(b.date)),
   };
 }

@@ -268,8 +268,8 @@ export async function syncBanks({ db, eb, importRows, saveBalances, today = new 
         const facts = new Map((await load(db)).core.facts.map((x) => [x.id, x]));
         const since = addDays(from, -3);
         const csvRows = have
-          .filter((t) => t.date >= since && (t.origAmount ?? t.amountEur) != null && !(facts.get(t.id)?.externalId ?? "").startsWith("eb|"))
-          .map((t) => ({ date: t.date, amount: (t.origAmount ?? t.amountEur)!, importId: facts.get(t.id)?.externalId ?? null }));
+          .filter((t) => t.date >= since && (t.origAmount ?? t.amountHome) != null && !(facts.get(t.id)?.externalId ?? "").startsWith("eb|"))
+          .map((t) => ({ date: t.date, amount: (t.origAmount ?? t.amountHome)!, importId: facts.get(t.id)?.externalId ?? null }));
         const fresh = withoutCsvDuplicates(mine, csvRows);
         acc.alreadyFromCsv = mine.length - fresh.length;
         acc.new = fresh.length;

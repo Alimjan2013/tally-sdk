@@ -11,12 +11,12 @@ import { nextChargeFrom, summarizeSubscriptions, type RecurringLike } from "../s
 import type { LedgerRow } from "../src/core/types";
 import { testDb } from "./helpers/pglite";
 
-const txn = (id: string, date: string, amountEur: number, name: string, extra: Partial<Txn> = {}): Txn => ({
+const txn = (id: string, date: string, amountHome: number, name: string, extra: Partial<Txn> = {}): Txn => ({
   id,
   date,
   name,
   account: "Revolut",
-  amountEur,
+  amountHome,
   kind: "Spend",
   category: null,
   share: 1,
@@ -96,7 +96,7 @@ describe("subscriptions", () => {
 
 describe("net worth", () => {
   const snap = (account: Snapshot["account"], date: string, balance: number): Snapshot => ({ id: `${account}-${date}`, account, date, balance, currency: "EUR", source: "Manual", expected: null, gap: null, note: "", created: `${date}T12:00:00Z` });
-  const row = (date: string, amount: number, account = "S-Pankki"): BalanceRow => ({ date, account, name: "x", amount, currency: "EUR", fee: 0, importId: `${account}|${date}|${amount}`, kind: "Spend", notes: "", amountEur: amount });
+  const row = (date: string, amount: number, account = "S-Pankki"): BalanceRow => ({ date, account, name: "x", amount, currency: "EUR", fee: 0, importId: `${account}|${date}|${amount}`, kind: "Spend", notes: "", amountHome: amount });
   const snaps = [snap("S-Pankki", "2026-11-10", 1000), snap("Revolut Joint", "2026-11-01", 400)];
   const rows = [row("2026-11-05", -100), row("2026-11-12", -50), row("2026-11-03", -200, "Revolut Joint")];
 
@@ -171,7 +171,7 @@ describe("on Neon (PGlite)", () => {
     name,
     amount,
     currency: "EUR",
-    amountEur: amount,
+    amountHome: amount,
     fee: 0,
     bankType: "Card Payment",
     kind: "Spend",
@@ -235,7 +235,7 @@ describe("net worth series matches day-by-day math", () => {
     const { worthOn } = await import("../src/core/networth");
     const { demoSnapshots, demoTxns } = await import("../src/core/demo");
     const snaps = demoSnapshots();
-    const rows: BalanceRow[] = demoTxns().map((t) => ({ date: t.date, account: t.account, name: t.name, amount: t.amountEur ?? 0, currency: "EUR", fee: 0, importId: t.id, kind: t.kind, notes: t.notes, amountEur: t.amountEur }));
+    const rows: BalanceRow[] = demoTxns().map((t) => ({ date: t.date, account: t.account, name: t.name, amount: t.amountHome ?? 0, currency: "EUR", fee: 0, importId: t.id, kind: t.kind, notes: t.notes, amountHome: t.amountHome }));
     const pts = worthSeries(snaps, rows, { EUR: 1 }, "2026-06-01", "2026-11-30", ACC);
     for (const p of pts) expect(p.total).toBeCloseTo(worthOn(snaps, rows, { EUR: 1 }, p.date, ACC).total, 2);
   });

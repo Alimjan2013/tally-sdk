@@ -11,12 +11,12 @@ import type { LedgerRow } from "../src/core/types";
 import { testDb } from "./helpers/pglite";
 import { runStep } from "../src/core/pipeline";
 
-const txn = (id: string, date: string, amountEur: number, name: string, extra: Partial<Txn> = {}): Txn => ({
+const txn = (id: string, date: string, amountHome: number, name: string, extra: Partial<Txn> = {}): Txn => ({
   id,
   date,
   name,
   account: "S-Pankki",
-  amountEur,
+  amountHome,
   kind: "Spend",
   category: null,
   share: 1,
@@ -34,7 +34,7 @@ const row = (importId: string, date: string, amount: number, name: string, extra
   name,
   amount,
   currency: "EUR",
-  amountEur: amount,
+  amountHome: amount,
   fee: 0,
   bankType: "Card Payment",
   kind: "Spend",
@@ -189,7 +189,7 @@ describe("engine on the Neon store", () => {
     const res = await runStep(dbStore(store.db), "receipts", { fetch: store.fetch });
     expect(res.linked).toHaveLength(1);
     expect(res.linked[0]).toMatch(/PTL\*Moi Mobiili.*same merchant/);
-    const moi = (await store.rows.list({ from: "2026-11-01", to: "2026-11-30" })).find((r) => r.amountEur === -22 && r.account === "S-Pankki")!;
+    const moi = (await store.rows.list({ from: "2026-11-01", to: "2026-11-30" })).find((r) => r.amountHome === -22 && r.account === "S-Pankki")!;
     expect(moi).toMatchObject({ receiptItems: 1, name: "Moi Mobiili Oy – Mobile subscription November" });
     const [dec] = await store.decisions.recent();
     expect(dec).toMatchObject({ step: "receipt", result: { link: saved.receiptId } });

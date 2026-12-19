@@ -12,9 +12,9 @@ describe("project(facts, judgments, things)", () => {
     const db = await testDb();
     const store = neonStore(db);
     await store.import([
-      { importId: "r1", account: "Revolut", date: "2026-11-01", name: "K-Market", amount: -10, currency: "EUR", amountEur: -10, fee: 0, bankType: "Card", kind: "Spend", category: "Groceries & Food", share: 1, needsReview: false },
-      { importId: "r2", account: "Revolut", date: "2026-11-02", name: "Car rental", amount: -320, currency: "EUR", amountEur: -320, fee: 0, bankType: "Card", kind: "Spend", category: "Transport & Travel", share: 1, needsReview: true },
-      { importId: "r3", account: "S-Pankki", date: "2026-11-03", name: "To joint", amount: -800, currency: "EUR", amountEur: -800, fee: 0, bankType: "Transfer", kind: "Move", category: null, share: 1, needsReview: false },
+      { importId: "r1", account: "Revolut", date: "2026-11-01", name: "K-Market", amount: -10, currency: "EUR", amountHome: -10, fee: 0, bankType: "Card", kind: "Spend", category: "Groceries & Food", share: 1, needsReview: false },
+      { importId: "r2", account: "Revolut", date: "2026-11-02", name: "Car rental", amount: -320, currency: "EUR", amountHome: -320, fee: 0, bankType: "Card", kind: "Spend", category: "Transport & Travel", share: 1, needsReview: true },
+      { importId: "r3", account: "S-Pankki", date: "2026-11-03", name: "To joint", amount: -800, currency: "EUR", amountHome: -800, fee: 0, bankType: "Transfer", kind: "Move", category: null, share: 1, needsReview: false },
     ] as any);
     const [kmarket, car] = (await db.query("select id::text from facts where type = 'bank' order by external_id")).map((r) => r.id as string);
     await store.rows.update(kmarket, { name: "Groceries for the party", notes: "party" });

@@ -1,4 +1,4 @@
-import { daysBetween, addMonth, shareCents, toCents, toEur } from "./util";
+import { daysBetween, addMonth, shareCents, toCents, fromCents } from "./util";
 import { isJoint, type AccountDef } from "./accounts";
 import type { About } from "./rule-engine";
 import { PERSON, type Account, type Kind } from "./types";
@@ -13,7 +13,7 @@ export interface Txn {
   bankName?: string;
   account: Account | null;
   /** Signed EUR amount: money out is negative. Null when the row has no EUR value yet. */
-  amountEur: number | null;
+  amountHome: number | null;
   kind: Kind | null;
   category: string | null;
   /** Move only: the savings or investment account it went to (or came from), or "person". */
@@ -72,11 +72,11 @@ export const categoryTags = (things: { type: string; name: string; archived?: bo
   return { apart: cats.filter((t) => t.data.apart).map((t) => t.name).sort(), everyday: cats.filter((t) => t.data.everyday).map((t) => t.name).sort(), answers };
 };
 
-type KindOf = Pick<Txn, "kind" | "amountEur"> & { account?: Account | null; to?: string | null };
+type KindOf = Pick<Txn, "kind" | "amountHome"> & { account?: Account | null; to?: string | null };
 /** Money spent: a Spend row with money out. */
-export const isExpense = (t: KindOf) => t.kind === "Spend" && (t.amountEur ?? 0) <= 0;
+export const isExpense = (t: KindOf) => t.kind === "Spend" && (t.amountHome ?? 0) <= 0;
 /** Money back: a refund, or someone paying you back. A Spend row with money in. */
-export const isPayback = (t: KindOf) => t.kind === "Spend" && (t.amountEur ?? 0) > 0;
+export const isPayback = (t: KindOf) => t.kind === "Spend" && (t.amountHome ?? 0) > 0;
 /**
  * A Move's `to` says where the money went when that isn't another imported row:
  *  - nothing: a transfer between your own imported accounts (matching finds the other side);
@@ -96,10 +96,10 @@ export const isSaving = (t: KindOf) => t.kind === "Move" && !!t.to && t.to !== P
  * 5.00, 5.015 → 5.02), so a year of 50% rows doesn't drift up or down.
  */
 export function myAmount(t: Txn): number {
-  if (t.amountEur === null || t.kind === null) return 0;
+  if (t.amountHome === null || t.kind === null) return 0;
   if (t.kind === "Move" && !isSaving(t)) return 0;
-  const whole = toCents(t.amountEur);
-  return toEur(Math.sign(whole) * halfEven(Math.abs(whole) * t.share));
+  const whole = toCents(t.amountHome);
+  return fromCents(Math.sign(whole) * halfEven(Math.abs(whole) * t.share));
 }
 
 export const monthOf = (date: string) => date.slice(0, 7);
@@ -198,7 +198,7 @@ export function categoryParts(rows: Txn[]): Map<string, CategoryPart[]> {
       // Shared by how much each category cost you, in whole cents that add up to exactly what came back.
       const cats = [...g];
       const got = shareCents(toCents(mine), cats.map(([, v]) => v));
-      out.set(t.id, cats.map(([category], i) => ({ category, amount: toEur(got[i]!) })));
+      out.set(t.id, cats.map(([category], i) => ({ category, amount: fromCents(got[i]!) })));
     }
     else if (t.category && spendCats.has(t.category)) out.set(t.id, [{ category: t.category, amount: mine }]);
   }
@@ -226,8 +226,8 @@ function monthReport(month: string, rows: Txn[], parts: Map<string, CategoryPart
     else if (isExpense(t)) {
       expenses += mine;
       if (t.category && apartCats.has(t.category)) apart += mine;
-      if (isJoint(t.account, accounts) && t.amountEur !== null) {
-        jointTotal += toCents(t.amountEur);
+      if (isJoint(t.account, accounts) && t.amountHome !== null) {
+        jointTotal += toCents(t.amountHome);
         jointMine += mine;
       }
     }
@@ -240,16 +240,16 @@ function monthReport(month: string, rows: Txn[], parts: Map<string, CategoryPart
     .sort((a, b) => b.amount - a.amount);
   return {
     month,
-    income: toEur(income),
-    spending: toEur(spending),
-    grossSpending: toEur(-expenses),
-    reimbursements: toEur(reimb),
-    saved: toEur(-saving),
-    net: toEur(income - spending),
-    apart: toEur(-apart),
-    household: { total: toEur(-jointTotal), mine: toEur(-jointMine) },
-    byCategory: byCategory.map((c) => ({ category: c.category, amount: toEur(c.amount) })),
-    outsideCategories: toEur(spending - byCategory.reduce((a, c) => a + c.amount, 0)),
+    income: fromCents(income),
+    spending: fromCents(spending),
+    grossSpending: fromCents(-expenses),
+    reimbursements: fromCents(reimb),
+    saved: fromCents(-saving),
+    net: fromCents(income - spending),
+    apart: fromCents(-apart),
+    household: { total: fromCents(-jointTotal), mine: fromCents(-jointMine) },
+    byCategory: byCategory.map((c) => ({ category: c.category, amount: fromCents(c.amount) })),
+    outsideCategories: fromCents(spending - byCategory.reduce((a, c) => a + c.amount, 0)),
     needsReview,
   };
 }
@@ -336,7 +336,7 @@ export function findRecurring(rows: Txn[], today: string, tags: CategoryTags = N
   const skip = new Set([...tags.everyday, ...tags.apart]);
   const keyed: [string, Txn][] = [];
   for (const r of rows) {
-    if (r.kind !== "Spend" || r.amountEur == null || r.amountEur >= 0 || !r.account || myAmount(r) === 0) continue;
+    if (r.kind !== "Spend" || r.amountHome == null || r.amountHome >= 0 || !r.account || myAmount(r) === 0) continue;
     if (r.category && skip.has(r.category)) continue;
     const key = merchantKey(bankText(r));
     if (key) keyed.push([key, r]);
@@ -351,7 +351,7 @@ export function findRecurring(rows: Txn[], today: string, tags: CategoryTags = N
     if (months.size < 3 || list.length > months.size + 1) continue;
     const g = median(list.slice(1).map((r, i) => daysBetween(list[i].date, r.date)));
     if (g < 25 || g > 35) continue;
-    const recent = list.slice(-4).map((r) => Math.abs(r.amountEur!));
+    const recent = list.slice(-4).map((r) => Math.abs(r.amountHome!));
     const m = median(recent);
     if (recent.some((a) => Math.abs(a - m) > Math.max(0.5, m * 0.1))) continue;
     const last = list[list.length - 1];
@@ -360,7 +360,7 @@ export function findRecurring(rows: Txn[], today: string, tags: CategoryTags = N
       merchant,
       name: merchant.replace(/\b\w/g, (c) => c.toUpperCase()),
       lastName: last.name,
-      amount: Math.abs(last.amountEur!),
+      amount: Math.abs(last.amountHome!),
       category: last.category,
       account: last.account,
       firstDate: list[0].date,

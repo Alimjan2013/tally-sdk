@@ -254,7 +254,7 @@ function tables(env: MirrorEnv): Table[] {
           const matched = l.current("fact", t.id, "transfer")?.value ?? null;
           return {
             id: t.id, notion_id: x.data.notionId ?? null, import_id: x.externalId, account: t.account, date: t.date, name: t.name, bank_text: t.bankName ?? null,
-            amount_eur: t.amountEur, orig_amount: t.origAmount, orig_currency: t.origCurrency, fee_eur: n(x.data.fee) ?? 0, bank_type: x.data.bankType ?? null,
+            amount_eur: t.amountHome, orig_amount: t.origAmount, orig_currency: t.origCurrency, fee_eur: n(x.data.fee) ?? 0, bank_type: x.data.bankType ?? null,
             kind: t.kind, category: t.category, share: t.share, needs_review: t.needsReview, notes: t.notes,
             group_notion: t.group ? groupNotion.get(t.group) ?? null : null, matched_id: matched, matched_notion: matched ? facts.get(matched)?.data.notionId ?? null : null, group_id: t.group,
           };

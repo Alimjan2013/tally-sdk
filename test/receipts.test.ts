@@ -10,17 +10,17 @@ import { testDb } from "./helpers/pglite";
 
 /** A tally store on an in-memory Postgres; `fetch` answers exchange-rate calls. */
 const dbStore = async (fetch: typeof globalThis.fetch = (async () => new Response("{}", { status: 500 })) as any) => neonStore(await testDb(), { fetch });
-const bankRow = (importId: string, date: string, amountEur: number, extra: Partial<LedgerRow> = {}): LedgerRow => ({
-  importId, account: "Revolut", date, name: "Prisma", amount: amountEur, currency: "EUR", amountEur, fee: 0, bankType: "Card Payment", kind: "Spend", category: null, share: 1, needsReview: false, ...extra,
+const bankRow = (importId: string, date: string, amountHome: number, extra: Partial<LedgerRow> = {}): LedgerRow => ({
+  importId, account: "Revolut", date, name: "Prisma", amount: amountHome, currency: "EUR", amountHome, fee: 0, bankType: "Card Payment", kind: "Spend", category: null, share: 1, needsReview: false, ...extra,
 });
 import type { Txn } from "../src/core/report";
 
-const txn = (id: string, date: string, amountEur: number, extra: Partial<Txn> = {}): Txn => ({
+const txn = (id: string, date: string, amountHome: number, extra: Partial<Txn> = {}): Txn => ({
   id,
   date,
   name: `shop ${id}`,
   account: "Revolut",
-  amountEur,
+  amountHome,
   kind: "Spend",
   category: "Groceries",
   share: 1,
@@ -187,7 +187,7 @@ describe("shared by", () => {
 
 
 describe("other documents and foreign currency", () => {
-  const txn = (id: string, amountEur: number, extra: any = {}) => ({ id, date: "2026-11-29", name: id, account: "Wise", amountEur, kind: "Spend", category: null, share: 1, needsReview: false, notes: "", matched: false, ...extra });
+  const txn = (id: string, amountHome: number, extra: any = {}) => ({ id, date: "2026-11-29", name: id, account: "Wise", amountHome, kind: "Spend", category: null, share: 1, needsReview: false, notes: "", matched: false, ...extra });
 
   it("matches a USD invoice on the bank's original amount", () => {
     const rows = [txn("openai", -6.9, { origAmount: -8, origCurrency: "USD" }), txn("other", -6.9)] as any;
@@ -249,7 +249,7 @@ describe("documents without a date", () => {
   });
 
   it("only looks 4 days back when the document has a date", () => {
-    const rows = [{ id: "old", date: "2026-11-20", name: "x", account: "Revolut", amountEur: -10, kind: "Spend", category: null, share: 1, needsReview: false, notes: "", matched: false }] as any;
+    const rows = [{ id: "old", date: "2026-11-20", name: "x", account: "Revolut", amountHome: -10, kind: "Spend", category: null, share: 1, needsReview: false, notes: "", matched: false }] as any;
     expect(findCandidates(rows, "2026-11-29", 10).length).toBe(0);
     expect(findCandidates(rows, "2026-11-29", 10, 8, { daysBefore: 30 })[0].exact).toBe(true);
   });
@@ -257,7 +257,7 @@ describe("documents without a date", () => {
 
 describe("same amount means to the cent", () => {
   it("does not treat 24.70 as the same as 24.82", () => {
-    const row = (id: string, amountEur: number, date: string) => ({ id, date, name: id, account: "Revolut Joint", amountEur, kind: "Spend", category: null, share: 0.5, needsReview: false, notes: "", matched: false });
+    const row = (id: string, amountHome: number, date: string) => ({ id, date, name: id, account: "Revolut Joint", amountHome, kind: "Spend", category: null, share: 0.5, needsReview: false, notes: "", matched: false });
     const c = findCandidates([row("prisma", -24.82, "2026-11-01"), row("lidl", -24.7, "2026-10-30")] as any, "2026-10-31", 24.82);
     expect(c.filter((x) => x.exact).map((x) => x.id)).toEqual(["prisma"]);
   });
@@ -280,7 +280,7 @@ describe("edge cases", () => {
   });
 
   it("matches a refund or money received to the incoming bank row", () => {
-    const row = (id: string, amountEur: number, kind = "Spend") => ({ id, date: "2026-11-21", name: id, account: "Revolut", amountEur, kind, category: null, share: 1, needsReview: false, notes: "", matched: false });
+    const row = (id: string, amountHome: number, kind = "Spend") => ({ id, date: "2026-11-21", name: id, account: "Revolut", amountHome, kind, category: null, share: 1, needsReview: false, notes: "", matched: false });
     const c = findCandidates([row("in", 1.89, "Spend"), row("out", -1.89)] as any, "2026-11-21", -1.89);
     expect(c.filter((x) => x.exact).map((x) => x.id)).toEqual(["in"]);
   });

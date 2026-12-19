@@ -29,11 +29,11 @@ describe("Revolut edge rows", () => {
   });
 });
 
-const row = (id: string, account: MatchRow["account"], date: string, amountEur: number, extra: Partial<MatchRow> = {}): MatchRow => ({
+const row = (id: string, account: MatchRow["account"], date: string, amountHome: number, extra: Partial<MatchRow> = {}): MatchRow => ({
   id,
   account,
   date,
-  amountEur,
+  amountHome,
   kind: "Move",
   name: id,
   ...extra,
@@ -57,7 +57,7 @@ const t = (p: Partial<Txn>): Txn => ({
   date: "2026-11-05",
   name: "x",
   account: "Revolut",
-  amountEur: -10,
+  amountHome: -10,
   kind: "Spend",
   category: null,
   share: 1,
@@ -70,9 +70,9 @@ const t = (p: Partial<Txn>): Txn => ({
 describe("groups (case c)", () => {
   const g: Group = { id: "g1", name: "Gift", date: "2026-11-01", notes: "" };
   const rows = [
-    t({ amountEur: -1600, date: "2026-11-02" }),
-    t({ amountEur: -400, date: "2026-11-01", account: "Revolut Joint", share: 0.5 }),
-    t({ kind: "Spend", amountEur: 500 }),
+    t({ amountHome: -1600, date: "2026-11-02" }),
+    t({ amountHome: -400, date: "2026-11-01", account: "Revolut Joint", share: 0.5 }),
+    t({ kind: "Spend", amountHome: 500 }),
   ];
 
   it("works out what was paid, what came back and the net cost", () => {
@@ -111,11 +111,11 @@ describe("family member's pocket", () => {
   const [card, topUp, mine] = parseRevolut(csv).map((x) => classify(x, familyProfile));
 
   it("leaves their card spending out of yours", () => {
-    expect(card).toMatchObject({ kind: "Spend", category: "Family abroad", share: 0, amountEur: -22.59 });
+    expect(card).toMatchObject({ kind: "Spend", category: "Family abroad", share: 0, amountHome: -22.59 });
   });
 
   it("counts money moved into the pocket as money sent to family", () => {
-    expect(topUp).toMatchObject({ kind: "Spend", category: "Family abroad", share: 1, amount: -128, amountEur: -128 });
+    expect(topUp).toMatchObject({ kind: "Spend", category: "Family abroad", share: 1, amount: -128, amountHome: -128 });
     expect(topUp.importId).toContain("128.00");
   });
 

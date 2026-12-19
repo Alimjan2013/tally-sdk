@@ -5,12 +5,12 @@ import { summarizeGroup, type Group } from "../src/core/groups";
 import type { Txn } from "../src/core/report";
 const SENT_HOME_CATEGORY = "Family support";
 
-const txn = (id: string, date: string, amountEur: number, name: string, extra: Partial<Txn> = {}): Txn => ({
+const txn = (id: string, date: string, amountHome: number, name: string, extra: Partial<Txn> = {}): Txn => ({
   id,
   date,
   name,
   account: "Revolut",
-  amountEur,
+  amountHome,
   kind: "Spend",
   category: "Groceries & Food",
   share: 1,

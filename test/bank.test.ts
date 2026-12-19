@@ -13,7 +13,7 @@ import { testDb } from "./helpers/pglite";
 
 /** A row a CSV import already brought in. */
 const csv = (importId: string, account: string, date: string, name: string, amount: number, extra: Partial<LedgerRow> = {}): LedgerRow => ({
-  importId, account: account as LedgerRow["account"], date, name, amount, currency: "EUR", amountEur: amount, fee: 0, bankType: "", kind: "Spend", category: "Groceries & Food", share: 1, needsReview: false, ...extra,
+  importId, account: account as LedgerRow["account"], date, name, amount, currency: "EUR", amountHome: amount, fee: 0, bankType: "", kind: "Spend", category: "Groceries & Food", share: 1, needsReview: false, ...extra,
 });
 
 const b64urlJson = (s: string) => JSON.parse(Buffer.from(s, "base64url").toString());
@@ -84,9 +84,9 @@ describe("bank rows", () => {
   it("a statement uploaded after the bank sync leaves out what the sync brought (by reference, else amount and day)", async () => {
     const db = await testDb();
     const store = neonStore(db);
-    const eb = (id: string, amount: number, currency = "CNY") => ({ importId: `eb|Wise|127459812.${id}`, account: "Wise", date: "2026-12-06", name: "x", amount, currency, amountEur: null, fee: 0, bankType: "OUT" }) as any;
+    const eb = (id: string, amount: number, currency = "CNY") => ({ importId: `eb|Wise|127459812.${id}`, account: "Wise", date: "2026-12-06", name: "x", amount, currency, amountHome: null, fee: 0, bankType: "OUT" }) as any;
     await store.import([eb("TRANSFER-2541384759", -2132.92), eb("FEE-TRANSFER-2541384759", -20.77)]);
-    const csvRow = (importId: string, amount: number, date = "2026-12-06") => ({ importId, account: "Wise", date, name: "Sent money to Robin", amount, currency: "CNY", amountEur: null, fee: 20.77, bankType: "TRANSFER" }) as any;
+    const csvRow = (importId: string, amount: number, date = "2026-12-06") => ({ importId, account: "Wise", date, name: "Sent money to Robin", amount, currency: "CNY", amountHome: null, fee: 20.77, bankType: "TRANSFER" }) as any;
     const rows = [csvRow("wise|CNY|TRANSFER-2541384759|DEBIT", -2153.69), csvRow("wise|CNY|TRANSFER-9|DEBIT", -10, "2026-12-20")];
     expect([...(await store.rows.alreadyHave(rows))]).toEqual(["wise|CNY|TRANSFER-2541384759|DEBIT"]);
     expect(await store.import(rows)).toMatchObject({ created: 1, skipped: 1 });
@@ -95,7 +95,7 @@ describe("bank rows", () => {
   it("a Revolut line exported again with its text changed is the same line", async () => {
     const db = await testDb();
     const store = neonStore(db);
-    const row = (desc: string, started = "2026-08-15 15:51:02") => ({ importId: `revolut|Revolut Joint|Current|${started}|-18.58|${desc}`, account: "Revolut Joint", date: "2026-08-16", name: desc, amount: -18.58, currency: "EUR", amountEur: -18.58, fee: 0, bankType: "Card Payment" }) as any;
+    const row = (desc: string, started = "2026-08-15 15:51:02") => ({ importId: `revolut|Revolut Joint|Current|${started}|-18.58|${desc}`, account: "Revolut Joint", date: "2026-08-16", name: desc, amount: -18.58, currency: "EUR", amountHome: -18.58, fee: 0, bankType: "Card Payment" }) as any;
     await store.import([row("Vfi Lida Oy Sun Market La")]);
     const again = [row("Lida Oy Sun Market La"), row("Lida Oy Sun Market La", "2026-08-15 18:00:00")];
     expect([...(await store.rows.alreadyHave(again))]).toEqual([again[0].importId]);

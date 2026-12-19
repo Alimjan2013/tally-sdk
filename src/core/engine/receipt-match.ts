@@ -34,7 +34,7 @@ export interface ScoredRow {
   date: string;
   name: string;
   account: string | null;
-  amountEur: number;
+  amountHome: number;
   score: number;
   /** The amount fits exactly (in EUR, or in the document's currency). */
   exact: boolean;
@@ -125,12 +125,12 @@ export function scoreRows(rows: Txn[], doc: MatchDoc, taken: Set<string> = new S
   const { from, to } = docWindow(doc);
   const out: ScoredRow[] = [];
   for (const r of rows) {
-    if (r.amountEur == null || !r.account || taken.has(r.id) || r.receiptItems) continue;
-    if (doc.incoming ? r.amountEur <= 0 : r.amountEur >= 0) continue;
+    if (r.amountHome == null || !r.account || taken.has(r.id) || r.receiptItems) continue;
+    if (doc.incoming ? r.amountHome <= 0 : r.amountHome >= 0) continue;
     if (isExchange(r) || (doc.kind !== "transfer" && (isTransfer(r) || isSaving(r)) && !doc.incoming)) continue;
     if (r.date < from || r.date > to) continue;
     const bank = `${r.bankName ?? ""} ${r.name}`;
-    const amount = Math.abs(r.amountEur);
+    const amount = Math.abs(r.amountHome);
     const why: string[] = [];
     let score = 0;
     let exact = false;
@@ -152,7 +152,7 @@ export function scoreRows(rows: Txn[], doc: MatchDoc, taken: Set<string> = new S
     const ds = dateScore(doc, r.date);
     score += ds.points;
     why.push(ds.why);
-    out.push({ id: r.id, date: r.date, name: r.name, account: r.account, amountEur: r.amountEur, score: Math.round(score), exact, why });
+    out.push({ id: r.id, date: r.date, name: r.name, account: r.account, amountHome: r.amountHome, score: Math.round(score), exact, why });
   }
   return out.sort((a, b) => b.score - a.score || Math.abs(dayDiff(a.date, doc.date)) - Math.abs(dayDiff(b.date, doc.date)));
 }

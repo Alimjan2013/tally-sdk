@@ -59,7 +59,7 @@ console.log(`October: income ${oct.income}, spending ${oct.spending}, saved ${oc
 for (const c of oct.byCategory) console.log(`  ${c.category}: ${c.amount}`);
 
 // What tally wasn't sure about: here the 30.00 from a friend in November (see split-bill.ts).
-for (const r of await tally.rows.list()) if (r.needsReview) console.log(`to review: ${r.date} ${r.name} ${r.amountEur}`);
+for (const r of await tally.rows.list()) if (r.needsReview) console.log(`to review: ${r.date} ${r.name} ${r.amountHome}`);
 ```
 
 It prints October's income (3200), spending (1412.43) by category, the three own transfers paired, and the one line it left for you: 30.00 from a friend, which [Split a cost](#split-a-cost-and-settle-up) books as a repayment.
@@ -96,7 +96,7 @@ The verbs mean the same everywhere: `create` / `update` for things with an id (p
 
 ### What a report says
 
-**Home currency.** Every total is counted in one currency: `tell({ currency: "SEK" })` (any ISO 4217 code: "EUR", "SEK", "CNY", "USD", ...), "EUR" if you never say. Set it before your first import. A line in your home currency counts as it is (a CSV with no currency column is in your home currency); a line in another currency counts by what it cost you, worked out from your conversions, and otherwise waits for review (`run()` returns how many as `noHomeValue`). Balances, net worth and receipt prices are converted into it with that day's ECB rates (frankfurter.dev), and every message tally writes (alerts, the monthly story, receipt replies) names it. `know().currency` reads it back, and the Worker's `GET /api/ledger` and `GET /api/month/:month` include it as `currency`. Rows still call that value `amountEur`, a name from before; it is in your home currency.
+**Home currency.** Every total is counted in one currency: `tell({ currency: "SEK" })` (any ISO 4217 code: "EUR", "SEK", "CNY", "USD", ...), "EUR" if you never say. Set it before your first import. A line in your home currency counts as it is (a CSV with no currency column is in your home currency); a line in another currency counts by what it cost you, worked out from your conversions, and otherwise waits for review (`run()` returns how many as `noHomeValue`). Balances, net worth and receipt prices are converted into it with that day's ECB rates (frankfurter.dev), and every message tally writes (alerts, the monthly story, receipt replies) names it. `know().currency` reads it back, and the Worker's `GET /api/ledger` and `GET /api/month/:month` include it as `currency`. Each row carries it as `amountHome`.
 
 `report(month)` gives `income`, `spending` (what it cost you: your share of each row, minus paybacks), `grossSpending` (before paybacks), `reimbursements`, `saved` (net into savings and investments), `net` (income minus spending), `byCategory` (largest first) and `needsReview` (how many lines still wait for you; `rows.list()` has them, each with `needsReview: true`). Amounts are plain numbers in your home currency, positive in a report; on rows, money out is negative. Moves between your accounts are in none of them.
 
@@ -144,7 +144,7 @@ for (const p of [matti, liisa]) console.log(`${p.name} owes you ${(balances.find
 
 // What a row cost you: amount x your share (the split made it 1/3).
 const after = (await tally.rows.get(dinner.id))!;
-console.log(`dinner cost you ${(-myAmount(after)).toFixed(2)} of ${(-after.amountEur!).toFixed(2)}`);
+console.log(`dinner cost you ${(-myAmount(after)).toFixed(2)} of ${(-after.amountHome!).toFixed(2)}`);
 console.log(`November spending ${(await tally.report("2026-11"))!.spending}`);
 ```
 

@@ -34,7 +34,7 @@ describe("rules as data give the same decisions as the code they replaced", () =
             for (const notes of notesList)
               for (const amount of amounts)
                 for (const currency of currencies) {
-                  const r = { importId: `x${n}`, account, date: "2026-11-02", name, amount, currency, amountEur: currency !== "EUR" && n % 7 === 0 ? null : amount, fee: 0, bankType, notes } as unknown as RawRow;
+                  const r = { importId: `x${n}`, account, date: "2026-11-02", name, amount, currency, amountHome: currency !== "EUR" && n % 7 === 0 ? null : amount, fee: 0, bankType, notes } as unknown as RawRow;
                   const want = legacy.classify(r, p as legacy.Profile);
                   const got = classify(r, knows.get(p)!);
                   if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`differs for ${JSON.stringify(r)} with ${JSON.stringify(p)}:\n new ${JSON.stringify(got)}\n old ${JSON.stringify(want)}`);
@@ -45,13 +45,13 @@ describe("rules as data give the same decisions as the code they replaced", () =
 
   it("keeps the same rows out and the same categories", () => {
     const p = profiles[1];
-    const rows = [{ importId: "a", account: "Revolut", date: "2026-11-02", name: "Cafe", amount: -4, currency: "EUR", amountEur: -4, fee: 0, bankType: "Card Payment", notes: "Revolut Kid" }] as unknown as RawRow[];
+    const rows = [{ importId: "a", account: "Revolut", date: "2026-11-02", name: "Cafe", amount: -4, currency: "EUR", amountHome: -4, fee: 0, bankType: "Card Payment", notes: "Revolut Kid" }] as unknown as RawRow[];
     expect(classifyAll(rows, knowFor(p))).toEqual(legacy.classifyAll(rows, p as legacy.Profile));
     for (const name of names) expect(categorize(name, knowFor())).toBe(legacy.categorize(name));
   });
 
   it("says which rule decided", () => {
-    const r = { importId: "a", account: "Revolut", date: "2026-11-02", name: "Prisma", amount: -4, currency: "EUR", amountEur: -4, fee: 0, bankType: "Card Payment" } as unknown as RawRow;
+    const r = { importId: "a", account: "Revolut", date: "2026-11-02", name: "Prisma", amount: -4, currency: "EUR", amountHome: -4, fee: 0, bankType: "Card Payment" } as unknown as RawRow;
     expect(decideRow(r, knowFor(profiles[0])).ruleId).toBe("card-spend");
     expect(decideRow({ ...r, account: "Revolut Joint" }, knowFor(profiles[0])).ruleId).toBe("joint-spend");
   });

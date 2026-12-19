@@ -21,7 +21,7 @@ export interface LedgerRow {
   amount: number;
   currency: string;
   /** Amount in your home currency (tally.know().currency; the same as amount when the line is in it). */
-  amountEur: number | null;
+  amountHome: number | null;
   fee: number;
   /** The bank's own transaction type, e.g. "Card Payment". */
   bankType: string;
@@ -41,8 +41,8 @@ export interface LedgerRow {
 
 /** A parsed row before classification. */
 /**
- * A bank line as a source reads it. `amountEur` (the value in your home currency) is only for a bank that
+ * A bank line as a source reads it. `amountHome` (the value in your home currency) is only for a bank that
  * gives one itself; leave it out and tally takes `amount` when `currency` is your home currency, else works
  * the value out from your conversions.
  */
-export type RawRow = Omit<LedgerRow, "kind" | "category" | "share" | "needsReview" | "amountEur"> & { amountEur?: number | null };
+export type RawRow = Omit<LedgerRow, "kind" | "category" | "share" | "needsReview" | "amountHome"> & { amountHome?: number | null };

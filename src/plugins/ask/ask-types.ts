@@ -22,7 +22,7 @@ export interface AskRow {
   date: string;
   name: string;
   account: string | null;
-  amountEur: number | null;
+  amountHome: number | null;
   mine: number;
   kind: Kind | null;
   /** Move only: where the money went. */
@@ -42,7 +42,7 @@ export interface Change {
   id: string;
   name: string;
   date: string;
-  amountEur: number | null;
+  amountHome: number | null;
   patch: Patch;
   before: Patch;
 }

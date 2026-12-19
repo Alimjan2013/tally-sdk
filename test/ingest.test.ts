@@ -15,7 +15,7 @@ const newStore = async () => {
   return neonStore(db, { fetch: noFetch });
 };
 const raw = (importId: string, date: string, name: string, amount: number, account = "Revolut", bankType = "Card Payment"): RawRow =>
-  ({ importId, account, date, name, amount, currency: "EUR", amountEur: amount, fee: 0, bankType }) as RawRow;
+  ({ importId, account, date, name, amount, currency: "EUR", amountHome: amount, fee: 0, bankType }) as RawRow;
 const noFetch = (async () => new Response("{}", { status: 500 })) as unknown as typeof fetch;
 
 describe("one ingest path", () => {

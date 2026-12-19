@@ -17,10 +17,10 @@ const newStore = async (me = "Robin Example") => {
 };
 // Lines as the bank sync (Enable Banking) gives them for Wise: types only IN/OUT, the counterparty as the name.
 const eb = (id: string, name: string, amount: number, currency = "EUR", date = "2026-12-06", notes?: string): RawRow =>
-  ({ importId: `eb|Wise|${currency}.${id}`, account: "Wise", date, name, amount, currency, amountEur: currency === "EUR" ? amount : null, fee: 0, bankType: notes?.startsWith("FEE-") || name.startsWith("FEE-") ? "FEE" : amount > 0 ? "IN" : "OUT", notes }) as RawRow;
+  ({ importId: `eb|Wise|${currency}.${id}`, account: "Wise", date, name, amount, currency, amountHome: currency === "EUR" ? amount : null, fee: 0, bankType: notes?.startsWith("FEE-") || name.startsWith("FEE-") ? "FEE" : amount > 0 ? "IN" : "OUT", notes }) as RawRow;
 // The test household files money sent to yourself in another currency here (its payout rule).
 const HOME = "Family abroad";
-const sum = (rows: { amountEur: number | null }[]) => Math.round(rows.reduce((s, t) => s + (t.amountEur ?? 0), 0) * 100) / 100;
+const sum = (rows: { amountHome: number | null }[]) => Math.round(rows.reduce((s, t) => s + (t.amountHome ?? 0), 0) * 100) / 100;
 
 describe("a bank with a EUR and a CNY account (as Wise shows them)", () => {
   it("CNY lines cost what their conversion took; the money sent counts once, the exchange not at all", async () => {
@@ -35,9 +35,9 @@ describe("a bank with a EUR and a CNY account (as Wise shows them)", () => {
     ]);
     const rows = await store.rows.list({ from: "2026-12-01", to: "2026-12-31" });
     const cny = (n: string) => rows.find((t) => t.name.startsWith(n) && t.origCurrency === "CNY")!;
-    expect(cny("Robin Example")).toMatchObject({ amountEur: -295.72, kind: "Spend", category: HOME, needsReview: false });
-    expect(cny("Wise")).toMatchObject({ amountEur: -2.88, kind: "Spend", category: "Fees", needsReview: false });
-    expect(cny("BALANCE-2")).toMatchObject({ amountEur: 298.6, kind: "Move" });
+    expect(cny("Robin Example")).toMatchObject({ amountHome: -295.72, kind: "Spend", category: HOME, needsReview: false });
+    expect(cny("Wise")).toMatchObject({ amountHome: -2.88, kind: "Spend", category: "Fees", needsReview: false });
+    expect(cny("BALANCE-2")).toMatchObject({ amountHome: 298.6, kind: "Move" });
     // Spending: what was sent plus both fees, 300 euros in all.
     expect(sum(rows.filter((t) => t.kind === "Spend"))).toBe(-300);
   });
@@ -45,14 +45,14 @@ describe("a bank with a EUR and a CNY account (as Wise shows them)", () => {
   it("a CNY line with no conversion before it keeps no EUR value and asks for review", async () => {
     const store = await newStore();
     await ingest({ store }, [eb("TRANSFER-1", "Robin Example", -100, "CNY")]);
-    expect((await store.rows.list({ from: "2026-12-01", to: "2026-12-31" }))[0]).toMatchObject({ amountEur: null, needsReview: true });
+    expect((await store.rows.list({ from: "2026-12-01", to: "2026-12-31" }))[0]).toMatchObject({ amountHome: null, needsReview: true });
   });
 
   it("a conversion that comes in later values the line it paid for", async () => {
     const store = await newStore();
     await ingest({ store }, [eb("TRANSFER-1", "Robin Example", -700, "CNY")]);
     await ingest({ store }, [eb("BALANCE-2", "BALANCE-2 Converted 100.00 EUR to 700.00 CNY (fee: 0.50 EUR)", -99.5)]);
-    expect((await store.rows.list({ from: "2026-12-01", to: "2026-12-31" })).find((t) => t.origCurrency === "CNY")).toMatchObject({ amountEur: -99.5 });
+    expect((await store.rows.list({ from: "2026-12-01", to: "2026-12-31" })).find((t) => t.origCurrency === "CNY")).toMatchObject({ amountHome: -99.5 });
   });
 
   it("the statement CSVs are valued the same way, the conversion fee apart", async () => {
@@ -60,7 +60,7 @@ describe("a bank with a EUR and a CNY account (as Wise shows them)", () => {
     const store = await newStore("Matti Meikalainen"); // the name in the statement fixtures
     await ingest({ store }, [...parseWise(load("wise-cny.csv")), ...parseWise(load("wise-eur.csv"))]);
     const day = (await store.rows.list({ from: "2026-11-01", to: "2026-11-30" })).filter((t) => t.date === "2026-11-22");
-    expect(day.find((t) => t.origCurrency === "CNY")).toMatchObject({ amountEur: -497.66, kind: "Spend" });
+    expect(day.find((t) => t.origCurrency === "CNY")).toMatchObject({ amountHome: -497.66, kind: "Spend" });
     expect(sum(day.filter((t) => t.kind === "Spend"))).toBe(-500);
   });
 });

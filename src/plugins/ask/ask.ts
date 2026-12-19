@@ -60,8 +60,8 @@ function rowMatches(t: Txn, f: Filters, groups: GroupSummary[]): boolean {
     const g = findGroup(groups, f.group);
     if (!g || !inGroup(t, g)) return false;
   }
-  if (f.min != null && Math.abs(t.amountEur ?? 0) < f.min) return false;
-  if (f.max != null && Math.abs(t.amountEur ?? 0) > f.max) return false;
+  if (f.min != null && Math.abs(t.amountHome ?? 0) < f.min) return false;
+  if (f.max != null && Math.abs(t.amountHome ?? 0) > f.max) return false;
   return true;
 }
 
@@ -90,10 +90,10 @@ function contributions(data: AskData, f: Filters, measure: Measure): { t: Txn; c
         break;
       // Raw bank amounts, but never rows that aren't yours at all (share 0).
       case "money_out":
-        if ((t.amountEur ?? 0) < 0 && t.share > 0) pieces = [{ category: t.category ?? "Uncategorised", value: -(t.amountEur ?? 0) }];
+        if ((t.amountHome ?? 0) < 0 && t.share > 0) pieces = [{ category: t.category ?? "Uncategorised", value: -(t.amountHome ?? 0) }];
         break;
       case "money_in":
-        if ((t.amountEur ?? 0) > 0 && t.share > 0) pieces = [{ category: t.category ?? "Uncategorised", value: t.amountEur ?? 0 }];
+        if ((t.amountHome ?? 0) > 0 && t.share > 0) pieces = [{ category: t.category ?? "Uncategorised", value: t.amountHome ?? 0 }];
         break;
     }
     if (f.category) pieces = pieces.filter((p) => sameCat(p.category, f.category!));
@@ -157,7 +157,7 @@ const askRow = (t: Txn, mine: number): AskRow => ({
   date: t.date,
   name: t.name,
   account: t.account,
-  amountEur: t.amountEur,
+  amountHome: t.amountHome,
   mine: r2(mine),
   kind: t.kind,
   ...(t.to ? { to: t.to } : {}),
@@ -234,7 +234,7 @@ export function propose(data: AskData, ids: string[], set: Record<string, unknow
     const p: Patch = { ...patch, ...(newGroup ? { group: null } : {}) };
     const before: Patch = {};
     for (const k of Object.keys(p) as (keyof Patch)[]) (before as any)[k] = k === "group" ? (t.group ?? null) : k === "trip" ? (t.trip ?? null) : (t[k] ?? null);
-    changes.push({ id, name: t.name, date: t.date, amountEur: t.amountEur, patch: p, before });
+    changes.push({ id, name: t.name, date: t.date, amountHome: t.amountHome, patch: p, before });
   }
   if (!changes.length) return "no rows given";
   return { summary: summary.slice(0, 300), newGroup, changes };
@@ -350,7 +350,7 @@ export async function ask(ai: AiOptions, data: AskData, question: string, histor
     long.set(r.id, `t${i + 1}`);
   });
   const forModel = (rows: AskRow[]) =>
-    rows.slice(0, MAX_ROWS_MODEL).map((r) => ({ id: long.get(r.id), date: r.date, name: r.name, account: r.account, bank: r.amountEur, mine: r.mine, kind: r.kind, category: r.category, group: data.groups.find((g) => g.id === r.group)?.name ?? null }));
+    rows.slice(0, MAX_ROWS_MODEL).map((r) => ({ id: long.get(r.id), date: r.date, name: r.name, account: r.account, bank: r.amountHome, mine: r.mine, kind: r.kind, category: r.category, group: data.groups.find((g) => g.id === r.group)?.name ?? null }));
 
   const refs = new Map<string, Ref>();
   const steps: string[] = [];

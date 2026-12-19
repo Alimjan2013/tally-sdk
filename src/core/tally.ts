@@ -214,7 +214,7 @@ export function createTally(o: TallyOptions) {
       importedFrom = null;
       const l = await io.load();
       const home = homeCurrency(l.things);
-      const open = l.rows.filter((r) => r.amountEur === null && !l.current("fact", r.id, "review")?.value);
+      const open = l.rows.filter((r) => r.amountHome === null && !l.current("fact", r.id, "review")?.value);
       await io.write(open.flatMap((r): Change[] => [
         { op: "judge", judgment: { of: r.id, field: "review", value: true, by: "rule", reason: `No ${home} value` } },
         { op: "judge", judgment: { of: r.id, field: "notes", value: [r.notes, `No ${home} value for this ${r.origCurrency ?? ""} line: give its ${home} amount to count it`].filter(Boolean).join(" · "), by: "rule" } },

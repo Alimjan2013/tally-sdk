@@ -47,7 +47,7 @@ export interface BalanceRow {
   /** Move only: where the money went (see isSaving in report.ts). */
   to?: string | null;
   notes: string;
-  amountEur: number | null;
+  amountHome: number | null;
 }
 
 
@@ -72,7 +72,7 @@ export function movements(r: BalanceRow, accounts: AccountDef[]): { account: Bal
   if (out.length && r.kind === "Move" && r.to && r.to !== r.account) {
     const def = accounts.find((a) => a.name === r.to);
     const key = def?.balance ? def.name : (def?.balanceAs ?? null);
-    if (key) out.push({ account: key, amount: -(r.amountEur ?? r.amount) });
+    if (key) out.push({ account: key, amount: -(r.amountHome ?? r.amount) });
   }
   return out;
 }
@@ -113,9 +113,9 @@ export interface AccountBalance {
   hint: string;
   /** Null until the account has its first snapshot. */
   balance: number | null;
-  balanceEur: number | null;
-  /** balanceEur × share. */
-  mineEur: number | null;
+  balanceHome: number | null;
+  /** balanceHome × share. */
+  mineHome: number | null;
   last: Snapshot | null;
   /** Ledger rows since the last snapshot and what they added. */
   since: { count: number; change: number };
@@ -126,8 +126,8 @@ export interface AccountBalance {
 export interface BalanceSummary {
   asOf: string;
   accounts: AccountBalance[];
-  /** Sum of mineEur over accounts that have a balance. */
-  netWorthEur: number;
+  /** Sum of mineHome over accounts that have a balance. */
+  netWorthHome: number;
   /** Accounts left out of the total because they have no snapshot or no exchange rate. */
   missing: string[];
   /** Units of each currency per 1 of your home currency. */
@@ -141,7 +141,7 @@ export function summarize(snaps: Snapshot[], rows: BalanceRow[], rates: Record<s
   const accounts: AccountBalance[] = toBalanceAccounts(defs).map((a) => {
     const now = expectedAt(snaps, rows, a.key, today, defs);
     const rate = rates[a.currency];
-    const balanceEur = now && rate ? r2(now.expected / rate) : null;
+    const balanceHome = now && rate ? r2(now.expected / rate) : null;
     return {
       account: a.key,
       currency: a.currency,
@@ -149,8 +149,8 @@ export function summarize(snaps: Snapshot[], rows: BalanceRow[], rates: Record<s
       source: a.source,
       hint: a.hint,
       balance: now ? now.expected : null,
-      balanceEur,
-      mineEur: balanceEur === null ? null : r2(balanceEur * a.share),
+      balanceHome,
+      mineHome: balanceHome === null ? null : r2(balanceHome * a.share),
       last: now?.base ?? null,
       since: { count: now?.count ?? 0, change: now?.change ?? 0 },
       daysSinceSnapshot: now ? days(now.base.date, today) : null,
@@ -163,8 +163,8 @@ export function summarize(snaps: Snapshot[], rows: BalanceRow[], rates: Record<s
   return {
     asOf: today,
     accounts,
-    netWorthEur: r2(accounts.reduce((s, a) => s + (a.mineEur ?? 0), 0)),
-    missing: accounts.filter((a) => a.mineEur === null).map((a) => a.account),
+    netWorthHome: r2(accounts.reduce((s, a) => s + (a.mineHome ?? 0), 0)),
+    missing: accounts.filter((a) => a.mineHome === null).map((a) => a.account),
     rates,
     ratesDate,
   };

@@ -13,7 +13,7 @@ const row = (importId: string, date: string, amount: number, extra: Partial<Ledg
   name: `Shop ${importId}`,
   amount,
   currency: "EUR",
-  amountEur: amount,
+  amountHome: amount,
   fee: 0,
   bankType: "Card Payment",
   kind: "Spend",
@@ -37,7 +37,7 @@ describe("neon store: ledger", () => {
     expect(await store.import(rows)).toEqual({ created: 2, skipped: 0, errors: [] });
     expect(await store.import([...rows, row("c", "2026-11-04", -1)])).toEqual({ created: 1, skipped: 2, errors: [] });
     const list = await store.rows.list({ from: "2026-11-01", to: "2026-11-30" });
-    expect(list.map((t) => t.amountEur)).toEqual([-1, -20.5, -10]);
+    expect(list.map((t) => t.amountHome)).toEqual([-1, -20.5, -10]);
     expect(list[0]).toMatchObject({ account: "Revolut", kind: "Spend", share: 1, receiptItems: 0, matched: false });
     // The test household's own categories (FI_ANSWERS) plus the one the import added.
     expect((await store.categories.list()).filter((c) => !(Object.values(FI_ANSWERS) as string[]).includes(c))).toEqual(["Groceries & Food"]);
@@ -160,7 +160,7 @@ describe("neon store: receipts", () => {
     await store.import([row("p", "2026-11-11", -4), row("other", "2026-11-11", -9)]);
     const res = await runStep(dbStore(store.db), "receipts", { fetch: store.fetch });
     expect(res.linked).toHaveLength(1);
-    const t = (await store.rows.list({ from: "2026-11-01", to: "2026-11-30" })).find((x) => x.amountEur === -4)!;
+    const t = (await store.rows.list({ from: "2026-11-01", to: "2026-11-30" })).find((x) => x.amountHome === -4)!;
     expect(t.receiptItems).toBe(2);
     expect(t.notes).toBe("Groceries");
   });

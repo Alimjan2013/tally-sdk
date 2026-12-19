@@ -35,7 +35,7 @@ export function balanceOps(io: Ledger, f?: typeof fetch) {
       .filter((t) => t.date > from && t.account && names.has(t.account))
       .map((t) => {
         const x = facts.get(t.id)!;
-        return { date: t.date, account: t.account!, name: t.name, amount: t.origAmount ?? t.amountEur ?? 0, currency: t.origCurrency ?? x.currency, fee: Number(x.data.fee ?? 0), importId: x.externalId ?? "", kind: t.kind, to: t.to ?? null, notes: t.notes, amountEur: t.amountEur };
+        return { date: t.date, account: t.account!, name: t.name, amount: t.origAmount ?? t.amountHome ?? 0, currency: t.origCurrency ?? x.currency, fee: Number(x.data.fee ?? 0), importId: x.externalId ?? "", kind: t.kind, to: t.to ?? null, notes: t.notes, amountHome: t.amountHome };
       }) as BalanceRow[];
   }
 

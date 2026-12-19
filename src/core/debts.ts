@@ -118,8 +118,8 @@ export function owingSince(b: Balance): string | null {
  * with no name, it must be exactly one person's balance (or exactly one of their open parts).
  * Money from before someone owed you anything never counts (a week's grace for paying ahead).
  */
-export function matchMoneyIn(row: Pick<Txn, "date" | "amountEur" | "name" | "bankName">, people: Pick<Person, "id" | "name" | "aliases">[], bals: Balance[]): Match {
-  if (row.amountEur == null || row.amountEur <= 0) return null;
+export function matchMoneyIn(row: Pick<Txn, "date" | "amountHome" | "name" | "bankName">, people: Pick<Person, "id" | "name" | "aliases">[], bals: Balance[]): Match {
+  if (row.amountHome == null || row.amountHome <= 0) return null;
   const owing = bals.filter((b) => b.owes > 0 && (owingSince(b) ?? "9999") <= row.date);
   if (!owing.length) return null;
   const text = bankText(row);
@@ -130,7 +130,7 @@ export function matchMoneyIn(row: Pick<Txn, "date" | "amountEur" | "name" | "ban
     return { personId: b.personId, personName: b.name, confidence: 0.97, reason: `The bank names ${b.name}, who owes you ${b.owes.toFixed(2)}` };
   }
   if (named.length) return namedOwing.length > 1 ? { ambiguous: true } : null;
-  const want = cents(row.amountEur);
+  const want = cents(row.amountHome);
   const exact = owing.filter((b) => cents(b.owes) === want);
   if (exact.length === 1) return { personId: exact[0].personId, personName: exact[0].name, confidence: 0.9, reason: `Exactly what ${exact[0].name} owed you` };
   if (exact.length > 1) return { ambiguous: true };
@@ -170,7 +170,7 @@ export function settleStep(l: Loaded, ctx: Pick<StepContext, "id" | "today">): {
   const since = addDays(ctx.today, -150);
   const accounts = accountsFrom(l.things);
   const rows = l.rows
-    .filter((t) => t.date >= since && (t.amountEur ?? 0) > 0 && !isJoint(t.account, accounts) && !touched.has(t.id) && !t.matched)
+    .filter((t) => t.date >= since && (t.amountHome ?? 0) > 0 && !isJoint(t.account, accounts) && !touched.has(t.id) && !t.matched)
     .filter((t) => t.needsReview || t.kind === "Spend" || (t.kind === "Move" && t.to === PERSON))
     .filter((t) => (t.kind === "Move" && t.to === PERSON) || !yours.has(t.id))
     .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
@@ -184,9 +184,9 @@ export function settleStep(l: Loaded, ctx: Pick<StepContext, "id" | "today">): {
     }
     const batch = ctx.id();
     const o = { confidence: m.confidence, reason: m.reason };
-    changes.push([debtJudgment(m.personId, { kind: "repaid", amount: r2(-t.amountEur!), txn: t.id }, "settle", batch, o), ...setRow(l, t, { kind: "Move", to: PERSON, category: null, review: null }, "settle", { batch, ...o })]);
+    changes.push([debtJudgment(m.personId, { kind: "repaid", amount: r2(-t.amountHome!), txn: t.id }, "settle", batch, o), ...setRow(l, t, { kind: "Move", to: PERSON, category: null, review: null }, "settle", { batch, ...o })]);
     const b = bals.find((x) => x.personId === m.personId)!;
-    b.owes = r2(b.owes - t.amountEur!);
+    b.owes = r2(b.owes - t.amountHome!);
     out.settled++;
   }
   return { summary: out, changes };

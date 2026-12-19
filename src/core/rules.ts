@@ -21,7 +21,7 @@ export function classified(r: RawRow, dec: Decision, know: Know): LedgerRow {
   return {
     ...r,
     amount,
-    amountEur: dec.amount !== undefined && home !== null ? (home * dec.amount) / r.amount : home,
+    amountHome: dec.amount !== undefined && home !== null ? (home * dec.amount) / r.amount : home,
     kind: dec.kind,
     category: dec.category ?? null,
     ...(dec.to ? { to: dec.to } : {}),
@@ -42,7 +42,7 @@ export function rawOf(f: Fact, eur?: number | null): RawRow {
     name: f.data.bankText ?? "",
     amount: f.data.origAmount ?? f.amount ?? 0,
     currency: f.data.origCurrency ?? f.currency,
-    amountEur: f.amount ?? eur ?? null,
+    amountHome: f.amount ?? eur ?? null,
     fee: Number(f.data.fee ?? 0),
     bankType: f.data.bankType ?? "",
     ...(f.data.bankNotes ? { notes: f.data.bankNotes } : {}),
@@ -81,12 +81,12 @@ export function decideBankRow(r: RawRow, know: Know, merchant: MerchantRule[] = 
 /** Totals that should match what you'd expect from a statement: your share only, transfers ignored. */
 export function summarize(rows: LedgerRow[]) {
   const sum = (is: (r: LedgerRow) => boolean) =>
-    Math.round(rows.filter(is).reduce((s, r) => s + (r.amountEur ?? 0) * r.share, 0) * 100) / 100;
+    Math.round(rows.filter(is).reduce((s, r) => s + (r.amountHome ?? 0) * r.share, 0) * 100) / 100;
   const byCategory: Record<string, number> = {};
   for (const r of rows)
     if (isExpense(r)) {
       const c = r.category ?? "Uncategorised";
-      byCategory[c] = Math.round(((byCategory[c] ?? 0) + (r.amountEur ?? 0) * r.share) * 100) / 100;
+      byCategory[c] = Math.round(((byCategory[c] ?? 0) + (r.amountHome ?? 0) * r.share) * 100) / 100;
     }
   return {
     rows: rows.length,

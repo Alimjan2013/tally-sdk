@@ -33,9 +33,9 @@ export function debtOps(io: Ledger) {
     const l = await io.load();
     const t = l.rows.find((r) => r.id === txnId);
     if (!t) throw new Error("No such row.");
-    if (t.kind !== "Spend" || !((t.amountEur ?? 0) < 0)) throw new Error("Only a cost you paid can be split.");
+    if (t.kind !== "Spend" || !((t.amountHome ?? 0) < 0)) throw new Error("Only a cost you paid can be split.");
     if (entriesOn(l, txnId, ["lent", "forgiven"]).length) throw new Error("Part of that row was money you laid out for someone; undo what they kept first.");
-    const total = -t.amountEur!;
+    const total = -t.amountHome!;
     const { parts, share } = input.people.length ? splitParts(total, input.people, input.myWeight) : { parts: [], share: 1 };
     await io.write([
       ...entriesOn(l, txnId, ["split"]).map((j) => undoJudgment(j.id)),
@@ -53,16 +53,16 @@ export function debtOps(io: Ledger) {
   async function assignRow(txnId: string, personId: string, source: "you" | "auto" = "you") {
     const l = await io.load();
     const t = l.rows.find((r) => r.id === txnId);
-    if (!t || t.amountEur == null || t.amountEur === 0) throw new Error("No such row.");
+    if (!t || t.amountHome == null || t.amountHome === 0) throw new Error("No such row.");
     if ((t.kind === "Spend" || t.kind === "Earn" || (t.to && t.to !== PERSON)) && entriesOn(l, txnId, ["split"]).length) throw new Error("That row is a split cost; take the split off first.");
     if (!l.people.some((p) => p.id === personId)) throw new Error("No such person.");
     const owes = l.debts.filter((d) => d.personId === personId).reduce((s, d) => s + d.amount, 0);
-    const kind: DebtKind = t.amountEur < 0 && owes >= 0 ? "lent" : "repaid";
+    const kind: DebtKind = t.amountHome < 0 && owes >= 0 ? "lent" : "repaid";
     const batch = crypto.randomUUID();
     const by: Maker = source === "auto" ? "settle" : "you";
     await io.write([
       ...entriesOn(l, txnId, ["repaid", "lent"]).map((j) => undoJudgment(j.id)),
-      debtJudgment(personId, { kind, amount: r2(-t.amountEur), txn: txnId }, by, batch),
+      debtJudgment(personId, { kind, amount: r2(-t.amountHome), txn: txnId }, by, batch),
       ...setRow(l, t, { kind: "Move", to: PERSON, category: null, review: null }, by, { batch }),
     ]);
     return { id: debtIdOf(await io.load(), batch)!, kind };
@@ -125,7 +125,7 @@ export function debtOps(io: Ledger) {
     const paid = mine
       .filter((j) => (j.value.kind === "lent" || j.value.kind === "split") && j.value.txn)
       .map((j) => ({ j, t: l.rows.find((r) => r.id === j.value.txn) }))
-      .filter((x): x is { j: (typeof mine)[number]; t: Txn } => !!x.t && (x.t.amountEur ?? 0) < 0)
+      .filter((x): x is { j: (typeof mine)[number]; t: Txn } => !!x.t && (x.t.amountHome ?? 0) < 0)
       .sort((a, b) => b.t.date.localeCompare(a.t.date) || b.t.id.localeCompare(a.t.id));
     const batch = crypto.randomUUID();
     const changes: Change[] = [];
@@ -136,7 +136,7 @@ export function debtOps(io: Ledger) {
       const before = keptOn(t.id);
       const k = Math.min(left, cents(Number(j.value.amount)) - before);
       if (k <= 0) continue;
-      const total = -cents(t.amountEur!);
+      const total = -cents(t.amountHome!);
       let next: Record<string, unknown>;
       if (j.value.kind === "lent") {
         const category = o.category?.trim();
@@ -154,7 +154,7 @@ export function debtOps(io: Ledger) {
 
   /** Split every cost in a trip the same way. Rows already split differently are redone. */
   async function splitTrip(tripId: string, input: SplitInput) {
-    const rows = (await io.load()).rows.filter((t) => t.trip === tripId && t.kind === "Spend" && (t.amountEur ?? 0) < 0).sort((a, b) => a.date.localeCompare(b.date));
+    const rows = (await io.load()).rows.filter((t) => t.trip === tripId && t.kind === "Spend" && (t.amountHome ?? 0) < 0).sort((a, b) => a.date.localeCompare(b.date));
     for (const r of rows) await splitRow(r.id, input);
     return { rows: rows.length };
   }

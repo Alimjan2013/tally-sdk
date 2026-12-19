@@ -71,8 +71,8 @@ export function worthOn(snaps: Snapshot[], rows: BalanceRow[], rates: Record<str
 export function recordFromSummary(s: BalanceSummary) {
   return {
     date: s.asOf,
-    total: s.netWorthEur,
-    accounts: Object.fromEntries(s.accounts.filter((a) => a.mineEur != null).map((a) => [a.account, a.mineEur])),
+    total: s.netWorthHome,
+    accounts: Object.fromEntries(s.accounts.filter((a) => a.mineHome != null).map((a) => [a.account, a.mineHome])),
     missing: s.missing,
   };
 }

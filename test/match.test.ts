@@ -2,11 +2,11 @@ import { describe, expect, it } from "vitest";
 import { matchTransfers, type MatchRow } from "../src/core/match";
 import { knowFor } from "./helpers/know";
 
-const row = (id: string, account: MatchRow["account"], date: string, amountEur: number, kind: MatchRow["kind"] = "Move"): MatchRow => ({
+const row = (id: string, account: MatchRow["account"], date: string, amountHome: number, kind: MatchRow["kind"] = "Move"): MatchRow => ({
   id,
   account,
   date,
-  amountEur,
+  amountHome,
   kind,
   name: id,
 });

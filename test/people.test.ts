@@ -11,8 +11,8 @@ import { myAmount } from "../src/core/report";
 import { neonStore } from "../src/core/db/neon-store";
 import { testDb } from "./helpers/pglite";
 
-const txn = (id: string, date: string, amountEur: number, name: string, extra: Partial<Txn> = {}): Txn => ({
-  id, date, name, account: "Revolut", amountEur, kind: "Spend", category: "Transport & Travel", share: 1, needsReview: false, notes: "", matched: false, ...extra,
+const txn = (id: string, date: string, amountHome: number, name: string, extra: Partial<Txn> = {}): Txn => ({
+  id, date, name, account: "Revolut", amountHome, kind: "Spend", category: "Transport & Travel", share: 1, needsReview: false, notes: "", matched: false, ...extra,
 });
 const person = (id: string, name: string, aliases: string[] = [], relation: Person["relation"] = "friend"): Person => ({ id, name, relation, aliases, notes: "", archived: false });
 const entry = (personId: string, amount: number, extra: Partial<Debt> = {}): Debt => ({
@@ -144,7 +144,7 @@ describe("the ledger on Postgres", () => {
   const insertTxn = async (date: string, amount: number, name: string, extra: { trip?: string; account?: string; kind?: string; category?: string | null; needsReview?: boolean } = {}) => {
     const importId = `t${++n}`;
     const { trip, ...rest } = extra;
-    await neonStore(db).import([{ importId, date, name, amount, currency: "EUR", amountEur: amount, fee: 0, bankType: "", account: "Revolut", kind: "Spend", category: "Transport & Travel", share: 1, needsReview: false, ...rest } as any]);
+    await neonStore(db).import([{ importId, date, name, amount, currency: "EUR", amountHome: amount, fee: 0, bankType: "", account: "Revolut", kind: "Spend", category: "Transport & Travel", share: 1, needsReview: false, ...rest } as any]);
     const [r] = await db.query("select id::text from facts where external_id = $1", [importId]);
     if (trip) await neonStore(db).trips.tag(trip, [r.id]);
     return r.id as string;
@@ -336,7 +336,7 @@ describe("joint account", () => {
       txn("2", "2026-10-15", 700, "Open banking deposit", { account: "Revolut Joint", kind: "Move" }),
       txn("3", "2026-10-20", 700, "Open banking deposit", { account: "Revolut Joint", kind: "Move" }),
     ];
-    const j = jointSplit(rows, [], [{ id: "o", date: "2026-10-14", amountEur: -700 }], DEMO_ACCOUNTS);
+    const j = jointSplit(rows, [], [{ id: "o", date: "2026-10-14", amountHome: -700 }], DEMO_ACCOUNTS);
     expect([j.you, j.unknown]).toEqual([700, 1400]);
   });
 });
@@ -357,10 +357,10 @@ describe("a split row adds up to the cent", () => {
       const total = -Math.round((rnd() * 2900 + 100) * 100) / 100;
       const people = Array.from({ length: 2 + Math.floor(rnd() * 3) }, (_, i) => ({ personId: `p${i}`, weight: 1 + Math.floor(rnd() * 3) }));
       const { parts, share } = splitParts(total, people, 1);
-      const mine = myAmount({ kind: "Spend", amountEur: total, share } as never);
+      const mine = myAmount({ kind: "Spend", amountHome: total, share } as never);
       expect(Math.round(mine * 100) + parts.reduce((s, p) => s + Math.round(p.amount * 100), 0)).toBe(-Math.round(-total * 100));
     }
     const r = splitParts(-2950.48, [{ personId: "a", weight: 1 }, { personId: "b", weight: 1 }], 1);
-    expect(myAmount({ kind: "Spend", amountEur: -2950.48, share: r.share } as never)).toBe(-983.5);
+    expect(myAmount({ kind: "Spend", amountHome: -2950.48, share: r.share } as never)).toBe(-983.5);
   });
 });

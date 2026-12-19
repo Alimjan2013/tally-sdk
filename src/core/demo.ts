@@ -83,7 +83,7 @@ export function demoTxns(): Txn[] {
         date: `${month}-${String(day).padStart(2, "0")}`,
         name,
         account,
-        amountEur: amt,
+        amountHome: amt,
         kind,
         category,
         to: to ?? null,

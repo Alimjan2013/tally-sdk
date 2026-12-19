@@ -57,7 +57,7 @@ export const fiRules = (o: { employer?: string; pocket?: string } = {}): Rule[] 
   { id: "exchange-text", when: { joint: false, name: CONVERSION }, then: { kind: "Move", to: "@account" } },
   { id: "bank-fee", when: { joint: false, bankType: ["FEE"] }, then: { kind: "Spend", category: "Fees" } },
   // Wise -> family abroad: you decided this counts as spending.
-  { id: "wise-to-family", when: { joint: false, account: "Wise", currencyNot: "EUR", direction: "out", mentionsAny: ["me"] }, then: { kind: "Spend", category: FAMILY_CATEGORY, review: "noEurAmount" } },
+  { id: "wise-to-family", when: { joint: false, account: "Wise", currencyNot: "EUR", direction: "out", mentionsAny: ["me"] }, then: { kind: "Spend", category: FAMILY_CATEGORY, review: "noHomeAmount" } },
   { id: "own-account", when: { joint: false, mentionsAny: ["me"] }, then: { kind: "Move", category: "Internal Transfer", note: "Own account" } },
   { id: "top-up", when: { joint: false, name: TOP_UP }, then: { kind: "Move", category: "Internal Transfer" } },
   { id: "cashback", when: { joint: false, name: "cashback" }, then: { kind: "Earn", category: "Other Income" } },

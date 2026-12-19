@@ -30,7 +30,7 @@ export interface PreviewRow {
   name: string;
   amount: number;
   currency: string;
-  amountEur: number | null;
+  amountHome: number | null;
   kind: LedgerRow["kind"];
   category: string | null;
   needsReview: boolean;
@@ -78,7 +78,7 @@ export function previewStatement(bank: Bank, csv: string, know: Know, existing: 
         name: r.name,
         amount: r.amount,
         currency: r.currency,
-        amountEur: r.amountEur,
+        amountHome: r.amountHome,
         kind: r.kind,
         category: r.category,
         needsReview: r.needsReview,

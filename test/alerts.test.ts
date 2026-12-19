@@ -7,7 +7,7 @@ import { testDb } from "./helpers/pglite";
 
 const snap = (id: string, account: string, date: string, balance: number, source: Snapshot["source"] = "Statement"): Snapshot =>
   ({ id, account, date, balance, currency: "EUR", source, expected: null, gap: null, note: "", created: `${date}T05:00:00Z` }) as Snapshot;
-const row = (date: string, amount: number, account = "Revolut", name = "Shop"): BalanceRow => ({ date, account, name, amount, currency: "EUR", fee: 0, importId: `${account}|${date}|${amount}`, kind: "Spend", notes: "", amountEur: amount });
+const row = (date: string, amount: number, account = "Revolut", name = "Shop"): BalanceRow => ({ date, account, name, amount, currency: "EUR", fee: 0, importId: `${account}|${date}|${amount}`, kind: "Spend", notes: "", amountHome: amount });
 
 const TODAY = "2026-11-30";
 const fresh = (acc: string) => snap(`f-${acc}`, acc, "2026-11-29", 100, "Manual");

@@ -25,7 +25,7 @@ export interface AiOptions {
 
 /** Choice value for "not a purchase": the row stays a question about money between accounts or people. */
 /** " (paid 120 CNY)" for a line the bank booked in another currency than its home value. */
-const paidIn = (r: Txn) => (r.origCurrency && r.origAmount != null && r.origAmount !== r.amountEur ? ` (paid ${r.origAmount} ${r.origCurrency})` : "");
+const paidIn = (r: Txn) => (r.origCurrency && r.origAmount != null && r.origAmount !== r.amountHome ? ` (paid ${r.origAmount} ${r.origCurrency})` : "");
 
 export const NOT_A_PURCHASE = "Not a purchase";
 
@@ -47,7 +47,7 @@ export function decisionsRequest(model: string, rows: Txn[], categories: string[
         name: r.id,
         instructions: [
           `Bank text: ${bankText(r)}`,
-          `Amount: ${r.amountEur} in the person's home currency${paidIn(r)}`,
+          `Amount: ${r.amountHome} in the person's home currency${paidIn(r)}`,
           `Account: ${r.account}`,
           `Date: ${r.date}`,
           h ? `Earlier rows from this merchant were filed as ${h.category ?? h.kind} (${h.count})` : "",
@@ -137,7 +137,7 @@ export async function askModel(ai: AiOptions, rows: Txn[], categories: string[],
     payments: rows.map((r) => ({
       id: r.id,
       bankText: bankText(r),
-      amountHome: r.amountEur,
+      amountHome: r.amountHome,
       paid: r.origAmount != null && r.origCurrency ? `${r.origAmount} ${r.origCurrency}` : null,
       account: r.account,
       date: r.date,

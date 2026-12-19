@@ -13,14 +13,14 @@ const fx = (f: string) => readFileSync(new URL(`./fixtures/${f}`, import.meta.ur
 const profile = knowFor({ self: /meikalainen|matti/i, partner: /virtanen|liisa/i, familyPocket: "Savings" });
 const toRow = (r: LedgerRow): BalanceRow => ({
   date: r.date, account: r.account, name: r.name, amount: r.amount, currency: r.currency, fee: r.fee,
-  importId: r.importId, kind: r.kind, to: r.to ?? null, notes: r.notes ?? "", amountEur: r.amountEur,
+  importId: r.importId, kind: r.kind, to: r.to ?? null, notes: r.notes ?? "", amountHome: r.amountHome,
 });
 const snap = (account: Snapshot["account"], date: string, balance: number, created = "2026-01-01T00:00:00Z"): Snapshot => ({
   id: `${account}-${date}-${created}`, account, date, balance, currency: "EUR",
   source: "Manual", expected: null, gap: null, note: "", created,
 });
 const row = (p: Partial<BalanceRow>): BalanceRow => ({
-  date: "2026-11-10", account: "S-Pankki", name: "x", amount: 0, currency: "EUR", fee: 0, importId: "id", kind: "Spend", notes: "", amountEur: p.amount ?? 0, ...p,
+  date: "2026-11-10", account: "S-Pankki", name: "x", amount: 0, currency: "EUR", fee: 0, importId: "id", kind: "Spend", notes: "", amountHome: p.amount ?? 0, ...p,
 });
 
 describe("movements", () => {
@@ -119,9 +119,9 @@ describe("summary and input", () => {
   it("halves the joint account and lists accounts without a snapshot", () => {
     const s = summarize([snap("Revolut Joint", "2026-11-01", 1000), snap("Danske", "2026-11-01", 100)], [], { EUR: 1, CNY: 7.9 }, "2026-11-28", "2026-11-29", ACC);
     const joint = s.accounts.find((a) => a.account === "Revolut Joint")!;
-    expect(joint).toMatchObject({ balance: 1000, mineEur: 500, daysSinceSnapshot: 28 });
-    expect(s.accounts.find((a) => a.account === "Danske")!.mineEur).toBe(100);
-    expect(s.netWorthEur).toBe(600);
+    expect(joint).toMatchObject({ balance: 1000, mineHome: 500, daysSinceSnapshot: 28 });
+    expect(s.accounts.find((a) => a.account === "Danske")!.mineHome).toBe(100);
+    expect(s.netWorthHome).toBe(600);
     expect(s.missing).toContain("Nordnet");
   });
 

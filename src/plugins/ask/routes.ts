@@ -38,7 +38,7 @@ route(
       ...trips.map((t) => ({
         id: t.id, name: t.name, isTrip: true, date: t.start, notes: t.notes,
         paid: t.myShare, paidBack: Math.round((t.myShare - t.netCost) * 100) / 100, netCost: t.netCost,
-        rows: t.rows.map(({ id, date, name, account, amountEur, kind }) => ({ id, date, name, account, amountEur, kind })),
+        rows: t.rows.map(({ id, date, name, account, amountHome, kind }) => ({ id, date, name, account, amountHome, kind })),
         myShare: t.netCost,
       })),
       ...groups,
