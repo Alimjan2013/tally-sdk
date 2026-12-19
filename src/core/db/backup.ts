@@ -7,7 +7,7 @@ export interface BackupBucket {
 }
 
 // The truth tables (caches like read_* and monthly_reports can be rebuilt, so they are left out).
-export const BACKUP_TABLES = ["users", "facts", "judgments", "things", "bank_connections", "bank_accounts", "alerts", "group_members", "group_costs", "group_payments", "group_log", "event_links"] as const;
+export const BACKUP_TABLES = ["users", "facts", "judgments", "things", "bank_connections", "bank_accounts", "alerts", "group_members", "group_costs", "group_payments", "group_log", "event_links", "share_scans"] as const;
 
 const cell = (v: unknown): string => {
   if (v === null || v === undefined) return "";

@@ -30,7 +30,7 @@ describe("shared event API", () => {
   });
 
   it("the owner shares an event and gets a link once", async () => {
-    expect((await j(await api.request(`/events/${event}/group`, owner(), env))).body).toEqual({ group: null, links: [] });
+    expect((await j(await api.request(`/events/${event}/group`, owner(), env))).body).toEqual({ group: null, links: [], scansThisWeek: 0 });
     const started = await j(await api.request(`/events/${event}/group`, owner("POST", { ownerName: "Me", count: 3 }), env));
     expect(started.body.group.members.map((m: any) => m.name)).toEqual(["Me", "Person 2", "Person 3"]);
     [me, p2, p3] = started.body.group.members.map((m: any) => m.id);

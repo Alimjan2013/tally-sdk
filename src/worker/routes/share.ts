@@ -13,20 +13,23 @@
  */
 import { Hono, type Context } from "hono";
 import {
-  addCost, addMember, addPayment, asGuest, deleteCost, deletePayment, GroupError, loadGroup, renameMember, resolveShare, updateCost,
+  addCost, addMember, addPayment, asGuest, deleteCost, deletePayment, GroupError, loadGroup, renameMember, resolveShare, shareScansLeft, updateCost, useShareScan,
   type CostInput, type Group, type SharedEvent,
 } from "../../core/db/groups";
 import type { Db } from "../../core/db/client";
 import { dbFor, forUser, rootDb, usesStore } from "../../core/store-env";
 import { neonStore } from "../../core/db/neon-store";
+import { readReceipt, type ImageType, type Photo } from "../../core/receipts";
 import { UUID_RE, type Env } from "../context";
 
 export type ShareEnv = Env & {
   /** Origins allowed to call the share API from a browser (the share page's host), comma-separated. */
   SHARE_ORIGINS?: string;
+  /** Receipt scans from every link of one owner together, per day (default 30). Each link also has a weekly allowance (event_links.scans_per_week, default 10). */
+  SHARE_SCANS_PER_DAY?: string;
 };
 
-type ShareApp = { Bindings: ShareEnv; Variables: { event: SharedEvent; db: Db; member: string | null } };
+type ShareApp = { Bindings: ShareEnv; Variables: { event: SharedEvent; db: Db; member: string | null; token: string } };
 
 /** At most this many changes per event per hour from guests (a link that leaked can't flood the event). */
 export const GUEST_WRITES_PER_HOUR = 300;
@@ -97,6 +100,7 @@ shareRoutes.use("*", async (c, next) => {
   const db = asGuest(rootDb(c.env), event.ownerId, event.eventId);
   c.set("event", event);
   c.set("db", db);
+  c.set("token", c.req.header("x-share-token") ?? "");
   if (c.req.method !== "GET") {
     if (!event.canEdit) return cors(c.json({ error: "This page is closed: it can be read, not changed." }, 403));
     const [{ n }] = await db.query("select count(*)::int as n from group_log where event_id = $1 and at > now() - interval '1 hour'", [event.eventId]);
@@ -151,7 +155,59 @@ const notBankRow = (g: Group, id: string) => {
 };
 
 /** GET /share -> the page: event, people, costs, payments, balances, a way to settle, recent changes. */
-shareRoutes.get("/", async (c) => c.json(guestView(c.var.event, await loadGroup(c.var.db, c.var.event.eventId))));
+shareRoutes.get("/", async (c) => {
+  const [g, scansLeft] = await Promise.all([loadGroup(c.var.db, c.var.event.eventId), c.env.OPENAI_API_KEY && c.var.event.canEdit ? shareScansLeft(rootDb(c.env), c.var.token) : Promise.resolve(0)]);
+  return c.json({ ...guestView(c.var.event, g), scansLeft });
+});
+
+/** At most this many photos of one receipt, each at most this big, from a link. */
+export const GUEST_SCAN = { photos: 3, bytes: 4 * 1024 * 1024 };
+
+/** What the file's first bytes say it is: only real JPEG, PNG and WebP photos go to the model. */
+function sniff(b: Uint8Array): ImageType | null {
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "image/png";
+  if (String.fromCharCode(...b.slice(0, 4)) === "RIFF" && String.fromCharCode(...b.slice(8, 12)) === "WEBP") return "image/webp";
+  return null;
+}
+
+/**
+ * POST /share/scan  (multipart: up to 3 photos of one receipt)
+ * -> {store, date, total, items: [{name, cents}], scansLeft}: the receipt read by the model, to share item by item.
+ * Nothing is saved: not the photo, not the items (the page saves a cost with them). Each scan takes one from the
+ * link's weekly allowance and the owner's daily one, even when the photo turns out not to be a receipt.
+ */
+shareRoutes.post("/scan", async (c) => {
+  if (!c.env.OPENAI_API_KEY) return c.json({ error: "Receipt scanning isn't set up here." }, 503);
+  const form = await c.req.formData().catch(() => null);
+  if (!form) return c.json({ error: "Send the photos as a form." }, 400);
+  const photos: Photo[] = [];
+  for (const v of form.values()) {
+    if (typeof v === "string") continue;
+    if (photos.length >= GUEST_SCAN.photos) return c.json({ error: `At most ${GUEST_SCAN.photos} photos of one receipt.` }, 400);
+    if (v.size > GUEST_SCAN.bytes) return c.json({ error: "A photo is too big (4 MB at most)." }, 413);
+    const data = await v.arrayBuffer();
+    const type = sniff(new Uint8Array(data.slice(0, 12)));
+    if (!type) return c.json({ error: "Only JPEG, PNG or WebP photos." }, 415);
+    photos.push({ data, type });
+  }
+  if (!photos.length) return c.json({ error: "No photo." }, 400);
+  const perDay = Math.max(0, Number(c.env.SHARE_SCANS_PER_DAY ?? 30) || 0);
+  const quota = await useShareScan(rootDb(c.env), c.var.token, perDay);
+  if (!quota.allowed) return c.json({ error: quota.perWeek && quota.used >= quota.perWeek ? `This link has used its ${quota.perWeek} receipt scans this week. Type the amounts instead.` : "No more receipt scans today. Type the amounts instead.", scansLeft: 0 }, 429);
+  const scansLeft = Math.max(0, quota.perWeek - quota.used);
+  const r = await readReceipt({ apiKey: c.env.OPENAI_API_KEY, model: c.env.OPENAI_MODEL }, photos);
+  const db = c.var.db;
+  const l = { text: "insert into group_log (event_id, member_id, action, data) values ($1, $2, 'receipt.scan', $3)", params: [c.var.event.eventId, c.var.member, JSON.stringify({ items: r.items.length })] };
+  await db.query(l.text, l.params).catch(() => {});
+  if (!r.items.length) return c.json({ error: "That doesn't look like a receipt.", scansLeft }, 422);
+  if ((r.currency || "").toUpperCase() !== c.var.event.currency.toUpperCase())
+    return c.json({ error: `The receipt is in ${r.currency}, this event counts in ${c.var.event.currency}. Type the amount in ${c.var.event.currency} instead.`, scansLeft }, 422);
+  const items = r.items.slice(0, 100).map((i) => ({ name: String(i.item || i.original || "Item").slice(0, 120), cents: Math.round(Number(i.price) * 100) })).filter((i) => Number.isInteger(i.cents) && Math.abs(i.cents) <= 100_000_000);
+  const sum = items.reduce((a, i) => a + i.cents, 0);
+  const total = r.total != null && Number.isFinite(r.total) ? Math.round(r.total * 100) : sum;
+  return c.json({ store: r.store ? String(r.store).slice(0, 80) : null, date: r.date ?? null, total, items, scansLeft });
+});
 
 const nameBody = (raw: any) => (typeof raw?.name === "string" ? { name: raw.name as string } : "name is required");
 
