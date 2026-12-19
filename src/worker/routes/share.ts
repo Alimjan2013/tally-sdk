@@ -201,7 +201,7 @@ shareRoutes.post("/scan", async (c) => {
   const l = { text: "insert into group_log (event_id, member_id, action, data) values ($1, $2, 'receipt.scan', $3)", params: [c.var.event.eventId, c.var.member, JSON.stringify({ items: r.items.length })] };
   await db.query(l.text, l.params).catch(() => {});
   if (!r.items.length) return c.json({ error: "That doesn't look like a receipt.", scansLeft }, 422);
-  if ((r.currency || "").toUpperCase() !== c.var.event.currency.toUpperCase())
+  if (r.currency && r.currency.toUpperCase() !== c.var.event.currency.toUpperCase())
     return c.json({ error: `The receipt is in ${r.currency}, this event counts in ${c.var.event.currency}. Type the amount in ${c.var.event.currency} instead.`, scansLeft }, 422);
   const items = r.items.slice(0, 100).map((i) => ({ name: String(i.item || i.original || "Item").slice(0, 120), cents: Math.round(Number(i.price) * 100) })).filter((i) => Number.isInteger(i.cents) && Math.abs(i.cents) <= 100_000_000);
   const sum = items.reduce((a, i) => a + i.cents, 0);
