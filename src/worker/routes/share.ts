@@ -1,0 +1,166 @@
+/**
+ * The guest side of a shared event: what the no-login page calls. No account, only a link.
+ *
+ * - The secret comes in the X-Share-Token header (the page keeps it in its URL fragment), never in a path,
+ *   so it stays out of logs. Only its hash is stored (event_links).
+ * - Every query runs as the tally_guest role, which can see one event's members, costs, payments and log,
+ *   and nothing else: no bank rows, no people, no other event (migration 0004_groups).
+ * - Guests can add and fix costs and payments, add and rename people. They can't touch a cost that is the
+ *   owner's bank row, remove people, or change the owner's name. Money to or from the owner stays a claim
+ *   until the owner's bank shows it.
+ * - The page is meant to live on its own host (the app keeps its API token in localStorage on its own
+ *   origin): list that origin in SHARE_ORIGINS for CORS.
+ */
+import { Hono, type Context } from "hono";
+import {
+  addCost, addMember, addPayment, asGuest, deleteCost, deletePayment, GroupError, loadGroup, renameMember, resolveShare, updateCost,
+  type CostInput, type Group, type SharedEvent,
+} from "../../core/db/groups";
+import type { Db } from "../../core/db/client";
+import { rootDb, usesStore } from "../../core/store-env";
+import { UUID_RE, type Env } from "../context";
+
+export type ShareEnv = Env & {
+  /** Origins allowed to call the share API from a browser (the share page's host), comma-separated. */
+  SHARE_ORIGINS?: string;
+};
+
+type ShareApp = { Bindings: ShareEnv; Variables: { event: SharedEvent; db: Db; member: string | null } };
+
+/** At most this many changes per event per hour from guests (a link that leaked can't flood the event). */
+export const GUEST_WRITES_PER_HOUR = 300;
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const okCents = (v: unknown) => Number.isInteger(v) && (v as number) > 0 && (v as number) <= 100_000_000;
+
+/** A cost body: {title, cents, paidBy, split, date?}; all optional when editing. The deep checks are in core/db/groups.ts. */
+export const costBody = (creating: boolean) => (raw: any): Partial<CostInput> | string => {
+  if (!raw || typeof raw !== "object") return "send {title, cents, paidBy, split, date?}";
+  const out: Partial<CostInput> = {};
+  if (raw.title !== undefined || creating) { if (typeof raw.title !== "string") return "title is required"; out.title = raw.title; }
+  if (raw.cents !== undefined || creating) { if (!okCents(raw.cents)) return "cents must be a whole number above 0"; out.cents = raw.cents; }
+  if (raw.paidBy !== undefined || creating) { if (typeof raw.paidBy !== "string" || !UUID_RE.test(raw.paidBy)) return "paidBy must be a member's id"; out.paidBy = raw.paidBy; }
+  if (raw.split !== undefined || creating) { if (!raw.split || typeof raw.split !== "object") return "split is required"; out.split = raw.split; }
+  if (raw.date !== undefined && raw.date !== null) { if (typeof raw.date !== "string" || !DAY.test(raw.date)) return "date must be YYYY-MM-DD"; out.date = raw.date; }
+  if (JSON.stringify(out).length > 20_000) return "too big";
+  return out;
+};
+
+export const paymentBody = (raw: any): { from: string; to: string; cents: number } | string => {
+  if (typeof raw?.from !== "string" || !UUID_RE.test(raw.from) || typeof raw?.to !== "string" || !UUID_RE.test(raw.to)) return "from and to must be members' ids";
+  if (!okCents(raw.cents)) return "cents must be a whole number above 0";
+  return { from: raw.from, to: raw.to, cents: raw.cents };
+};
+
+/** What a guest sees: no bank-row ids, no link to the owner's people. */
+export function guestView(e: SharedEvent, g: Group) {
+  return {
+    event: { name: e.name, start: e.start, end: e.end, notes: e.notes, currency: e.currency, canEdit: e.canEdit },
+    members: g.members.map(({ personId: _p, ...m }) => m),
+    costs: g.costs.map(({ factId, ...c }) => ({ ...c, bank: !!factId })),
+    payments: g.payments.map(({ factId, ...p }) => ({ ...p, bank: !!factId })),
+    balances: g.balances,
+    plan: g.plan,
+    log: g.log.slice(0, 50),
+  };
+}
+
+export const shareRoutes = new Hono<ShareApp>();
+
+const allowed = (env: ShareEnv) => (env.SHARE_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+
+shareRoutes.use("*", async (c, next) => {
+  const origin = c.req.header("origin");
+  const ok = origin && allowed(c.env).includes(origin);
+  const cors = (r: Response) => {
+    if (ok) {
+      r.headers.set("Access-Control-Allow-Origin", origin);
+      r.headers.set("Vary", "Origin");
+    }
+    r.headers.set("Cache-Control", "no-store");
+    r.headers.set("Referrer-Policy", "no-referrer");
+    return r;
+  };
+  if (c.req.method === "OPTIONS") {
+    const r = new Response(null, { status: ok ? 204 : 403 });
+    if (ok) {
+      r.headers.set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE");
+      r.headers.set("Access-Control-Allow-Headers", "content-type, x-share-token, x-member");
+      r.headers.set("Access-Control-Max-Age", "600");
+    }
+    return cors(r);
+  }
+  if (!usesStore(c.env)) return cors(c.json({ error: "No database is set up." }, 503));
+  const event = await resolveShare(rootDb(c.env), c.req.header("x-share-token") ?? "");
+  if (!event) return cors(c.json({ error: "This link doesn't work (anymore). Ask for a new one." }, 404));
+  const db = asGuest(rootDb(c.env), event.ownerId, event.eventId);
+  c.set("event", event);
+  c.set("db", db);
+  if (c.req.method !== "GET") {
+    if (!event.canEdit) return cors(c.json({ error: "This page is closed: it can be read, not changed." }, 403));
+    const [{ n }] = await db.query("select count(*)::int as n from group_log where event_id = $1 and at > now() - interval '1 hour'", [event.eventId]);
+    if (n >= GUEST_WRITES_PER_HOUR) return cors(c.json({ error: "Too many changes in the last hour. Try again later." }, 429));
+  }
+  // Who is writing: the member the page says it is (only for the log; it is not a sign-in).
+  const m = c.req.header("x-member");
+  c.set("member", m && UUID_RE.test(m) ? m : null);
+  await next();
+  cors(c.res);
+});
+
+/** Run a guest write: check the body, run, answer with the whole page again (balances move with every change). */
+function write<I>(path: string, method: "post" | "patch" | "delete", check: ((raw: any) => I | string) | null, run: (c: Context<ShareApp>, input: I, g: Group) => Promise<unknown>) {
+  shareRoutes[method](path, async (c) => {
+    const input = check ? check(await c.req.json().catch(() => null)) : (undefined as I);
+    if (typeof input === "string") return c.json({ error: input }, 400);
+    for (const p of ["mid", "cid", "pid"]) if (c.req.param(p) !== undefined && !UUID_RE.test(c.req.param(p) ?? "")) return c.json({ error: "bad id" }, 400);
+    const { db, event } = c.var;
+    try {
+      const g = await loadGroup(db, event.eventId);
+      const member = c.var.member && g.members.some((x) => x.id === c.var.member) ? c.var.member : null;
+      c.set("member", member);
+      await run(c, input, g);
+      return c.json(guestView(event, await loadGroup(db, event.eventId)));
+    } catch (e) {
+      if (e instanceof GroupError) return c.json({ error: e.message }, 400);
+      throw e;
+    }
+  });
+}
+
+/** A cost that is the owner's bank row is the owner's to change. */
+const notBankRow = (g: Group, id: string) => {
+  const cost = g.costs.find((x) => x.id === id);
+  if (!cost) throw new GroupError("no such cost");
+  if (cost.factId) throw new GroupError("This cost is from the owner's bank: ask them to change it.");
+};
+
+/** GET /share -> the page: event, people, costs, payments, balances, a way to settle, recent changes. */
+shareRoutes.get("/", async (c) => c.json(guestView(c.var.event, await loadGroup(c.var.db, c.var.event.eventId))));
+
+const nameBody = (raw: any) => (typeof raw?.name === "string" ? { name: raw.name as string } : "name is required");
+
+write("/members", "post", nameBody, (c, { name }) => addMember(c.var.db, c.var.event.eventId, name, c.var.member));
+
+write("/members/:mid", "patch", nameBody, async (c, { name }, g) => {
+  const m = g.members.find((x) => x.id === c.req.param("mid"));
+  if (!m) throw new GroupError("no such member");
+  if (m.isOwner) throw new GroupError("Only the owner can change their own name.");
+  await renameMember(c.var.db, c.var.event.eventId, m.id, name, c.var.member);
+});
+
+write("/costs", "post", costBody(true), (c, input) => addCost(c.var.db, c.var.event.eventId, input as CostInput, c.var.member));
+
+write("/costs/:cid", "patch", costBody(false), async (c, input, g) => {
+  notBankRow(g, c.req.param("cid")!);
+  await updateCost(c.var.db, c.var.event.eventId, c.req.param("cid")!, input, c.var.member);
+});
+
+write("/costs/:cid", "delete", null, async (c, _in, g) => {
+  notBankRow(g, c.req.param("cid")!);
+  await deleteCost(c.var.db, c.var.event.eventId, c.req.param("cid")!, c.var.member);
+});
+
+write("/payments", "post", paymentBody, (c, input) => addPayment(c.var.db, c.var.event.eventId, input, c.var.member));
+
+write("/payments/:pid", "delete", null, (c) => deletePayment(c.var.db, c.var.event.eventId, c.req.param("pid")!, c.var.member));

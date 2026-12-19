@@ -3,7 +3,7 @@
  * The same functions serve the owner (a Db from asUser: every event of theirs) and a guest (a Db from asGuest:
  * one event, through the tally_guest role). Nothing here writes facts, judgments or things.
  */
-import { asUser, type Db } from "./client";
+import type { Db } from "./client";
 import { costParts, groupBalances, settlePlan, type GroupCost, type GroupPayment, type GroupSplit, type MemberBalance, type Transfer } from "../group-split";
 
 export interface GroupMember {
@@ -105,13 +105,23 @@ export async function resolveShare(root: Db, token: string): Promise<SharedEvent
 /** A new link for an event (owner only). Returns the secret once; it can't be read back. */
 export async function createShareLink(owner: Db, eventId: string, o: { expiresAt?: string | null; canEdit?: boolean } = {}): Promise<string> {
   const token = newShareToken();
-  await owner.query("insert into event_links (event_id, token_hash, can_edit, expires_at) values ($1, $2, $3, $4)", [eventId, await hashToken(token), o.canEdit ?? true, o.expiresAt ?? null]);
+  // A new link of a locked event is locked too.
+  await owner.query(
+    "insert into event_links (event_id, token_hash, can_edit, expires_at) values ($1, $2, coalesce($3::boolean, not exists (select 1 from event_links where event_id = $1 and revoked_at is null and not can_edit)), $4)",
+    [eventId, await hashToken(token), o.canEdit ?? null, o.expiresAt ?? null],
+  );
   return token;
 }
 
 /** Every link of the event stops working. */
 export async function revokeShareLinks(owner: Db, eventId: string): Promise<number> {
   const rows = await owner.query("update event_links set revoked_at = now() where event_id = $1 and revoked_at is null returning token_hash", [eventId]);
+  return rows.length;
+}
+
+/** Lock (or open again) the event's page: links keep working, read-only. Returns how many links changed. */
+export async function lockShareLinks(owner: Db, eventId: string, locked: boolean): Promise<number> {
+  const rows = await owner.query("update event_links set can_edit = $2 where event_id = $1 and revoked_at is null returning token_hash", [eventId, !locked]);
   return rows.length;
 }
 
@@ -297,10 +307,3 @@ export async function removeMember(owner: Db, eventId: string, id: string): Prom
   if (used) throw new GroupError("this person took part: mark them as left instead");
   await owner.transaction([{ text: "delete from group_members where event_id = $1 and id = $2", params: [eventId, id] }, log(eventId, null, "member.remove", { id, name: m.name })]);
 }
-
-/** Every event the owner shares, for lists (one query). */
-export async function groupEventIds(owner: Db): Promise<string[]> {
-  return (await owner.query("select distinct event_id from group_members")).map((r) => r.event_id as string);
-}
-
-export { asUser };

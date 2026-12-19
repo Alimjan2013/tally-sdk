@@ -10,6 +10,7 @@ import type { Env } from "./context";
 import { checksNow, importRaw, pipelineNow, syncNow } from "./ingest";
 import { ensureDemo, ensureSchema } from "./migrate";
 import { withLink } from "./routes/receipts";
+import { shareRoutes } from "./routes/share";
 import { JOB, recordJob } from "../core/alerts";
 import { ebClient, ebReady } from "../core/bank/enable-banking";
 import { readState, saveSession } from "../core/bank/sync";
@@ -29,6 +30,8 @@ import { getSource } from "../sources/index";
 import { warm } from "./views";
 
 export type WorkerEnv = Env & EmailEnv & {
+  /** Origins of the shared-event page (its own host), for CORS on /share. */
+  SHARE_ORIGINS?: string;
   /** Where mail that isn't a receipt goes (a verified Email Routing address of yours). */
   FORWARD_TO?: string;
   /** Notion token and database ids, only for the weekly read-only copy. */
@@ -193,6 +196,8 @@ export function createWorker(opts: WorkerOptions = {}) {
   });
 
   opts.routes?.(app);
+  /** The no-login page of a shared event (routes/share.ts): a link, no account. */
+  app.route("/share", shareRoutes as any);
   app.route("/api", api as any);
 
   /**

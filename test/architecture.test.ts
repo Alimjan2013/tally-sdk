@@ -37,8 +37,9 @@ describe("layers", () => {
     expect(hits, "only core/db/groups.ts, the group step and the share routes touch group_* tables; the bank row stays the only thing that counts").toEqual([]);
   });
 
-  it("rootDb (every user's data) is used only by migrations, backup, users, demo reset and the Worker entry", () => {
-    const allowed = /worker\/(api|entry)\.ts|core\/db\/client\.ts|scripts\//;
+  it("rootDb (every user's data) is used only by migrations, backup, users, demo reset, the Worker entry and the share page", () => {
+    // routes/share.ts only reaches the database as the tally_guest role (resolveShare, asGuest): one event, nothing else.
+    const allowed = /worker\/(api|entry|routes\/share)\.ts|core\/db\/client\.ts|scripts\//;
     const hits = sdkSrc.filter((f) => !allowed.test(rel(f))).flatMap((f) => lines([f], /\brootDb\(/));
     expect(hits, "use dbFor(env) / storeFor(env) / forUser(env, id)").toEqual([]);
   });

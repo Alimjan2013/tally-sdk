@@ -173,6 +173,13 @@ ownerRows(balances[0].share, [{ id: "hotel-row", cents: 48000 }]); // your part 
 
 A cost is shared by `weights` (1 = an equal part), fixed `amounts`, or receipt `items` (each shared equally by the people on it; a discount is a negative item). Spare rounding cents go one each, starting with whoever paid. Each cost keeps its own people, so someone joining later never changes old costs. `ownerRows` puts your part on the rows you paid, and returns what is left (`onSettleOut`) for your settle-up transfer, so totals stay sums of bank rows. On purpose, your part of a friend's dinner then shows under the category of the row you paid (say, the hotel): a trade-off for never having a cost without a bank row.
 
+**Shared events (no-login page).** With the Worker, an event can be shared by link: friends add their own costs and payments without an account.
+
+- Owner, signed in: `POST /api/events/:id/group {ownerName, count}` starts it (you plus placeholder people), `POST /api/events/:id/links {days?}` returns a link secret once (only its hash is stored), `POST|DELETE /api/events/:id/lock` makes the page read-only, `DELETE /api/events/:id/links` turns every link off. People, costs and payments: `/api/events/:id/members|costs|payments`.
+- Guests: `/share` with the secret in the `X-Share-Token` header (the page keeps it in its URL fragment, so it never lands in a path or a log). Every query runs as the `tally_guest` Postgres role, which sees one event's people, costs, payments and log and nothing else. Guests can't change a cost that is the owner's bank row, remove people or rename the owner, and writes are capped per event per hour.
+- Money to or from the owner stays a claim until the owner's bank shows it. Group data has its own tables, so it never changes the owner's totals.
+- Serve the page on its own host (not the app's origin, where the API token lives) and list it in `SHARE_ORIGINS` for CORS.
+
 ### Subscriptions and monthly payments
 
 `bun examples/subscriptions.ts`:
@@ -295,7 +302,7 @@ Multi-user: every table has `owner_id` with Postgres row-level security; each re
 
 ## Environment (Worker)
 
-`DATABASE_URL` (Postgres), `API_TOKEN` (bearer token for scripts), optional `NEON_AUTH_URL` + `ALLOWED_EMAILS` (account sign-in through Neon Auth / Better Auth, each deployment brings its own), `OPENAI_API_KEY` (receipt reading, Ask), Enable Banking keys for bank sync, an R2 bucket `BACKUPS`. See `src/worker/context.ts`.
+`DATABASE_URL` (Postgres), `API_TOKEN` (bearer token for scripts), optional `NEON_AUTH_URL` + `ALLOWED_EMAILS` (account sign-in through Neon Auth / Better Auth, each deployment brings its own), `OPENAI_API_KEY` (receipt reading, Ask), Enable Banking keys for bank sync, an R2 bucket `BACKUPS`, optional `SHARE_ORIGINS` (the shared-event page's host). See `src/worker/context.ts`.
 
 ## Develop
 
