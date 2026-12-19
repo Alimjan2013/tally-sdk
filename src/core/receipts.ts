@@ -2,6 +2,7 @@
  * Receipts: a photo goes to an OpenAI GPT model, which reads the line items (translated to
  * English), then the items are saved (receipt_items), linked to the matching bank row.
  */
+import { formatMoney } from "./currency";
 import { askObject, type OpenAIOptions, type UserContent } from "./ai";
 export type { OpenAIOptions } from "./ai";
 import { DAY, addDays } from "./util";
@@ -155,7 +156,7 @@ export function tidy(r: Receipt, now = Date.now()): Receipt {
     summary: (r.summary ?? "").trim().slice(0, 300),
     reference: r.reference?.trim().slice(0, 80) || null,
     dueDate: r.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(r.dueDate) ? r.dueDate : null,
-    currency: (r.currency || "EUR").toUpperCase().replace("$", "USD").replace("€", "EUR").slice(0, 3),
+    currency: (r.currency || "").toUpperCase().replace("$", "USD").replace("€", "EUR").slice(0, 3),
     total: r.total == null ? null : round2(sign * r.total),
     items: r.items.map((i) => ({ ...i, item: i.item.trim(), price: round2(sign * i.price), discount: i.discount || (i.price < 0 && /alennus|etu|kampanja|discount/i.test(i.original)) })),
   };
@@ -179,9 +180,10 @@ export interface Candidate {
 
 
 export interface MatchOptions {
-  /** Document currency; anything but EUR is matched on the bank's original amount or by exchange rate. */
+  /** Document currency; anything but your home currency (`home`, default EUR) is matched on the bank's original amount or by exchange rate. */
   currency?: string;
-  /** EUR per 1 unit of `currency` on that day (from fxRate). */
+  home?: string;
+  /** Units of your home currency per 1 unit of `currency` on that day (from fxRate). */
   rate?: number | null;
   /** Money received instead of paid (default: total is negative). */
   incoming?: boolean;
@@ -199,7 +201,7 @@ export interface MatchOptions {
  */
 export function findCandidates(rows: Txn[], date: string, total: number | null, limit = 8, m: MatchOptions = {}): Candidate[] {
   const t = Date.parse(date);
-  const foreign = !!m.currency && m.currency !== "EUR";
+  const foreign = !!m.currency && m.currency !== (m.home ?? "EUR");
   const est = total == null ? null : foreign ? (m.rate ? total * m.rate : null) : total;
   const incoming = m.incoming ?? (total != null && total < 0);
   if (total != null) total = Math.abs(total);
@@ -288,7 +290,7 @@ export function validateSave(body: any): SaveRequest | string {
   const total = typeof body.total === "number" && Number.isFinite(body.total) ? round2(body.total) : null;
   if (body.sharedBy != null && body.sharedBy !== "" && parseSharedBy(body.sharedBy) === undefined) return "sharedBy must be a whole number from 1 to 20";
   const sharedBy = parseSharedBy(body.sharedBy);
-  const currency = typeof body.currency === "string" && /^[A-Za-z]{3}$/.test(body.currency) ? body.currency.toUpperCase() : "EUR";
+  const currency = typeof body.currency === "string" && /^[A-Za-z]{3}$/.test(body.currency) ? body.currency.toUpperCase() : ""; // "": the home currency
   const eurTotal = typeof body.eurTotal === "number" && Number.isFinite(body.eurTotal) ? Math.abs(round2(body.eurTotal)) : null;
   const note = typeof body.note === "string" ? body.note.trim().slice(0, 300) : "";
   const rowName = typeof body.rowName === "string" ? body.rowName.trim().slice(0, 200) : "";
@@ -359,8 +361,6 @@ export interface AutoResult {
   errors?: string[];
 }
 
-const eur = (n: number) => `${n.toFixed(2).replace(".", ",")} €`;
-
 /**
  * Read a receipt and save it without any questions: linked to the one payment with the same
  * amount if there is exactly one, otherwise saved as waiting (linked after a later bank import).
@@ -385,6 +385,7 @@ export interface ReceiptPort {
     sameSaved(date: string, total: number, dateGuessed?: boolean): Promise<number>;
     save(req: SaveRequest): Promise<{ conflict: number } | { created: number; errors: string[]; share?: number; receiptId: string }>;
   };
+  know(): Promise<{ currency: string }>;
   fetch?: typeof fetch;
 }
 
@@ -399,7 +400,8 @@ export async function autoReceiptWith(port: ReceiptPort, ai: OpenAIOptions, inpu
   const before = dateGuessed ? GUESSED_DAYS_BEFORE : 4;
   const sum = itemsSum(receipt.items);
   const total = receipt.total ?? sum;
-  const money = (n: number) => (receipt.currency === "EUR" ? eur(n) : `${n.toFixed(2)} ${receipt.currency}`);
+  const { currency: home } = await port.know();
+  const money = (n: number) => formatMoney(n, receipt.currency || home);
   const sharedBy = opts.sharedBy && opts.sharedBy > 1 ? opts.sharedBy : undefined;
   const base = { store: receipt.store, date, total: receipt.total, sum, items: receipt.items.length, sharedBy };
   const split = sharedBy ? ` Split ${sharedBy} ways: your share ${money(total * shareFor(sharedBy))}.` : "";
@@ -409,8 +411,8 @@ export async function autoReceiptWith(port: ReceiptPort, ai: OpenAIOptions, inpu
     return { ...base, status: "duplicate", message: `${receipt.store} ${money(total)} on ${date} is already saved. Send again with force to save it twice.` };
 
   const rows = await port.rows.list({ from: addDays(date, -before), to: addDays(date, 4) });
-  const rate = await fxRate(receipt.currency, date, port.fetch);
-  const match: MatchOptions = { currency: receipt.currency, rate, incoming: receipt.incoming, anyKind: receipt.kind === "transfer", daysBefore: before };
+  const rate = await fxRate(receipt.currency, home, date, port.fetch);
+  const match: MatchOptions = { currency: receipt.currency, home, rate, incoming: receipt.incoming, anyKind: receipt.kind === "transfer", daysBefore: before };
   const free: Candidate[] = [];
   const taken: Candidate[] = [];
   for (const c of findCandidates(rows, date, total, 50, match).filter((x) => x.exact))
@@ -433,7 +435,7 @@ export async function autoReceiptWith(port: ReceiptPort, ai: OpenAIOptions, inpu
       payment: { id: payment.id, date: payment.date, name: payment.name, amountEur: payment.amountEur },
       share: saved.share,
       errors,
-      message: `${receipt.store}: ${saved.created} items, ${money(total)}${receipt.currency !== "EUR" ? ` (${eur(Math.abs(payment.amountEur))})` : ""}, linked to ${payment.name} on ${payment.date}.${split}${off}`,
+      message: `${receipt.store}: ${saved.created} items, ${money(total)}${receipt.currency && receipt.currency !== home ? ` (${formatMoney(Math.abs(payment.amountEur), home)})` : ""}, linked to ${payment.name} on ${payment.date}.${split}${off}`,
     };
   const why = free.length > 1 ? `${free.length} payments of ${money(total)} fit` : "payment not imported yet";
   return { ...base, status: "waiting", receiptId: saved.receiptId, errors, message: `${receipt.store}: ${saved.created} items, ${money(total)}, saved (${why}; linked after the next bank import).${split}${off}` };

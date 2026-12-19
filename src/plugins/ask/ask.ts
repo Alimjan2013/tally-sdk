@@ -6,6 +6,7 @@
  * and the chart and the rows are built from that result here, not typed by the model.
  * A change it suggests ("put these three in Lisbon") is only a proposal; the app applies it on a tap.
  */
+import { formatMoney } from "../../core/currency";
 import { createOpenAI } from "@ai-sdk/openai";
 import { APICallError, generateText, isStepCount, tool, type ModelMessage } from "ai";
 import { z } from "zod";
@@ -317,7 +318,7 @@ export function systemPrompt(data: AskData): string {
   const accounts = [...new Set(data.rows.map((r) => r.account).filter(Boolean))];
   const apart = data.know?.tags?.apart ?? [];
   return `You answer questions about one person's money from their ledger in tally. Today is ${data.today}.
-Answer in the language of the question (Chinese question -> Chinese answer). Amounts are EUR; write them like €1,234.56.
+Answer in the language of the question (Chinese question -> Chinese answer). Amounts are ${data.know?.currency ?? "EUR"}; write them like ${formatMoney(1234.56, data.know?.currency)}.
 Rules of this ledger:
 - Bank rows are the only thing that counts. Receipts only add detail.
 - "Spending" is always the person's final net cost: their share of each payment (a shared account counts only their part) minus money paid back to them. Use measure "spending" for any "how much did I spend/pay/send" question; use money_out/money_in only when they ask for raw bank amounts. Rows with share 0 are someone else's spending and never count.
@@ -460,7 +461,7 @@ export function askOffline(data: AskData, question: string): AskAnswer {
   const month = data.today.slice(0, 7);
   const t = g ? groupTotals(data, g) : totals(data, { from: `${month}-01`, to: data.today }, "spending", "category");
   const text = g
-    ? `${g.name} cost you €${t.total.toFixed(2)} in the end, after what was paid back. (Demo: on your own data a model answers any question.)`
-    : `This month you've spent €${t.total.toFixed(2)} so far, your share after paybacks. (Demo: on your own data a model answers any question.)`;
+    ? `${g.name} cost you ${formatMoney(t.total, data.know?.currency)} in the end, after what was paid back. (Demo: on your own data a model answers any question.)`
+    : `This month you've spent ${formatMoney(t.total, data.know?.currency)} so far, your share after paybacks. (Demo: on your own data a model answers any question.)`;
   return { text, total: t.total, measure: "spending", chart: t.buckets.length > 1 ? { title: "", by: "category", measure: "spending", points: t.buckets } : null, rows: t.rows.slice(0, MAX_ROWS_OUT), moreRows: Math.max(0, t.rows.length - MAX_ROWS_OUT), proposal: null, steps: ["totals"] };
 }

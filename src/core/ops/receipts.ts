@@ -1,4 +1,5 @@
 /** Receipts, invoices and bookings: saved, linked to a bank row, removed, restored. */
+import { homeCurrency } from "../currency";
 import { addDays, r2 } from "../util";
 import { shareOf } from "../accounts";
 import { type RemoveResult, type RowReceipt, type SaveRequest, type WaitingReceipt } from "../receipts";
@@ -29,7 +30,7 @@ export function receiptOps(io: Ledger, f: typeof fetch | undefined, { getTxn }: 
   }
 
   /** A new document fact, its lines with fresh ids. */
-  function docFact(id: string, req: SaveRequest, items: { item: string; price: number; discount?: boolean; subCategory?: string }[], extra: { currency?: string; total: number; guessed: boolean }): Change {
+  function docFact(id: string, req: SaveRequest, items: { item: string; price: number; discount?: boolean; subCategory?: string }[], extra: { currency?: string; home: string; total: number; guessed: boolean }): Change {
     const data = Object.fromEntries(
       Object.entries({
         store: req.store ?? null,
@@ -45,7 +46,7 @@ export function receiptOps(io: Ledger, f: typeof fetch | undefined, { getTxn }: 
         items: items.map((i, line) => ({ id: crypto.randomUUID(), line, item: i.item || "(item)", price: i.price, discount: !!i.discount, subCategory: i.subCategory || "Other" })),
       }).filter(([, v]) => v !== null),
     );
-    return { op: "addFact", fact: { id, type: "document", source: req.source ?? "web", externalId: id, date: req.date, amount: extra.total, currency: extra.currency ?? "EUR", data } };
+    return { op: "addFact", fact: { id, type: "document", source: req.source ?? "web", externalId: id, date: req.date, amount: extra.total, currency: extra.currency ?? extra.home, data } };
   }
 
   async function saveReceipt(req: SaveRequest) {
@@ -61,18 +62,19 @@ export function receiptOps(io: Ledger, f: typeof fetch | undefined, { getTxn }: 
       removedIds.push(...existing.map((d) => d.id));
     }
     const errors: string[] = [];
-    const currency = req.currency && req.currency !== "EUR" ? req.currency : undefined;
+    const home = homeCurrency(l.things);
+    const currency = req.currency && req.currency !== home ? req.currency : undefined;
     let items = req.items;
     if (currency) {
       const eur = req.ledgerRow && req.eurTotal ? req.eurTotal : null;
-      const rate = eur ? null : await fxRate(currency, req.date, f);
+      const rate = eur ? null : await fxRate(currency, home, req.date, f);
       if (eur) items = scaleTo(items, eur);
       else if (rate) items = scaleTo(items, r2(itemsSum(items) * rate));
       else errors.push(`no ${currency} rate for ${req.date}: prices saved in ${currency}`);
     }
     const total = req.total ?? itemsSum(req.items);
     const receiptId = crypto.randomUUID();
-    stmts.push(docFact(receiptId, req, items, { currency, total, guessed: !req.ledgerRow && !!req.dateGuessed }));
+    stmts.push(docFact(receiptId, req, items, { currency, home, total, guessed: !req.ledgerRow && !!req.dateGuessed }));
     let share: number | undefined;
     let renamed: string | undefined;
     if (req.ledgerRow && items.length) {

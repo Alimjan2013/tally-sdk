@@ -1,4 +1,5 @@
 /** Getting bank rows into tally: one path for CSV statements and for bank sync. */
+import { homeCurrency } from "../core/currency";
 import { ingest } from "../core/ingest";
 import type { StatementBalance } from "../core/balances";
 import type { RawRow } from "../core/types";
@@ -54,7 +55,7 @@ export async function checksNow(env: IngestEnv, now = new Date()) {
   const balances = checkBalances(snaps, rows, today, await neonStore(db).accounts.list());
   const banks = checkConnections(conns, now);
   // Lines tally isn't given: bank accounts left out, money converted into a currency it has no lines in.
-  const missing = [...checkBankAccounts(conns), ...checkConversions((await load(db)).core.facts, today)];
+  const missing = [...checkBankAccounts(conns), ...checkConversions((await load(db)).core.facts, today, homeCurrency((await load(db)).core.things))];
   await saveFound(
     db,
     ["balance_gap", "balance_negative", "balance_stale", "bank_expiring", "bank_rows_off", "money_unseen"],

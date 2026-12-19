@@ -212,12 +212,16 @@ describe("other documents and foreign currency", () => {
     expect(out.reduce((s, i) => s + i.price, 0).toFixed(2)).toBe("6.91");
   });
 
-  it("gets EUR rates, 1 for EUR and null on failure", async () => {
-    expect(await fxRate("EUR", "2026-11-29")).toBe(1);
-    const ok = (async () => new Response(JSON.stringify({ rates: { EUR: 0.95 } }))) as any;
-    expect(await fxRate("USD", "2026-11-29", ok)).toBe(0.95);
+  it("gets rates into your home currency, 1 for the home currency and null on failure", async () => {
+    expect(await fxRate("EUR", "EUR", "2026-11-29")).toBe(1);
+    expect(await fxRate("SEK", "SEK", "2026-11-29")).toBe(1);
+    const asked: string[] = [];
+    const ok = (async (u: string) => (asked.push(u), new Response(JSON.stringify({ rates: { EUR: 0.95, SEK: 10.9 } })))) as any;
+    expect(await fxRate("USD", "EUR", "2026-11-29", ok)).toBe(0.95);
+    expect(await fxRate("USD", "SEK", "2026-11-29", ok)).toBe(10.9);
+    expect(asked[1]).toContain("from=USD&to=SEK");
     const bad = (async () => new Response("no", { status: 500 })) as any;
-    expect(await fxRate("USD", "2026-11-29", bad)).toBeNull();
+    expect(await fxRate("USD", "EUR", "2026-11-29", bad)).toBeNull();
   });
 
   it("links a USD invoice in EUR and writes its note on the payment", async () => {
@@ -226,7 +230,7 @@ describe("other documents and foreign currency", () => {
     await store.import([bankRow("pay1", "2026-11-29", -6.91, { name: "OpenAI", amount: -8, currency: "USD" })]);
     const r = await store.autoReceipt({ apiKey: "k" }, { read } as any);
     expect(r.status).toBe("linked");
-    expect(r.message).toContain("8.00 USD (6,91 €)");
+    expect(r.message).toContain("$8.00 (€6.91)");
     const [item] = await store.db.query("select (data -> 'items' -> 0 ->> 'price')::float8 as price, currency from facts where type = 'document'");
     expect(item).toEqual({ price: 6.91, currency: "USD" });
     expect((await store.rows.list({ from: "2026-11-01", to: "2026-11-30" }))[0].notes).toBe("OpenAI API credit top-up, card *1111");

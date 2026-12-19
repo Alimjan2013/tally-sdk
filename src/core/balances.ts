@@ -130,7 +130,7 @@ export interface BalanceSummary {
   netWorthEur: number;
   /** Accounts left out of the total because they have no snapshot or no exchange rate. */
   missing: string[];
-  /** Units of each currency per 1 EUR. */
+  /** Units of each currency per 1 of your home currency. */
   rates: Record<string, number>;
   ratesDate: string | null;
 }
@@ -140,7 +140,7 @@ const days = (from: string, to: string) => Math.round((Date.parse(to) - Date.par
 export function summarize(snaps: Snapshot[], rows: BalanceRow[], rates: Record<string, number>, ratesDate: string | null, today: string, defs: AccountDef[]): BalanceSummary {
   const accounts: AccountBalance[] = toBalanceAccounts(defs).map((a) => {
     const now = expectedAt(snaps, rows, a.key, today, defs);
-    const rate = a.currency === "EUR" ? 1 : rates[a.currency];
+    const rate = rates[a.currency];
     const balanceEur = now && rate ? r2(now.expected / rate) : null;
     return {
       account: a.key,
@@ -204,17 +204,23 @@ export interface StatementBalance {
 // ---------- Exchange rates ----------
 
 /** ECB reference rates (units per 1 EUR) via frankfurter.dev, cached for a few hours at the edge. */
-export async function fetchRates(f: typeof fetch = fetch): Promise<{ rates: Record<string, number>; date: string | null }> {
+/**
+ * Today's rates: units of each of your accounts' currencies per 1 of your home currency (`rates[home]` is 1).
+ * With the rates service down, only your home currency has a rate (and `date` is null).
+ */
+export async function fetchRates(home: string, defs: Pick<AccountDef, "currency">[], f: typeof fetch = fetch): Promise<{ rates: Record<string, number>; date: string | null }> {
+  const symbols = [...new Set(defs.map((d) => d.currency).filter((c) => c && c !== home))].sort();
+  if (!symbols.length) return { rates: { [home]: 1 }, date: null };
   try {
-    const res = await f("https://api.frankfurter.dev/v1/latest?base=EUR&symbols=CNY,USD,GBP,SEK", {
+    const res = await f(`https://api.frankfurter.dev/v1/latest?base=${home}&symbols=${symbols.join(",")}`, {
       cf: { cacheTtl: 6 * 3600, cacheEverything: true },
     } as RequestInit);
     if (!res.ok) throw new Error(String(res.status));
     const j: any = await res.json();
-    return { rates: j.rates ?? {}, date: j.date ?? null };
+    return { rates: { ...(j.rates ?? {}), [home]: 1 }, date: j.date ?? null };
   } catch (e) {
     console.error("exchange rates unavailable", e);
-    return { rates: {}, date: null };
+    return { rates: { [home]: 1 }, date: null };
   }
 }
 

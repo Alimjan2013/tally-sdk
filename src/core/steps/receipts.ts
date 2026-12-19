@@ -3,6 +3,7 @@
  * amount, date) and is linked when one row is clearly ahead; the others keep waiting with their top suggestions.
  * A link is one decision: the document's prices in euros, its note, a 1/N share and a clearer row name.
  */
+import { homeCurrency } from "../currency";
 import type { WaitingReceipt } from "../receipts";
 import { rowNameFor } from "../row-name";
 import type { Document, Maker } from "../project";
@@ -17,15 +18,15 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 
 export const itemsSum = (items: { price: number }[]) => round2(items.reduce((s, i) => s + i.price, 0));
 
-/** EUR per 1 unit of `currency` on `date` (ECB rates via frankfurter.app), or null if unknown. */
-export async function fxRate(currency: string, date: string, f: typeof fetch = fetch): Promise<number | null> {
-  if (!currency || currency === "EUR") return 1;
+/** Units of your home currency per 1 unit of `currency` on `date` (ECB rates via frankfurter.app), or null if unknown. */
+export async function fxRate(currency: string, home: string, date: string, f: typeof fetch = fetch): Promise<number | null> {
+  if (!currency || currency === home) return 1;
   if (!/^[A-Z]{3}$/.test(currency)) return null;
   try {
-    const res = await f(`https://api.frankfurter.app/${date}?from=${currency}&to=EUR`);
+    const res = await f(`https://api.frankfurter.app/${date}?from=${currency}&to=${home}`);
     if (!res.ok) return null;
     const data: any = await res.json();
-    return typeof data?.rates?.EUR === "number" ? data.rates.EUR : null;
+    return typeof data?.rates?.[home] === "number" ? data.rates[home] : null;
   } catch {
     return null;
   }
@@ -101,13 +102,14 @@ export function waitingOf(l: Loaded): Waiting[] {
 }
 
 /** What the matcher needs to know about a waiting document (a foreign one needs that day's rate). */
-export async function docFor(r: WaitingReceipt, f?: typeof fetch): Promise<MatchDoc> {
+export async function docFor(r: WaitingReceipt, home: string, f?: typeof fetch): Promise<MatchDoc> {
   return {
     date: r.date,
     total: Math.abs(r.total),
     incoming: r.total < 0,
     currency: r.currency,
-    rate: r.currency && r.currency !== "EUR" ? await fxRate(r.currency, r.date, f) : 1,
+    home,
+    rate: r.currency && r.currency !== home ? await fxRate(r.currency, home, r.date, f) : 1,
     store: r.store,
     kind: (r.docKind as DocKind | undefined) ?? null,
     ref: r.docRef ?? null,
@@ -118,7 +120,7 @@ export async function docFor(r: WaitingReceipt, f?: typeof fetch): Promise<Match
 
 /** Rows a document could be paid by, best first. */
 export async function suggestionsFor(l: Loaded, r: WaitingReceipt, f?: typeof fetch, taken?: Set<string>): Promise<ScoredRow[]> {
-  const doc = await docFor(r, f);
+  const doc = await docFor(r, homeCurrency(l.things), f);
   const { from, to } = docWindow(doc);
   return scoreRows(l.rows.filter((t) => t.date >= from && t.date <= to), doc, taken);
 }

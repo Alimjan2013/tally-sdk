@@ -55,7 +55,7 @@ export function worthOn(snaps: Snapshot[], rows: BalanceRow[], rates: Record<str
   let total = 0;
   for (const a of toBalanceAccounts(defs)) {
     const bal = balanceOn(snaps, rows, a.key, date, defs);
-    const rate = a.currency === "EUR" ? 1 : rates[a.currency];
+    const rate = rates[a.currency];
     if (bal == null || !rate) {
       missing.push(a.key);
       continue;
@@ -103,7 +103,7 @@ export function worthSeries(snaps: Snapshot[], rows: BalanceRow[], rates: Record
       return lo ? cum[lo - 1] : 0;
     };
     const own = snaps.filter((x) => x.account === a.key);
-    const rate = a.currency === "EUR" ? 1 : rates[a.currency];
+    const rate = rates[a.currency];
     return { a, own, upTo, rate };
   });
   const out: WorthPoint[] = [];

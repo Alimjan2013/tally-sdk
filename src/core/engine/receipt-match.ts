@@ -14,7 +14,9 @@ export interface MatchDoc {
   /** Amount in the document's currency (positive). */
   total: number;
   currency?: string;
-  /** EUR per unit of `currency` on the document's date, when it is not EUR. */
+  /** Your home currency (default EUR): a document in another one is matched by the bank's original amount or by `rate`. */
+  home?: string;
+  /** Units of your home currency per unit of `currency` on the document's date. */
   rate?: number | null;
   store?: string;
   kind?: DocKind | null;
@@ -118,7 +120,7 @@ function dateScore(doc: MatchDoc, rowDate: string): { points: number; why: strin
  * best first. `taken` holds rows that already have a document; they are left out.
  */
 export function scoreRows(rows: Txn[], doc: MatchDoc, taken: Set<string> = new Set()): ScoredRow[] {
-  const foreign = !!doc.currency && doc.currency !== "EUR";
+  const foreign = !!doc.currency && doc.currency !== (doc.home ?? "EUR");
   const est = foreign ? (doc.rate ? doc.total * doc.rate : null) : doc.total;
   const { from, to } = docWindow(doc);
   const out: ScoredRow[] = [];

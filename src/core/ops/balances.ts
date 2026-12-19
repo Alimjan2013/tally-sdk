@@ -1,4 +1,5 @@
 /** Accounts and balance checks. */
+import { homeCurrency } from "../currency";
 import { accountData, rowBalanceNames, type AccountDef } from "../accounts";
 import { fetchRates, makeSnapshot, oldestBase, summarize, type BalanceRow, type Snapshot, type StatementBalance } from "../balances";
 import { accountsFrom } from "../know";
@@ -34,7 +35,7 @@ export function balanceOps(io: Ledger, f?: typeof fetch) {
       .filter((t) => t.date > from && t.account && names.has(t.account))
       .map((t) => {
         const x = facts.get(t.id)!;
-        return { date: t.date, account: t.account!, name: t.name, amount: t.origAmount ?? t.amountEur ?? 0, currency: t.origCurrency ?? "EUR", fee: Number(x.data.fee ?? 0), importId: x.externalId ?? "", kind: t.kind, to: t.to ?? null, notes: t.notes, amountEur: t.amountEur };
+        return { date: t.date, account: t.account!, name: t.name, amount: t.origAmount ?? t.amountEur ?? 0, currency: t.origCurrency ?? x.currency, fee: Number(x.data.fee ?? 0), importId: x.externalId ?? "", kind: t.kind, to: t.to ?? null, notes: t.notes, amountEur: t.amountEur };
       }) as BalanceRow[];
   }
 
@@ -53,7 +54,8 @@ export function balanceOps(io: Ledger, f?: typeof fetch) {
     async loadBalances(today: string, fx?: typeof fetch) {
       const snaps = await listSnapshots();
       const from = oldestBase(snaps);
-      const [rows, rates, defs] = await Promise.all([from ? listBalanceRows(from) : Promise.resolve([]), fetchRates(fx ?? f), listAccounts()]);
+      const [rows, defs, l] = await Promise.all([from ? listBalanceRows(from) : Promise.resolve([]), listAccounts(), io.load()]);
+      const rates = await fetchRates(homeCurrency(l.things), defs, fx ?? f);
       return { snaps, rows, summary: summarize(snaps, rows, rates.rates, rates.date, today, defs) };
     },
     createSnapshot,
