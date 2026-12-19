@@ -17,7 +17,7 @@ export const todayUtc = () => new Date().toISOString().slice(0, 10);
 const builders = {
   /** GET /api/inbox without its alerts (alerts live in their own table and are read fresh). */
   async inbox(store: NeonStore) {
-    const [suggestions, waiting, recurring, auto] = await Promise.all([store.decisions.suggestions(), store.receipts.waiting(), store.recurring.list(), store.decisions.recent()]);
+    const [suggestions, waiting, recurring, auto, know] = await Promise.all([store.decisions.suggestions(), store.receipts.waiting(), store.recurring.list(), store.decisions.recent(), store.know()]);
     return {
       suggestions,
       documents: waiting.map(({ receipt: r, suggestions: s }) => ({
@@ -25,7 +25,7 @@ const builders = {
         date: r.date,
         store: r.store ?? null,
         total: r.total,
-        currency: r.currency ?? "EUR",
+        currency: r.currency ?? know.currency,
         kind: r.docKind ?? null,
         note: r.note ?? null,
         dueDate: r.dueDate ?? null,

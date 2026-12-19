@@ -117,7 +117,7 @@ describe("reconciles with statement balances", () => {
 
 describe("summary and input", () => {
   it("halves the joint account and lists accounts without a snapshot", () => {
-    const s = summarize([snap("Revolut Joint", "2026-11-01", 1000), snap("Danske", "2026-11-01", 100)], [], { CNY: 7.9 }, "2026-11-28", "2026-11-29", ACC);
+    const s = summarize([snap("Revolut Joint", "2026-11-01", 1000), snap("Danske", "2026-11-01", 100)], [], { EUR: 1, CNY: 7.9 }, "2026-11-28", "2026-11-29", ACC);
     const joint = s.accounts.find((a) => a.account === "Revolut Joint")!;
     expect(joint).toMatchObject({ balance: 1000, mineEur: 500, daysSinceSnapshot: 28 });
     expect(s.accounts.find((a) => a.account === "Danske")!.mineEur).toBe(100);

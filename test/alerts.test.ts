@@ -83,12 +83,16 @@ describe("missing lines", () => {
       fact("2026-12-06", "BALANCE-1 Converted 300.00 EUR to 2,153.69 CNY (fee: 1.40 EUR)", -298.6),
     ];
     const found = checkConversions(facts, "2026-12-10");
-    expect(found).toEqual([{ kind: "money_unseen", subject: "Wise CNY", ref: "Wise|CNY", detail: { account: "Wise", currency: "CNY", eur: 298.6, count: 1, first: "2026-12-06", last: "2026-12-06" } }]);
+    expect(found).toEqual([{ kind: "money_unseen", subject: "Wise CNY", ref: "Wise|CNY", detail: { account: "Wise", currency: "CNY", home: "EUR", eur: 298.6, count: 1, first: "2026-12-06", last: "2026-12-06" } }]);
     expect(describeAlert(found[0]).title).toBe("€298.60 went into CNY on Wise, and tally can't see where it went");
     // Once the CNY account's lines are in (here the receiving side of the conversion), nothing is asked.
     expect(checkConversions([...facts, fact("2026-12-06", "BALANCE-1 Converted 300.00 EUR to 2,153.69 CNY", 2153.69, "CNY")], "2026-12-10")).toEqual([]);
     // Older than the window: not asked about.
     expect(checkConversions(facts, "2027-03-01")).toEqual([]);
+    // With SEK at home, a conversion out of SEK is what counts.
+    const sek = { ...fact("2026-12-06", "Converted 3,000.00 SEK to 2,050.00 CNY", -3000), currency: "SEK", data: { bankText: "Converted 3,000.00 SEK to 2,050.00 CNY", origAmount: -3000, origCurrency: "SEK" } };
+    const [asked] = checkConversions([sek], "2026-12-10", "SEK");
+    expect(describeAlert(asked!).title).toMatch(/^kr\s3,000\.00 went into CNY on Wise/);
   });
 });
 

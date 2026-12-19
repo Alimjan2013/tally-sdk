@@ -45,7 +45,8 @@ export async function recordedDays(store: NeonStore, from: string, to: string): 
 
 /** Daily net worth from `from` to `to`: recorded days as saved, the rest rebuilt. */
 export async function loadWorth(store: NeonStore, from: string, to: string, f?: typeof fetch) {
-  const [{ snaps, rows }, rates, recorded, defs] = await Promise.all([store.balances.history(from), fetchRates(f), recordedDays(store, from, to), store.accounts.list()]);
+  const [{ snaps, rows }, recorded, defs, know] = await Promise.all([store.balances.history(from), recordedDays(store, from, to), store.accounts.list(), store.know()]);
+  const rates = await fetchRates(know.currency, defs, f);
   return { points: worthSeries(snaps, rows, rates.rates, from, to, defs, recorded), recordedFrom: recorded[0]?.date ?? null };
 }
 
@@ -53,7 +54,8 @@ export async function loadWorth(store: NeonStore, from: string, to: string, f?: 
 async function worthForMonth(store: NeonStore, month: string, today: string, f?: typeof fetch) {
   const start = daysBefore(`${month}-01`, 1);
   const end = monthEnd(month) < today ? monthEnd(month) : today;
-  const [{ snaps, rows }, rates, recorded, defs] = await Promise.all([store.balances.history(start), fetchRates(f), recordedDays(store, start, end), store.accounts.list()]);
+  const [{ snaps, rows }, recorded, defs, know] = await Promise.all([store.balances.history(start), recordedDays(store, start, end), store.accounts.list(), store.know()]);
+  const rates = await fetchRates(know.currency, defs, f);
   const at = (d: string) => recorded.find((r) => r.date === d)?.total ?? worthOn(snaps, rows, rates.rates, d, defs).total;
   if (!snaps.length) return null;
   return { start: at(start), end: at(end) };

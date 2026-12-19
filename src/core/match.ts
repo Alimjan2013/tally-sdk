@@ -83,7 +83,7 @@ export function matchTransfers(rows: MatchRow[], know?: Pick<Know, "unpaired" | 
   const savings: MatchResult["savings"] = [];
   for (const r of transfers) {
     if (used.has(r.id) || r.amountEur! >= 0 || r.settlement || !know) continue;
-    const asRaw = { account: r.account ?? "", amount: r.amountEur!, bankType: "", name: r.name, notes: "", currency: "EUR" };
+    const asRaw = { account: r.account ?? "", amount: r.amountEur!, bankType: "", name: r.name, notes: "", currency: "" }; // "": the home currency
     // "Names you" means the row goes to an account in your name (toSelf), as transfer matching worked it out.
     const who = { me: { test: () => !!r.toSelf }, partner: know.partner };
     const rule = know.unpaired.find((u) => matches(u.when, asRaw, who, isJoint(r.account, know.accounts)));

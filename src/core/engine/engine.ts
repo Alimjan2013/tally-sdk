@@ -24,6 +24,9 @@ export interface AiOptions {
 }
 
 /** Choice value for "not a purchase": the row stays a question about money between accounts or people. */
+/** " (paid 120 CNY)" for a line the bank booked in another currency than its home value. */
+const paidIn = (r: Txn) => (r.origCurrency && r.origAmount != null && r.origAmount !== r.amountEur ? ` (paid ${r.origAmount} ${r.origCurrency})` : "");
+
 export const NOT_A_PURCHASE = "Not a purchase";
 
 const DECISIONS_CONTEXT = `Bank payments of one person. Bank text is often not in English and may carry card processor prefixes (PTL*, SumUp *, Zettle_*) and reference codes. Each question is about one payment: pick the spending category it belongs to. Pick "${NOT_A_PURCHASE}" only for money moved between own accounts, savings or payments to a person.`;
@@ -44,7 +47,7 @@ export function decisionsRequest(model: string, rows: Txn[], categories: string[
         name: r.id,
         instructions: [
           `Bank text: ${bankText(r)}`,
-          `Amount: ${r.amountEur} EUR${r.origCurrency && r.origCurrency !== "EUR" ? ` (paid in ${r.origCurrency})` : ""}`,
+          `Amount: ${r.amountEur} in the person's home currency${paidIn(r)}`,
           `Account: ${r.account}`,
           `Date: ${r.date}`,
           h ? `Earlier rows from this merchant were filed as ${h.category ?? h.kind} (${h.count})` : "",
@@ -134,8 +137,8 @@ export async function askModel(ai: AiOptions, rows: Txn[], categories: string[],
     payments: rows.map((r) => ({
       id: r.id,
       bankText: bankText(r),
-      amountEur: r.amountEur,
-      currency: r.origCurrency ?? "EUR",
+      amountHome: r.amountEur,
+      paid: r.origAmount != null && r.origCurrency ? `${r.origAmount} ${r.origCurrency}` : null,
       account: r.account,
       date: r.date,
       earlier: history.get(r.id) ? `${history.get(r.id)!.count} earlier rows from here were ${history.get(r.id)!.kind} / ${history.get(r.id)!.category ?? "-"}` : null,

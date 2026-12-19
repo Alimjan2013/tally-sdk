@@ -62,6 +62,8 @@ export const NO_TAGS: CategoryTags = { apart: [], everyday: [] };
 export interface ReportKnow {
   tags?: CategoryTags;
   accounts?: AccountDef[];
+  /** Your home currency (for text that names amounts); default EUR. */
+  currency?: string;
 }
 export const categoryTags = (things: { type: string; name: string; archived?: boolean; data: Record<string, any> }[]): CategoryTags => {
   const cats = things.filter((t) => t.type === "category" && !t.archived);

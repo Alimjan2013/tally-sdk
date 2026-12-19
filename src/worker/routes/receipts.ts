@@ -73,8 +73,9 @@ receiptsRoutes.post("/receipts/read", async (c) => {
   const date = receipt.date ?? today;
   const before = receipt.date ? 4 : GUESSED_DAYS_BEFORE; // no date on it: the payment may be weeks old
   const rows = await st(c).rows.list({ from: addDays(date, -before), to: addDays(date, 4) });
-  const rate = await fxRate(receipt.currency, date);
-  const candidates = findCandidates(rows, date, receipt.total, 8, { currency: receipt.currency, rate, incoming: receipt.incoming, anyKind: receipt.kind === "transfer", daysBefore: before });
+  const { currency: home } = await st(c).know();
+  const rate = await fxRate(receipt.currency, home, date);
+  const candidates = findCandidates(rows, date, receipt.total, 8, { currency: receipt.currency, home, rate, incoming: receipt.incoming, anyKind: receipt.kind === "transfer", daysBefore: before });
   // Tell the UI which of the likely rows already have items, so a receipt isn't saved twice.
   for (const cand of candidates.filter((x) => x.exact)) cand.linkedItems = (await st(c).receipts.linkedItemIds(cand.id)).length;
   return c.json({ receipt, sum: itemsSum(receipt.items), candidates });

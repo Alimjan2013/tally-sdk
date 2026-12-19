@@ -4,6 +4,7 @@
  *
  * Every number is your net cost: bank amount × your share, minus what was paid back to you.
  */
+import { DEFAULT_CURRENCY, formatMoney } from "./currency";
 import { r2 } from "./util";
 import { bankText, buildReport, isExpense, merchantKey, myAmount, NO_TAGS, type MonthReport, type ReportKnow, type Txn } from "./report";
 import type { Subscription } from "./subscriptions";
@@ -140,7 +141,6 @@ export interface ReportInput {
   know?: ReportKnow;
 }
 
-const eur = (n: number) => `€${Math.round(Math.abs(n)).toLocaleString("en-IE")}`;
 
 export function buildMonthlyReport({ month, rows, subscriptions, netWorth, now = new Date(), know = {} }: ReportInput): MonthlyReport {
   const tags = know.tags ?? NO_TAGS;
@@ -241,7 +241,7 @@ export function buildMonthlyReport({ month, rows, subscriptions, netWorth, now =
     apart: apartLabel ? { label: apartLabel, total: m.apart, count: sends.length, usual: usual?.apart ?? null, yearToDate: r2(ytd) } : null,
     subscriptions: subs,
     netWorth: nw,
-    story: story(totals, usual, categories, subs, apartLabel ? { label: apartLabel, total: m.apart } : null, nw, complete),
+    story: story(totals, usual, categories, subs, apartLabel ? { label: apartLabel, total: m.apart } : null, nw, complete, know.currency ?? DEFAULT_CURRENCY),
   };
 }
 
@@ -253,7 +253,11 @@ function story(
   apart: { label: string; total: number } | null,
   nw: MonthlyReport["netWorth"],
   complete: boolean,
+  currency: string,
 ): string[] {
+  // Whole units in the story ("€1,234"), cents for prices ("€9.99").
+  const eur = (n: number) => formatMoney(Math.abs(n), currency, 0);
+  const price = (n: number) => formatMoney(n, currency);
   const out: string[] = [];
   const so = complete ? "" : " so far";
   // A month still running isn't compared with whole months: it would always look "below usual".
@@ -271,8 +275,8 @@ function story(
   const moved = !complete ? undefined : categories.filter((c) => c.change != null && Math.abs(c.change) >= 30).sort((a, b) => Math.abs(b.change!) - Math.abs(a.change!))[0];
   if (moved && moved.change != null)
     out.push(`${moved.category} was ${eur(moved.change)} ${moved.change > 0 ? "above" : "below"} usual (${eur(moved.amount)} against ${eur(moved.usual ?? 0)}).`);
-  for (const p of subs.priceChanges) out.push(`${p.name} changed its price from €${p.from.toFixed(2)} to €${p.to.toFixed(2)}.`);
-  for (const s of subs.started) out.push(`New monthly payment: ${s.name}, €${s.amount.toFixed(2)}.`);
+  for (const p of subs.priceChanges) out.push(`${p.name} changed its price from ${price(p.from)} to ${price(p.to)}.`);
+  for (const s of subs.started) out.push(`New monthly payment: ${s.name}, ${price(s.amount)}.`);
   for (const s of subs.stopped) out.push(`${s.name} didn't charge this month (last on ${s.lastDate}).`);
   if (apart && apart.total > 0) out.push(`${apart.label}: ${eur(apart.total)}.`);
   if (nw) out.push(`Net worth ${nw.change >= 0 ? "grew" : "fell"} by ${eur(nw.change)} to ${eur(nw.end)}.`);

@@ -108,7 +108,7 @@ describe("net worth", () => {
   });
 
   it("adds your share per day and prefers recorded days", () => {
-    const pts = worthSeries(snaps, rows, {}, "2026-11-02", "2026-11-04", ACC, [{ date: "2026-11-04", total: 1234 }]);
+    const pts = worthSeries(snaps, rows, { EUR: 1 }, "2026-11-02", "2026-11-04", ACC, [{ date: "2026-11-04", total: 1234 }]);
     // S-Pankki 1100 + half of the joint account (400, then 200 after the 3rd).
     expect(pts.map((p) => [p.total, p.source])).toEqual([
       [1300, "rebuilt"],
@@ -236,7 +236,7 @@ describe("net worth series matches day-by-day math", () => {
     const { demoSnapshots, demoTxns } = await import("../src/core/demo");
     const snaps = demoSnapshots();
     const rows: BalanceRow[] = demoTxns().map((t) => ({ date: t.date, account: t.account, name: t.name, amount: t.amountEur ?? 0, currency: "EUR", fee: 0, importId: t.id, kind: t.kind, notes: t.notes, amountEur: t.amountEur }));
-    const pts = worthSeries(snaps, rows, {}, "2026-06-01", "2026-11-30", ACC);
-    for (const p of pts) expect(p.total).toBeCloseTo(worthOn(snaps, rows, {}, p.date, ACC).total, 2);
+    const pts = worthSeries(snaps, rows, { EUR: 1 }, "2026-06-01", "2026-11-30", ACC);
+    for (const p of pts) expect(p.total).toBeCloseTo(worthOn(snaps, rows, { EUR: 1 }, p.date, ACC).total, 2);
   });
 });

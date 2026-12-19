@@ -11,6 +11,7 @@
  * The daily check (cron) opens what it finds and resolves what is gone. "Seen it" dismisses an
  * alert for good; the same problem (same kind, subject and ref) doesn't come back.
  */
+import { DEFAULT_CURRENCY, formatMoney } from "./currency";
 import { r2 } from "./util";
 import type { Db } from "./db/client";
 import { cashNames, type AccountDef } from "./accounts";
@@ -169,23 +170,23 @@ export const UNSEEN_WINDOW_DAYS = 60;
  * after the day: where it went is missing (the bank's account in that currency isn't connected or imported).
  * Nothing is counted for it; this only asks. One alert per account and currency.
  */
-export function checkConversions(facts: Fact[], today: string): Found[] {
+export function checkConversions(facts: Fact[], today: string, home = DEFAULT_CURRENCY): Found[] {
   const since = shift(today, -UNSEEN_WINDOW_DAYS);
   const seen = new Map<string, string>(); // account|currency -> last day with a line in that currency
   for (const f of facts) {
-    const cur = (f.data.origCurrency ?? "EUR").toUpperCase();
-    if (f.type !== "bank" || cur === "EUR") continue;
+    const cur = (f.data.origCurrency ?? home).toUpperCase();
+    if (f.type !== "bank" || cur === home) continue;
     const key = `${f.account}|${cur}`;
     if ((seen.get(key) ?? "") < f.date) seen.set(key, f.date);
   }
   const open = new Map<string, Found>();
   for (const f of facts) {
     const m = f.type === "bank" && f.amount != null && f.amount < 0 && f.date >= since ? CONVERSION.exec(f.data.bankText ?? "") : null;
-    if (!m || m[2].toUpperCase() !== "EUR") continue;
+    if (!m || m[2].toUpperCase() !== home) continue;
     const cur = m[4].toUpperCase();
     const key = `${f.account}|${cur}`;
     if ((seen.get(key) ?? "") >= f.date) continue;
-    const a = open.get(key) ?? { kind: "money_unseen" as const, subject: `${f.account} ${cur}`, ref: key, detail: { account: f.account, currency: cur, eur: 0, count: 0, first: f.date, last: f.date } };
+    const a = open.get(key) ?? { kind: "money_unseen" as const, subject: `${f.account} ${cur}`, ref: key, detail: { account: f.account, currency: cur, home, eur: 0, count: 0, first: f.date, last: f.date } };
     const d = a.detail as { eur: number; count: number; first: string; last: string };
     d.eur = r2(d.eur - f.amount!);
     d.count++;
@@ -236,8 +237,8 @@ export async function recordJob<T>(db: Db | null, job: string, fn: () => Promise
 }
 
 /** A balance can be below zero: keep its sign ("−€7.29"). */
-const signed = (n: unknown, cur = "EUR") => `${Number(n) < 0 ? "−" : ""}${money(n, cur)}`;
-const money = (n: unknown, cur = "EUR") => `${cur === "EUR" ? "€" : `${cur} `}${Math.abs(Number(n)).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const signed = (n: unknown, cur = DEFAULT_CURRENCY) => formatMoney(Number(n), cur);
+const money = (n: unknown, cur = DEFAULT_CURRENCY) => formatMoney(Math.abs(Number(n)), cur);
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** "2026-11-27" -> "27 Nov" */
@@ -271,8 +272,8 @@ export function describe(a: Found): { title: string; text: string } {
       };
     case "money_unseen":
       return {
-        title: `${money(d.eur)} went into ${d.currency} on ${d.account}, and tally can't see where it went`,
-        text: `${d.count === 1 ? `On ${day(d.first)}` : `${d.count} times since ${day(d.first)}`} euros were converted to ${d.currency}, but tally has no ${d.currency} lines from ${d.account} after that, so what the money paid for isn't in your totals. Connect the ${d.account} ${d.currency} account on the Accounts page (or import its statement).`,
+        title: `${money(d.eur, d.home)} went into ${d.currency} on ${d.account}, and tally can't see where it went`,
+        text: `${d.count === 1 ? `On ${day(d.first)}` : `${d.count} times since ${day(d.first)}`} ${d.home ?? DEFAULT_CURRENCY} was converted to ${d.currency}, but tally has no ${d.currency} lines from ${d.account} after that, so what the money paid for isn't in your totals. Connect the ${d.account} ${d.currency} account on the Accounts page (or import its statement).`,
       };
     case "job_failed":
       return {

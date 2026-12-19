@@ -41,7 +41,7 @@ export function rawOf(f: Fact, eur?: number | null): RawRow {
     date: f.date,
     name: f.data.bankText ?? "",
     amount: f.data.origAmount ?? f.amount ?? 0,
-    currency: f.data.origCurrency ?? "EUR",
+    currency: f.data.origCurrency ?? f.currency,
     amountEur: f.amount ?? eur ?? null,
     fee: Number(f.data.fee ?? 0),
     bankType: f.data.bankType ?? "",
