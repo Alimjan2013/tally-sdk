@@ -164,6 +164,8 @@ export async function loadGroup(db: Db, eventId: string): Promise<Group> {
 
 export class GroupError extends Error {}
 
+const MAX_MEMBERS = 50;
+
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const cleanName = (v: unknown, max: number, what: string) => {
   if (typeof v !== "string" || !v.trim() || v.trim().length > max) throw new GroupError(`${what} is required (max ${max} characters)`);
@@ -195,7 +197,8 @@ const log = (eventId: string, memberId: string | null, action: string, data: Rec
 export async function addMember(db: Db, eventId: string, name: string, by: string | null, o: { isOwner?: boolean; personId?: string | null } = {}): Promise<string> {
   const n = cleanName(name, 60, "name");
   const id = crypto.randomUUID();
-  const [[pos]] = [await db.query("select coalesce(max(pos), -1) + 1 as p from group_members where event_id = $1", [eventId])];
+  const [pos] = await db.query("select coalesce(max(pos), -1) + 1 as p, count(*)::int as n from group_members where event_id = $1", [eventId]);
+  if (pos.n >= MAX_MEMBERS) throw new GroupError(`an event has at most ${MAX_MEMBERS} people`);
   await db.transaction([
     { text: "insert into group_members (event_id, id, name, is_owner, person_id, pos) values ($1, $2, $3, $4, $5, $6)", params: [eventId, id, n, !!o.isOwner, o.personId ?? null, Number(pos.p)] },
     log(eventId, by, "member.add", { id, name: n }),
