@@ -8,6 +8,8 @@ vi.mock("../src/core/db/client", async (orig) => {
 });
 import api from "../src/worker/api";
 import { GUEST_WRITES_PER_HOUR, shareRoutes } from "../src/worker/routes/share";
+import { neonStore } from "../src/core/db/neon-store";
+import { myAmount } from "../src/core/report";
 
 const env = { DATABASE_URL: "postgres://x", API_TOKEN: "t", SHARE_ORIGINS: "https://split.test" } as any;
 const owner = (method = "GET", body?: unknown) => ({ method, headers: { Authorization: "Bearer t", "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -100,5 +102,20 @@ describe("shared event API", () => {
     );
     expect((await shareRoutes.request("/members", guest(t, "POST", { name: "Zed" }), env)).status).toBe(429);
     expect((await shareRoutes.request("/", guest(t), env)).status).toBe(200);
+  });
+
+  it("the owner adds a bank row as a cost: the bank's amount, and only their part counts", async () => {
+    const day = new Date().toISOString().slice(0, 10);
+    await neonStore(h.db).import([{ importId: "api-1", date: day, name: "Lake Shop", amount: -45, currency: "EUR", amountHome: -45, fee: 0, bankType: "", account: "Revolut", kind: "Spend", category: "Groceries", share: 1, needsReview: false } as any]);
+    const [{ id: fact }] = await h.db.query("select id::text from facts where external_id = 'api-1'");
+    const r = await j(await api.request(`/events/${event}/costs`, owner("POST", { factId: fact, split: { by: "weights", weights: { [me]: 1, [p3]: 8 } } }), env));
+    expect(r.status).toBe(200);
+    const g = (await j(await api.request(`/events/${event}/group`, owner(), env))).body.group;
+    expect(g.costs.find((c: any) => c.id === r.body.id)).toMatchObject({ title: "Lake Shop", cents: 4500, paidBy: me, factId: fact, waiting: false });
+    const row = (await neonStore(h.db).rows.list({ from: "0001-01-01", to: "9999-12-31" })).find((t: any) => t.id === fact)!;
+    // 5 of this row plus 30 of Bea's groceries (the guest's Fuel claim has no real bank row, so it doesn't count).
+    expect(myAmount(row)).toBe(-35);
+    // The same row can't be a second cost; money in can't be a cost.
+    expect((await api.request(`/events/${event}/costs`, owner("POST", { factId: fact, split: { by: "weights", weights: { [me]: 1 } } }), env)).status).toBe(400);
   });
 });

@@ -30,7 +30,7 @@ export interface Fact {
 
 export type SubjectType = "fact" | "merchant" | "person" | "thing";
 /** Who made a judgment: you, or the step that decided (import, your rule, transfer matching, ...). */
-export type Maker = "you" | "legacy" | "import" | "rule" | "transfer" | "history" | "model" | "receipt" | "settle" | "pairing" | "account";
+export type Maker = "you" | "legacy" | "import" | "rule" | "transfer" | "history" | "model" | "receipt" | "settle" | "pairing" | "account" | "group";
 
 export interface Judgment {
   id: string;

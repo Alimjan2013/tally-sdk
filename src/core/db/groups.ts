@@ -4,6 +4,7 @@
  * one event, through the tally_guest role). Nothing here writes facts, judgments or things.
  */
 import type { Db } from "./client";
+import type { GroupsIO } from "../store";
 import { costParts, groupBalances, settlePlan, type GroupCost, type GroupPayment, type GroupSplit, type MemberBalance, type Transfer } from "../group-split";
 
 export interface GroupMember {
@@ -309,4 +310,55 @@ export async function removeMember(owner: Db, eventId: string, id: string): Prom
   const used = g.costs.some((c) => c.paidBy === id) || (b && (b.share || b.paid)) || g.payments.some((p) => p.from === id || p.to === id);
   if (used) throw new GroupError("this person took part: mark them as left instead");
   await owner.transaction([{ text: "delete from group_members where event_id = $1 and id = $2", params: [eventId, id] }, log(eventId, null, "member.remove", { id, name: m.name })]);
+}
+
+/** Say which of the owner's bank rows a cost or payment is (null: none). The bank's amount wins. */
+export async function linkRow(owner: Db, eventId: string, part: "cost" | "payment", id: string, fact: { id: string; cents: number } | null): Promise<void> {
+  const table = part === "cost" ? "group_costs" : "group_payments";
+  if (fact) {
+    const taken = await owner.batch([
+      { text: "select 1 from group_costs where fact_id = $1 and deleted_at is null and id <> $2", params: [fact.id, id] },
+      { text: "select 1 from group_payments where fact_id = $1 and deleted_at is null and id <> $2", params: [fact.id, id] },
+    ]);
+    if (taken.some((r) => r.length)) throw new GroupError("That bank row is already part of a shared event.");
+  }
+  const r = await owner.query(
+    `update ${table} set fact_id = $3, cents = coalesce($4, cents)${part === "cost" ? ", updated_at = now()" : ""} where event_id = $1 and id = $2 and deleted_at is null returning id`,
+    [eventId, id, fact?.id ?? null, fact?.cents ?? null],
+  );
+  if (!r.length) throw new GroupError(`no such ${part}`);
+  const l = log(eventId, null, fact ? `${part}.bank` : `${part}.unbank`, { id });
+  await owner.query(l.text, l.params);
+}
+
+// ---------- the engine's view (core/steps/groups.ts) ----------
+
+/** Every shared event of the owner, and a way to write back which bank row a cost or payment is. */
+export function groupsIO(owner: Db): GroupsIO {
+  return {
+    async load() {
+      const ids = (await owner.query("select distinct event_id from group_members")).map((r) => r.event_id as string);
+      return Promise.all(ids.map(async (id) => {
+        const g = await loadGroup(owner, id);
+        return { eventId: g.eventId, members: g.members, costs: g.costs, payments: g.payments };
+      }));
+    },
+    async save(links, created) {
+      const statements = [
+        // The bank's amount wins (an exact match already has it; a cost can't keep a different amount than its row).
+        ...links.map((k) => k.part === "cost"
+          ? { text: "update group_costs set fact_id = $3, cents = $4, updated_at = now() where event_id = $1 and id = $2 and fact_id is null", params: [k.eventId, k.id, k.factId, k.cents] }
+          : { text: "update group_payments set fact_id = $3, cents = $4 where event_id = $1 and id = $2 and fact_id is null", params: [k.eventId, k.id, k.factId, k.cents] }),
+        ...links.map((k) => log(k.eventId, null, `${k.part}.bank`, { id: k.id })),
+        ...created.flatMap((n) => {
+          const id = crypto.randomUUID();
+          return [
+            { text: "insert into group_payments (event_id, id, from_member, to_member, cents, fact_id) values ($1, $2, $3, $4, $5, $6)", params: [n.eventId, id, n.from, n.to, n.cents, n.factId] },
+            log(n.eventId, null, "payment.bank", { id, from: n.from, to: n.to, cents: n.cents }),
+          ];
+        }),
+      ];
+      if (statements.length) await owner.transaction(statements);
+    },
+  };
 }

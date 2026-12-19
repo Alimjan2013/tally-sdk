@@ -177,7 +177,7 @@ A cost is shared by `weights` (1 = an equal part), fixed `amounts`, or receipt `
 
 - Owner, signed in: `POST /api/events/:id/group {ownerName, count}` starts it (you plus placeholder people), `POST /api/events/:id/links {days?}` returns a link secret once (only its hash is stored), `POST|DELETE /api/events/:id/lock` makes the page read-only, `DELETE /api/events/:id/links` turns every link off. People, costs and payments: `/api/events/:id/members|costs|payments`.
 - Guests: `/share` with the secret in the `X-Share-Token` header (the page keeps it in its URL fragment, so it never lands in a path or a log). Every query runs as the `tally_guest` Postgres role, which sees one event's people, costs, payments and log and nothing else. Guests can't change a cost that is the owner's bank row, remove people or rename the owner, and writes are capped per event per hour.
-- Money to or from the owner stays a claim until the owner's bank shows it. Group data has its own tables, so it never changes the owner's totals.
+- Money to or from the owner stays a claim until the owner's bank shows it. Group data has its own tables; only the engine's `groups` step (before settle-up) touches the owner's ledger: it links claims to the one bank row that matches exactly, puts the owner's part of the event on the rows they paid (and any rest on their transfers out to friends), turns friends' repayments into Moves with a person (never a personal debt), and gives a row back what it had when its cost goes. The owner can also pick rows by hand: `POST /api/events/:id/costs {factId, split}`, `PUT /api/events/:id/costs/:cid/row` and `.../payments/:pid/row`. A row split with people row by row stays out.
 - Serve the page on its own host (not the app's origin, where the API token lives) and list it in `SHARE_ORIGINS` for CORS.
 
 ### Subscriptions and monthly payments
@@ -231,7 +231,7 @@ await pg.close();                              // a script that leaves PGlite op
 
 PGlite is not a dependency of the SDK: `bun add @electric-sql/pglite` in your app.
 
-`run()` runs the whole pipeline: home-currency values for foreign lines, your rules, transfer matching, waiting receipts, settle-up, the model step and recurring payments. The model step only files rows from your own history unless you give it a model: `createTally({ store, ask: aiAsker({ apiKey }) })` with `aiAsker` from `@is-ali/tally-sdk/worker`.
+`run()` runs the whole pipeline: home-currency values for foreign lines, your rules, transfer matching, waiting receipts, shared events (when the store keeps them), settle-up, the model step and recurring payments. The model step only files rows from your own history unless you give it a model: `createTally({ store, ask: aiAsker({ apiKey }) })` with `aiAsker` from `@is-ali/tally-sdk/worker`.
 
 Entry points:
 
@@ -282,7 +282,7 @@ Each row gets one of three kinds: **Spend**, **Earn** or **Move** (a Move has a 
 | `src/spec` | the Source contract (`SourceV1`) every bank reader follows |
 | `src/sources` | `csv.ts` reads any bank's CSV with your column map; presets for Revolut, Wise and S-Pankki files |
 | `src/core` | `tally.ts` (createTally), `store.ts` (Change, Store, memoryStore), rules, ingest, pipeline, report and share math, balances, debts, trips, receipts |
-| `src/core/steps` | pipeline steps as pure functions, loaded core in, `{ summary, changes }` out: import, rules, receipts, model, recurring (value in `fx.ts`, transfers in `match.ts`, settle in `debts.ts`); `row-change.ts` turns a row change into judgments |
+| `src/core/steps` | pipeline steps as pure functions, loaded core in, `{ summary, changes }` out: import, rules, receipts, groups, model, recurring (value in `fx.ts`, transfers in `match.ts`, settle in `debts.ts`); `row-change.ts` turns a row change into judgments |
 | `src/core/ops` | what you can do with a tally besides the pipeline: rows and groups, receipts, balances, settings and rules, debts, decisions (monthly payments, learned rules, undo, Inbox suggestions). Each takes a `Ledger` (`load` + `write(changes)`) and `createTally` binds them all, so the Worker and a headless script call the same methods |
 | `src/core/db` | Postgres: `postgres-store.ts` (the Store over Postgres), `core.ts` (`load`, `write(db, changes)`, `dbStore`), `neon-store.ts` (the Worker's tally: `createTally` on `dbStore(db)` plus the db handle and AI receipt reading); plus the migrations (`migrations.ts`: `0000_schema` is the whole schema, later changes are new numbered keys), their runner and backup |
 | `src/worker` | `entry.ts` (createWorker: routes, email, cron), the Hono API (`api.ts` mounts one module per area in `routes/`), sign-in, ingest wiring, self-migrating schema |

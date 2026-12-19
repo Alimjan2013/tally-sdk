@@ -6,6 +6,7 @@
  *   rules      your row rules, then your merchant rules, for bank lines nobody has decided yet
  *   transfers  the two sides of a move between your accounts; savings and settlements with no other side
  *   receipts   waiting receipts, invoices and bookings onto their bank line
+ *   groups     shared events: claims onto bank rows, your part of the event on your rows (core/steps/groups.ts)
  *   settle     money in that pays back someone who owes you
  *   model      rows still open: your earlier rows first, then the model (only with an AI key)
  *   recurring  subscriptions and fixed costs
@@ -24,6 +25,7 @@ import { valueStep } from "./fx";
 import { transfersStep } from "./match";
 import { modelStep, type Asker } from "./steps/model";
 import { recurringStep } from "./steps/recurring";
+import { groupsStep, type GroupState } from "./steps/groups";
 import type { Change, Store } from "./store";
 import { viewOf, type Loaded } from "./view";
 
@@ -34,9 +36,17 @@ export interface PipelineContext extends StepContext {
   ask?: Asker;
   /** For exchange rates (foreign receipts). */
   fetch?: typeof fetch;
+  /** Shared events (from the store, when it keeps them). */
+  groups?: Store["groups"];
 }
 
-export type Step = (l: Loaded, ctx: PipelineContext) => { summary: unknown; changes: Change[][] } | Promise<{ summary: unknown; changes: Change[][] }>;
+export interface StepResult {
+  summary: unknown;
+  changes: Change[][];
+  /** Written after the changes, unless it is a dry run (the groups step's links into the group tables). */
+  after?: () => Promise<void>;
+}
+export type Step = (l: Loaded, ctx: PipelineContext) => StepResult | Promise<StepResult>;
 
 /** The steps, in order. */
 export const PIPELINE = {
@@ -44,6 +54,13 @@ export const PIPELINE = {
   rules: (l, ctx) => rulesStep(l.core, ctx),
   transfers: transfersStep,
   receipts: receiptsStep,
+  groups: async (l, ctx) => {
+    const io = ctx.groups;
+    const groups: GroupState[] = io ? await io.load() : [];
+    if (!groups.length) return { summary: { linked: 0, created: 0, rows: 0, released: 0, refused: [] }, changes: groupsStep(l, [], ctx).changes };
+    const r = groupsStep(l, groups, ctx);
+    return { summary: r.summary, changes: r.changes, after: r.links.length || r.created.length ? () => io!.save(r.links, r.created) : undefined };
+  },
   settle: settleStep,
   model: modelStep,
   recurring: recurringStep,
@@ -72,8 +89,11 @@ async function applyAll(store: Store, changes: Change[][]) {
 /** One step on the store now. With dryRun its changes are worked out and reported, not applied. */
 export async function runStep<N extends StepName>(store: Store, name: N, o: PipelineOptions = {}, dryRun = false): Promise<Awaited<ReturnType<(typeof PIPELINE)[N]>>["summary"]> {
   const step = PIPELINE[name] as Step;
-  const { summary, changes } = await step(viewOf(await store.load()), contextOf(o));
-  if (!dryRun) await applyAll(store, changes);
+  const { summary, changes, after } = await step(viewOf(await store.load()), { ...contextOf(o), groups: store.groups });
+  if (!dryRun) {
+    await applyAll(store, changes);
+    await after?.();
+  }
   return summary as any;
 }
 

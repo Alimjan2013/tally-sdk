@@ -355,5 +355,14 @@ grant execute on function resolve_share(text) to tally_guest;
 
 insert into schema_migrations (version) values ('0004_groups') on conflict do nothing;
 `,
+  "0005_group_rows": String.raw`-- The engine's "group" step (core/steps/groups.ts) judges bank rows that are part of a shared event.
+alter table judgments drop constraint if exists judgments_by_check;
+alter table judgments add constraint judgments_by_check check (by in ('you', 'legacy', 'import', 'rule', 'transfer', 'history', 'model', 'receipt', 'settle', 'pairing', 'account', 'group'));
+-- A bank row is at most one cost and one payment.
+create unique index if not exists group_costs_fact on group_costs (owner_id, fact_id) where fact_id is not null and deleted_at is null;
+create unique index if not exists group_payments_fact on group_payments (owner_id, fact_id) where fact_id is not null and deleted_at is null;
+
+insert into schema_migrations (version) values ('0005_group_rows') on conflict do nothing;
+`,
 };
 
