@@ -152,6 +152,27 @@ Split after `run()` has the row, then `run()` again so settle-up sees the repaym
 
 A deposit or an advance you expect back works the same way: add the landlord or company as a person (`relation: "other"`) and `debts.assign` the payment, so it counts 0 and they owe you it; assign the refund when it comes. If only part comes back, `debts.writeOff(personId, { category })` turns what they kept into your cost on the deposit's row (in that row's month, in `category`), so totals stay sums of rows. On a split row it raises your share instead; an IOU with no bank row is only cleared. Give `amount` to write off less than all they owe. `debts.remove` on its entry undoes it.
 
+### Split a group's costs
+
+When everyone in a group pays for things (a trip, a shared flat), the pure functions in `@is-ali/tally-sdk` do the math in whole cents, with no storage:
+
+```ts
+import { groupBalances, settlePlan, ownerRows, type GroupCost } from "@is-ali/tally-sdk";
+
+const costs: GroupCost[] = [
+  { id: "hotel", cents: 48000, paidBy: "you", split: { by: "weights", weights: { you: 1, ana: 1, ben: 1 } } },
+  { id: "shop", cents: 635, paidBy: "ana", split: { by: "items", items: [
+    { name: "Fruit", cents: 250, members: ["you", "ana", "ben"] },
+    { name: "Yogurt", cents: 385, members: ["ana"] },
+  ] } },
+];
+const balances = groupBalances(["you", "ana", "ben"], costs); // net > 0: the group owes them
+settlePlan(balances); // a short way to settle (re-pairs after any edit: show it, never book it)
+ownerRows(balances[0].share, [{ id: "hotel-row", cents: 48000 }]); // your part on your own bank rows
+```
+
+A cost is shared by `weights` (1 = an equal part), fixed `amounts`, or receipt `items` (each shared equally by the people on it; a discount is a negative item). Spare rounding cents go one each, starting with whoever paid. Each cost keeps its own people, so someone joining later never changes old costs. `ownerRows` puts your part on the rows you paid, and returns what is left (`onSettleOut`) for your settle-up transfer, so totals stay sums of bank rows. On purpose, your part of a friend's dinner then shows under the category of the row you paid (say, the hotel): a trade-off for never having a cost without a bank row.
+
 ### Subscriptions and monthly payments
 
 `bun examples/subscriptions.ts`:

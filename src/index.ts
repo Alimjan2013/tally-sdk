@@ -6,6 +6,10 @@
  */
 export { accountOf, isJoint, rowBalanceNames, type AccountDef } from "./core/accounts";
 export { brandDomain } from "./core/brands";
+export {
+  costParts, groupBalances, ownerRows, settlePlan,
+  type GroupCost, type GroupPayment, type GroupSplit, type MemberBalance, type Transfer,
+} from "./core/group-split";
 export { ruleFor, validateRule, type MerchantRule } from "./core/merchant-rules";
 export { daysInMonth, forecastMonth, type MonthlyReport } from "./core/monthly-report";
 export {
