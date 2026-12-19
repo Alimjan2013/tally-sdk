@@ -50,7 +50,7 @@ export interface Judgment {
 
 export interface Thing {
   id: string;
-  type: "account" | "person" | "event" | "category" | "merchant" | "rule";
+  type: "account" | "person" | "event" | "category" | "merchant" | "rule" | "setting";
   key: string | null;
   name: string;
   data: Record<string, any>;

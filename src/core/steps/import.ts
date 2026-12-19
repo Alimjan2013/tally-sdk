@@ -9,6 +9,7 @@ import type { Change } from "../store";
 import type { LedgerRow, RawRow } from "../types";
 import type { StepContext } from "./context";
 import { decidedRow } from "./decided-row";
+import { homeCurrency, homeValue } from "../currency";
 
 export type ImportRow = RawRow & Partial<Pick<LedgerRow, "kind" | "category" | "to" | "share" | "needsReview" | "about">>;
 
@@ -21,6 +22,7 @@ export function alreadyHave(core: Pick<Core, "facts">, rows: RawRow[]): Set<stri
 /** The changes for each new line (one list per line, so a caller can save them in chunks), and how many were already there. */
 export function importStep(core: Core, rows: ImportRow[], ctx: Pick<StepContext, "id">): { perRow: Change[][]; skipped: number } {
   const existing = alreadyHave(core, rows);
+  const home = homeCurrency(core.things);
   const cats = new Set(core.things.filter((t) => t.type === "category").map((t) => t.name));
   const perRow: Change[][] = [];
   for (const r of rows) {
@@ -32,7 +34,7 @@ export function importStep(core: Core, rows: ImportRow[], ctx: Pick<StepContext,
         .filter(([, v]) => v != null && v !== ""),
     );
     perRow.push([
-      { op: "addFact", fact: { id, type: "bank", source: "import", externalId: r.importId, account: r.account, date: r.date, amount: r.amountEur, currency: "EUR", data } },
+      { op: "addFact", fact: { id, type: "bank", source: "import", externalId: r.importId, account: r.account, date: r.date, amount: homeValue(r, home), currency: home, data } },
       ...(r.kind ? decidedRow(id, "import", { ...r, kind: r.kind }, cats, ctx.id) : []),
     ]);
   }

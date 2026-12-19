@@ -27,7 +27,7 @@ const failed = (e: unknown) => ({ error: (e as Error).message });
 export function classifyRows(raw: RawRow[], know: Know, rules: MerchantRule[] = []): { rows: LedgerRow[]; applied: number } {
   const rows = raw.flatMap((r) => {
     const d = decideBankRow(r, know, rules);
-    return "skip" in d ? [] : [d.sign === -1 ? { ...d.row, amount: -r.amount, amountEur: r.amountEur === null ? null : -r.amountEur } : d.row];
+    return "skip" in d ? [] : [d.sign === -1 ? { ...d.row, amount: -r.amount, amountEur: d.row.amountEur === null ? null : -d.row.amountEur } : d.row];
   });
   return { rows, applied: rows.filter((r) => r.byRule).length };
 }

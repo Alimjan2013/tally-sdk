@@ -19,13 +19,15 @@ export interface LedgerSummary {
   /** Category options: the ones you made and the ones rows use. */
   categories: string[];
   tags?: CategoryTags;
+  /** Your home currency: what every amount here is in. */
+  currency: string;
 }
 
 /** What a rebuild reads: the full view, through the usual tally operations. */
 export interface ReadSource {
   rows: { list(): Promise<Txn[]> };
   categories: { list(): Promise<string[]> };
-  know(): Promise<ReportKnow>;
+  know(): Promise<ReportKnow & { currency: string }>;
 }
 
 /** Builds in progress, by user and what they build: requests that arrive together share one. */
@@ -48,7 +50,7 @@ function rebuild(db: Db, src: ReadSource, stamp: string): Promise<void> {
     // The core these rows came from may be older than `stamp` (a store that loaded before someone else's write):
     // then they are kept under its own stamp, and the next read builds again from the newer core.
     stamp = (await stampOfLoaded(db)) ?? stamp;
-    const summary: LedgerSummary = { report, categories: [...new Set([...cats, ...report.categories])].sort(), tags: know.tags };
+    const summary: LedgerSummary = { report, categories: [...new Set([...cats, ...report.categories])].sort(), tags: know.tags, currency: know.currency };
     await db.transaction([
       // One rebuild per user at a time; the second finds the first's result.
       { text: "select pg_advisory_xact_lock(hashtext('tally-read:' || coalesce(current_setting('tally.user_id', true), '')))" },

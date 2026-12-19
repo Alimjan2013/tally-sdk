@@ -25,7 +25,7 @@ function range(from?: string, to?: string) {
 ledgerRoutes.get("/ledger", async (c) => {
   const { from, to } = range(c.req.query("from"), c.req.query("to"));
   const { rows, summary } = await readLedger(st(c).db, st(c), { from, to });
-  return c.json({ demo: c.get("demo"), from, to, rows, report: summary.report, categories: summary.categories, tags: summary.tags, kinds: KINDS });
+  return c.json({ demo: c.get("demo"), from, to, rows, report: summary.report, categories: summary.categories, tags: summary.tags, currency: summary.currency ?? "EUR", kinds: KINDS });
 });
 
 /** GET /api/month/:month (YYYY-MM)  -> that month's rows and its report, plus every month's totals (for trends). */
@@ -34,7 +34,7 @@ ledgerRoutes.get("/month/:month", async (c) => {
   if (!MONTH.test(month)) return c.json({ error: "month is YYYY-MM" }, 400);
   const { rows, summary } = await readMonth(st(c).db, st(c), month);
   const { months, ...rest } = summary.report;
-  return c.json({ demo: c.get("demo"), month, rows, report: months.find((m) => m.month === month) ?? null, months, ...rest, categories: summary.categories, tags: summary.tags, kinds: KINDS });
+  return c.json({ demo: c.get("demo"), month, rows, report: months.find((m) => m.month === month) ?? null, months, ...rest, categories: summary.categories, tags: summary.tags, currency: summary.currency ?? "EUR", kinds: KINDS });
 });
 
 /** PATCH /api/transactions/:id  body: { kind?, category?, needsReview?, share? } */

@@ -76,7 +76,7 @@ describe("one ingest path", () => {
 });
 
 describe("the rules step", () => {
-  const know: Know = { me: NOBODY, partner: NOBODY, rules: [{ id: "fees", when: { name: "^kiosk$" }, then: { kind: "Spend", category: "Fees" } }], unpaired: [], categories: [], savings: [], accounts: [{ name: "Revolut Joint", joint: true, share: 0.5 } as any] };
+  const know: Know = { me: NOBODY, partner: NOBODY, rules: [{ id: "fees", when: { name: "^kiosk$" }, then: { kind: "Spend", category: "Fees" } }], unpaired: [], categories: [], savings: [], accounts: [{ name: "Revolut Joint", joint: true, share: 0.5 } as any], currency: "EUR" };
   const merchant: MerchantRule[] = [
     { id: "1", merchant: "kiosk", kind: "Spend", category: "Groceries & Food", share: null },
     { id: "2", merchant: "kiosk corner", kind: "Spend", category: "Dining & Cafes", share: 0.5 },

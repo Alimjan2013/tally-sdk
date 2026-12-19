@@ -234,5 +234,11 @@ grant select, insert, update, delete on read_views to tally_user;
 
 insert into schema_migrations (version) values ('0002_read_views') on conflict do nothing;
 `,
+  "0003_setting_things": String.raw`-- Settings are things too (type "setting", key = the setting): the first is your home currency (core/currency.ts).
+alter table things drop constraint if exists things_type_check;
+alter table things add constraint things_type_check check (type in ('account', 'person', 'event', 'category', 'merchant', 'rule', 'setting'));
+
+insert into schema_migrations (version) values ('0003_setting_things') on conflict do nothing;
+`,
 };
 

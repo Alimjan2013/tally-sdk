@@ -4,6 +4,7 @@ import { isExpense, isPayback, isSaving } from "./report";
 import { ruleFor, type MerchantRule } from "./merchant-rules";
 import type { Fact } from "./project";
 import type { LedgerRow, RawRow } from "./types";
+import { homeValue } from "./currency";
 
 export type { Know } from "./rule-engine";
 
@@ -16,10 +17,11 @@ export function decideRow(r: RawRow, know: Know): Decision {
 /** A bank row with a decision applied: kind, category, amount, share, review. */
 export function classified(r: RawRow, dec: Decision, know: Know): LedgerRow {
   const amount = dec.amount ?? r.amount;
+  const home = homeValue(r, know.currency);
   return {
     ...r,
     amount,
-    amountEur: dec.amount !== undefined && r.amountEur !== null ? (r.amountEur * dec.amount) / r.amount : r.amountEur,
+    amountEur: dec.amount !== undefined && home !== null ? (home * dec.amount) / r.amount : home,
     kind: dec.kind,
     category: dec.category ?? null,
     ...(dec.to ? { to: dec.to } : {}),

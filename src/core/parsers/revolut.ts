@@ -29,7 +29,6 @@ export function parseRevolut(text: string, account: Account = "Revolut"): RawRow
       name: r["Description"],
       amount,
       currency,
-      amountEur: currency === "EUR" ? amount : null,
       fee,
       bankType: r["Type"],
       notes: r["Product"] && r["Product"] !== "Current" ? `Revolut ${r["Product"]}` : undefined,

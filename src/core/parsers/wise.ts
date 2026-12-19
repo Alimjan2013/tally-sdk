@@ -36,9 +36,7 @@ export function parseWise(text: string): RawRow[] {
     // pure bookkeeping: the EUR side already records it.
     if (detail === "CONVERSION" && amount > 0) continue;
 
-    const amountEur = currency === "EUR" ? amount : null;
-
-    out.push({ ...base, importId: id, name, amount, amountEur, notes: r["Payment Reference"] || undefined });
+    out.push({ ...base, importId: id, name, amount, notes: r["Payment Reference"] || undefined });
 
     if (detail === "CONVERSION" && fee > 0)
       out.push({
@@ -46,7 +44,6 @@ export function parseWise(text: string): RawRow[] {
         importId: `${id}|fee`,
         name: "Wise conversion fee",
         amount: -fee,
-        amountEur: currency === "EUR" ? -fee : null,
         fee: 0,
         bankType: "FEE",
       });
