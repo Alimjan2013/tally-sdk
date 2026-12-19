@@ -34,6 +34,17 @@ describe("a cost's parts", () => {
     expect(withDiscount).toEqual({ a: 150, l: 150 });
     expect(() => costParts({ id: "x", cents: 100, paidBy: "a", split: { by: "items", items: [{ name: "Gum", cents: 100, members: [] }] } })).toThrow(/Nobody/);
   });
+  it("gives spare cents by member order when the payer isn't in the split", () => {
+    expect(costParts({ id: "x", cents: 100, paidBy: "z", split: { by: "weights", weights: { a: 1, b: 1, c: 1 } } })).toEqual({ a: 34, b: 33, c: 33 });
+  });
+  it("splits a lone discount line too (negative parts add up)", () => {
+    const p = costParts({ id: "x", cents: 900, paidBy: "a", split: { by: "items", items: [
+      { name: "Beer", cents: 1000, members: ["a", "b", "c"] },
+      { name: "Discount", cents: -100, members: ["a", "b", "c"] },
+    ] } });
+    expect(p).toEqual({ a: 300, b: 300, c: 300 });
+    expect(Object.values(p).reduce((s, v) => s + v, 0)).toBe(900);
+  });
   it("always adds up to the cost", () => {
     for (let cents = 1; cents < 2000; cents += 37) {
       const p = costParts({ id: "x", cents, paidBy: "c", split: { by: "weights", weights: { a: 1, b: 2, c: 3 } } });

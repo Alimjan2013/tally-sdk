@@ -167,11 +167,11 @@ const costs: GroupCost[] = [
   ] } },
 ];
 const balances = groupBalances(["you", "ana", "ben"], costs); // net > 0: the group owes them
-settlePlan(balances); // the fewest transfers that make everyone even
+settlePlan(balances); // a short way to settle (re-pairs after any edit: show it, never book it)
 ownerRows(balances[0].share, [{ id: "hotel-row", cents: 48000 }]); // your part on your own bank rows
 ```
 
-A cost is shared by `weights` (1 = an equal part), fixed `amounts`, or receipt `items` (each shared equally by the people on it; a discount is a negative item). Spare rounding cents go one each, starting with whoever paid. Each cost keeps its own people, so someone joining later never changes old costs. `ownerRows` puts your part on the rows you paid, and returns what is left (`onSettleOut`) for your settle-up transfer, so totals stay sums of bank rows.
+A cost is shared by `weights` (1 = an equal part), fixed `amounts`, or receipt `items` (each shared equally by the people on it; a discount is a negative item). Spare rounding cents go one each, starting with whoever paid. Each cost keeps its own people, so someone joining later never changes old costs. `ownerRows` puts your part on the rows you paid, and returns what is left (`onSettleOut`) for your settle-up transfer, so totals stay sums of bank rows. On purpose, your part of a friend's dinner then shows under the category of the row you paid (say, the hotel): a trade-off for never having a cost without a bank row.
 
 ### Subscriptions and monthly payments
 

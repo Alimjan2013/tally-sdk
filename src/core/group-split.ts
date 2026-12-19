@@ -7,7 +7,9 @@
  *   whoever paid first.
  * - Each cost keeps its own list of people, so someone joining or leaving later never changes old costs.
  * - A balance is what someone paid minus their parts, plus what they have paid back since.
- * - The settle plan is the fewest transfers that make everyone even (largest debtor to largest creditor).
+ * - The settle plan is a short way to make everyone even: the largest debt pays the largest credit first
+ *   (greedy, so not always the true minimum). It is only a suggestion: it re-pairs people after any edit,
+ *   so a person's debt to the owner is never written from it; the owner settles with the group as one.
  * - `ownerRows` puts the owner's part on the owner's own bank rows, so totals stay sums of bank rows.
  */
 import { shareCents } from "./util";
@@ -100,7 +102,7 @@ export function groupBalances(members: string[], costs: GroupCost[], payments: G
   return [...b.values()];
 }
 
-/** The fewest transfers that make everyone even: the biggest debt pays the biggest credit first. */
+/** A short way to make everyone even: the biggest debt pays the biggest credit first. */
 export function settlePlan(balances: MemberBalance[]): Transfer[] {
   const owe = balances.filter((b) => b.net < 0).map((b) => ({ m: b.member, c: -b.net }));
   const get = balances.filter((b) => b.net > 0).map((b) => ({ m: b.member, c: b.net }));
