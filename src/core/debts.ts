@@ -95,7 +95,9 @@ export function splitParts(total: number, people: { personId: string; weight: nu
   }
   const parts = people.map((p, i) => ({ ...p, amount: (sign * got[i]) / 100 + 0 }));
   const mine = (sign * (whole - got.reduce((s, c) => s + c, 0))) / 100 + 0;
-  return { parts, mine, share: total ? Math.round((mine / total) * 10000) / 10000 : 1 };
+  // Unrounded, so myAmount (amount × share, rounded to the cent) gives back exactly `mine`: a share cut to
+  // 4 decimals lost up to 11 cents on a 3,000 € row.
+  return { parts, mine, share: total ? (sign * (whole - got.reduce((s, c) => s + c, 0))) / (sign * whole) : 1 };
 }
 
 // ---------- matching money in to a person ----------
