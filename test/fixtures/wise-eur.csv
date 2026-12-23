@@ -1,0 +1,5 @@
+"TransferWise ID",Date,"Date Time",Amount,Currency,Description,"Payment Reference","Running Balance","Exchange From","Exchange To","Exchange Rate","Payer Name","Payee Name","Payee Account Number",Merchant,"Card Last Four Digits","Card Holder Full Name",Attachment,Note,"Total fees","Exchange To Amount","Transaction Type","Transaction Details Type"
+BALANCE-1,18-11-2026,"18-11-2026 10:01:00.000",-400.00,EUR,"Converted 400.00 EUR to 3,000.00 DKK",,1.20,EUR,DKK,7.53769,,,,,,,,,2.00,3000.00,DEBIT,CONVERSION
+TRANSFER-2,18-11-2026,"18-11-2026 10:00:00.000",400.00,EUR,"Received money from Matti Meikalainen with reference ",,401.20,,,,"Matti Meikalainen",,,,,,,,0.00,,CREDIT,DEPOSIT
+CARD-3,28-10-2026,"28-10-2026 08:00:00.000",-29.90,EUR,"Card transaction of 29.90 EUR issued by Book Corner TAMPERE",,1.20,,,,,,,"Book Corner TAMPERE",9999,"Matti Meikalainen",,,0.00,,DEBIT,CARD
+"BALANCE_CASHBACK-4",03-08-2026,"03-08-2026 09:00:00.000",0.10,EUR,Cashback,,31.10,,,,,,,,,,,,0.00,,CREDIT,UNKNOWN

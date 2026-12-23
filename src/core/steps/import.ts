@@ -1,0 +1,67 @@
+/**
+ * Bank lines in, as facts: what the bank said, nothing decided (the rules step decides them). A line tally
+ * already has (same import id, or the same line from the bank sync) is left out. A line that already carries
+ * a decision (demo data, tests) keeps it, made by "import". A line you took back (rows.remove) comes in as new.
+ */
+import { alreadySynced, lineKey } from "../dedupe";
+import { currentOf, REMOVED, replacedId, type Core } from "../project";
+import type { Change } from "../store";
+import type { LedgerRow, RawRow } from "../types";
+import type { StepContext } from "./context";
+import { decidedRow } from "./decided-row";
+import { homeCurrency, homeValue } from "../currency";
+
+export type ImportRow = RawRow & Partial<Pick<LedgerRow, "kind" | "category" | "to" | "share" | "needsReview" | "about">>;
+
+/** The bank lines tally knows, apart from the ones taken back. */
+function known(core: Pick<Core, "facts" | "judgments">) {
+  const current = currentOf(core.judgments.filter((j) => j.field === "ignore"));
+  const bank = core.facts.filter((f) => f.type === "bank");
+  const gone = (id: string) => current("fact", id, "ignore")?.value === REMOVED;
+  return { here: bank.filter((f) => !gone(f.id)), removed: bank.filter((f) => gone(f.id)) };
+}
+
+/** Import ids of these rows that tally already has (the same line, even if the bank changed its text since). */
+export function alreadyHave(core: Pick<Core, "facts" | "judgments">, rows: RawRow[]): Set<string> {
+  const { here } = known(core);
+  const keys = new Set(here.filter((x) => x.externalId).map((x) => lineKey(x.externalId!)));
+  return new Set([...rows.filter((r) => keys.has(lineKey(r.importId))).map((r) => r.importId), ...alreadySynced(rows, here)]);
+}
+
+/** Why this line can't be kept, or null. A file or a form can hand over anything, whatever the types say. */
+export function lineProblem(r: ImportRow): string | null {
+  if (typeof r.importId !== "string" || !r.importId) return "it has no importId (any text that is the same each time you import this line)";
+  if (typeof r.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(r.date) || new Date(`${r.date}T00:00:00Z`).toJSON()?.slice(0, 10) !== r.date) return `date "${r.date}" is not a YYYY-MM-DD date`;
+  if (!Number.isFinite(r.amount)) return `amount "${r.amount}" is not a number`;
+  if (r.amountHome != null && !Number.isFinite(r.amountHome)) return `amountHome "${r.amountHome}" is not a number`;
+  return null;
+}
+
+/** The changes for each new line (one list per line, so a caller can save them in chunks) with its row id, and how many were already there. */
+export function importStep(core: Core, rows: ImportRow[], ctx: Pick<StepContext, "id">): { perRow: { id: string; changes: Change[] }[]; skipped: number } {
+  const existing = alreadyHave(core, rows);
+  const home = homeCurrency(core.things);
+  const cats = new Set(core.things.filter((t) => t.type === "category").map((t) => t.name));
+  const back = new Map(known(core).removed.filter((f) => f.externalId).map((f) => [lineKey(f.externalId!), f.id]));
+  const perRow: { id: string; changes: Change[] }[] = [];
+  for (const r of rows) {
+    if (existing.has(r.importId)) continue;
+    existing.add(r.importId);
+    // Taken back before: a new fact all the same, so no old answer or suggestion counts for it.
+    const old = back.get(lineKey(r.importId));
+    const id = ctx.id();
+    const data = Object.fromEntries(
+      Object.entries({ bankText: r.name || "(no description)", origAmount: r.amount, origCurrency: r.currency, fee: r.fee || null, bankType: r.bankType || null, bankNotes: (!r.kind && r.notes) || null })
+        .filter(([, v]) => v != null && v !== ""),
+    );
+    perRow.push({
+      id,
+      changes: [
+        ...(old ? [{ op: "setFact" as const, id: old, set: { externalId: replacedId(old) } }] : []),
+        { op: "addFact", fact: { id, type: "bank", source: "import", externalId: r.importId, account: r.account, date: r.date, amount: homeValue(r, home), currency: home, data } },
+        ...(r.kind ? decidedRow(id, "import", { ...r, kind: r.kind }, cats, ctx.id) : []),
+      ],
+    });
+  }
+  return { perRow, skipped: rows.length - perRow.length };
+}

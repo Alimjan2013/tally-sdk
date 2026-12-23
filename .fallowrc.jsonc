@@ -1,0 +1,21 @@
+// Fallow: dead code, duplication and complexity (https://docs.fallow.tools).
+// CI runs `bun run fallow:pr` on pull requests: it fails only on dead code or duplication the PR adds.
+// Full report: `bun run fallow`. Before deleting anything it flags: `bunx fallow dead-code --trace <file>:<export>`.
+{
+  "$schema": "./node_modules/fallow/schema.json",
+  // The public API is what package.json exports (src/index.ts, src/worker.ts, src/postgres.ts, src/auth.ts, src/sources/public.ts, plugin entries); every
+  // other export must be used inside the SDK. Scripts are run by hand; examples are run by newcomers (and test/examples.test.ts).
+  "entry": ["src/index.ts", "src/worker.ts", "src/postgres.ts", "src/auth.ts", "src/sources/public.ts", "src/plugins/*/index.ts", "scripts/*.ts", "examples/*.ts"],
+  // Code only tests reach counts as unused: tests don't keep code alive.
+  "ignoreExportsUsedInFile": true,
+  "production": { "deadCode": true },
+  "rules": {
+    "unused-types": "warn",
+    "circular-dependencies": "warn",
+    "boundary-violation": "off",
+    "policy-violation": "off"
+  },
+  "audit": { "failOnWarnings": true },
+  // The old rules, kept on purpose as an oracle the rule engine is compared with. Examples each stand alone, so they repeat their setup.
+  "duplicates": { "ignore": ["examples/*.ts"] }
+}

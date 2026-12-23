@@ -1,0 +1,119 @@
+/** What you told tally: categories, merchant rules, rule things. */
+import { merchantRulesOf, type MerchantRule } from "../merchant-rules";
+import { knowFrom, ruleItems, type RuleItem } from "../know";
+import type { CategoryAnswer } from "../report";
+import type { Change } from "../store";
+import type { Ledger } from "../view";
+import { judge, thingInsert, thingUpdate, thingsOf } from "../view";
+
+/** A category's role (category thing data); a field set to false or null is taken off. */
+export interface CategoryRole {
+  apart?: boolean;
+  everyday?: boolean;
+  answer?: CategoryAnswer | null;
+}
+
+export function settingsOps(io: Ledger) {
+  async function rules(): Promise<MerchantRule[]> {
+    return merchantRulesOf(await io.load());
+  }
+
+  return {
+    /** What you told tally: people, rules, accounts (see core/know.ts). */
+    async know() {
+      return knowFrom((await io.load()).things);
+    },
+    /** What a category is to you: kept apart, everyday, or where one of tally's own answers files money (one category per answer). */
+    async saveCategory(name: string, set: CategoryRole) {
+      const l = await io.load();
+      const cats = thingsOf(l, "category");
+      const cur = cats.find((t) => t.name === name);
+      const data: Record<string, unknown> = { ...(cur?.data ?? {}) };
+      for (const k of ["apart", "everyday", "answer"] as const) if (k in set) set[k] ? (data[k] = set[k]) : delete data[k];
+      const stmts: Change[] = [];
+      // One category per answer: giving it to this one takes it from any other.
+      if (set.answer) for (const t of cats) if (t.name !== name && t.data.answer === set.answer) { const { answer: _a, ...rest } = t.data; stmts.push(thingUpdate(t.id, { data: rest })); }
+      stmts.push(cur ? thingUpdate(cur.id, { data }) : thingInsert({ type: "category", key: name, name, data }));
+      await io.write(stmts);
+    },
+    /**
+     * Renames a category everywhere it is used, or merges it into another one when `to` already exists:
+     * every row filed under it, open suggestions, merchant rules, rule things and its role. Totals never
+     * change (a category is only a label) and past months move with it, so trends stay comparable.
+     * Rows, suggestions and merchant rules change in one decision: undo `batch` to put them back.
+     */
+    async renameCategory(from: string, to: string): Promise<{ rows: number; batch: string }> {
+      from = from.trim();
+      to = to.trim();
+      if (!from || !to || from === to) return { rows: 0, batch: "" };
+      const l = await io.load();
+      const batch = crypto.randomUUID();
+      const stmts: Change[] = [];
+      const base = { by: "you" as const, batch, reason: `category ${from} renamed to ${to}` };
+      const rows = l.rows.filter((r) => r.category === from);
+      for (const r of rows) stmts.push(judge({ ...base, id: r.id, field: "category", value: to }));
+      // An open suggestion keeps its own decision, so taking it later files the row under the new name.
+      for (const j of l.core.judgments)
+        if (j.proposed && !j.undone && j.subjectType === "fact" && j.field === "category" && j.value === from)
+          stmts.push(judge({ id: j.subjectId, field: "category", value: to, by: j.by, batch: j.batch ?? null, confidence: j.confidence, reason: j.reason, proposed: true }));
+      for (const m of merchantRulesOf(l))
+        if (m.category === from) stmts.push(judge({ ...base, subject: "merchant", id: m.merchant, field: "rule", value: { id: m.id, kind: m.kind, category: to, ...(m.to ? { to: m.to } : {}), share: m.share } }));
+      for (const t of thingsOf(l, "rule")) {
+        const d = t.data as any;
+        if (d.list === "category" && d.category === from) stmts.push(thingUpdate(t.id, { data: { ...d, category: to } }));
+        else if (d.then?.category === from) stmts.push(thingUpdate(t.id, { data: { ...d, then: { ...d.then, category: to } } }));
+      }
+      // Monthly payments not charged lately have no row to read the new name from.
+      for (const t of thingsOf(l, "merchant")) {
+        const recurring = t.data.recurring as { category?: string | null } | undefined;
+        if (recurring?.category === from) stmts.push(thingUpdate(t.id, { data: { ...t.data, recurring: { ...recurring, category: to } } }));
+      }
+      // A rename keeps the role. A merge keeps the target's role, and takes over an answer only if the target has none.
+      const cats = thingsOf(l, "category");
+      const old = cats.find((t) => t.name === from);
+      const into = cats.find((t) => t.name === to);
+      if (old) {
+        stmts.push({ op: "removeThing", id: old.id });
+        if (into) { if (old.data.answer && !into.data.answer) stmts.push(thingUpdate(into.id, { data: { ...into.data, answer: old.data.answer } })); }
+        else stmts.push(thingInsert({ type: "category", key: to, name: to, data: old.data, archived: old.archived }));
+      }
+      await io.write(stmts);
+      return { rows: rows.length, batch };
+    },
+    listRules: rules,
+    /** Every rule thing (row, unpaired, category and savings lists), in order, with what it does in words. */
+    async listRuleItems() {
+      return ruleItems((await io.load()).things);
+    },
+    /** Turns a rule on or off, or moves it one place up or down in its list. Null when there is no such rule. */
+    async setRuleItem(id: string, set: { on?: boolean; move?: "up" | "down" }): Promise<RuleItem | null> {
+      const items = ruleItems((await io.load()).things);
+      const cur = items.find((r) => r.id === id);
+      if (!cur) return null;
+      const stmts: Change[] = [];
+      if (set.on !== undefined) stmts.push(thingUpdate(id, { archived: !set.on }));
+      if (set.move) {
+        // Renumber the list 0..n in its shown order, with this rule swapped with its neighbour.
+        const list = items.filter((r) => r.list === cur.list);
+        const i = list.indexOf(cur);
+        const j = set.move === "up" ? i - 1 : i + 1;
+        if (j >= 0 && j < list.length) [list[i], list[j]] = [list[j], list[i]];
+        const things = new Map((await io.load()).things.map((t) => [t.id, t]));
+        list.forEach((r, n) => { if (r.order !== n || r === cur) stmts.push(thingUpdate(r.id, { data: { ...things.get(r.id)!.data, order: n } })); });
+      }
+      await io.write(stmts);
+      return ruleItems((await io.load()).things).find((r) => r.id === id)!;
+    },
+    async saveRule(rule: Omit<MerchantRule, "id">) {
+      const cur = (await rules()).find((r) => r.merchant === rule.merchant);
+      const id = cur?.id ?? crypto.randomUUID();
+      const value = { id, kind: rule.kind, category: rule.category ?? null, ...(rule.to ? { to: rule.to } : {}), share: rule.share ?? null };
+      await io.write([judge({ subject: "merchant", id: rule.merchant, field: "rule", value, by: "you" })]);
+      return (await rules()).find((r) => r.id === id)!;
+    },
+    async deleteRule(id: string) {
+      const r = (await rules()).find((x) => x.id === id);
+      if (r) await io.write([judge({ subject: "merchant", id: r.merchant, field: "rule", value: null, by: "you" })]);
+    },
+  };
+}

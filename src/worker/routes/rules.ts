@@ -1,0 +1,72 @@
+import { Hono } from "hono";
+import { validateRule, type MerchantRule } from "../../core/merchant-rules";
+import { st, type AppType } from "../context";
+import type { CategoryRole } from "../../core/ops/settings";
+import { route } from "../route";
+import { view } from "../views";
+
+export const rulesRoutes = new Hono<AppType>();
+
+// ---------- Merchant rules ----------
+
+/** Rules for an import; an import still works (without them) if they can't be read. */
+export const importRules = async (c: any): Promise<MerchantRule[]> => await st(c).rules.list().catch(() => []);
+
+/** GET /api/rules -> the merchant rules applied at import. */
+rulesRoutes.get("/rules", async (c) => c.json(await view(st(c), "rules")));
+
+/** POST /api/rules {merchant, kind, category, share?} -> adds (or replaces) the rule for that merchant. */
+route(rulesRoutes, "post", "/rules", { body: validateRule }, async (c, input) => ({ rule: await st(c).rules.save(input) }));
+
+/** DELETE /api/rules/:id -> stops applying the rule . */
+route(rulesRoutes, "delete", "/rules/:id", {}, async (c, _in, id) => {
+  await st(c).rules.delete(id);
+  return { ok: true };
+});
+
+// ---------- Rules you told tally (rule things) ----------
+
+/** GET /api/rule-items -> every rule, in its list's order, with what it does in words. */
+rulesRoutes.get("/rule-items", async (c) => c.json(await view(st(c), "rule-items")));
+
+function validateRuleItem(b: any): { on?: boolean; move?: "up" | "down" } | string {
+  const out: { on?: boolean; move?: "up" | "down" } = {};
+  if ("on" in (b ?? {})) { if (typeof b.on !== "boolean") return "on must be true or false"; out.on = b.on; }
+  if ("move" in (b ?? {})) { if (b.move !== "up" && b.move !== "down") return "move must be up or down"; out.move = b.move; }
+  return Object.keys(out).length ? out : "say on or move";
+}
+
+/** PATCH /api/rule-items/:id {on?, move?} -> turns a rule on or off, or moves it one place in its list. New lines are decided by the new order. */
+route(rulesRoutes, "patch", "/rule-items/:id", { body: validateRuleItem }, async (c, set, id) => {
+  const rule = await st(c).rules.setItem(id, set);
+  return rule ? { rule } : c.json({ error: "no such rule" }, 404);
+});
+
+const ANSWERS = ["gift", "gift-in", "refund", "payback", "move", "other-spend"] as const;
+function validateCategory(b: any): { name: string; set: CategoryRole } | string {
+  const name = typeof b?.name === "string" ? b.name.trim() : "";
+  if (!name || name.length > 100) return "name must be a category name";
+  const set: CategoryRole = {};
+  for (const k of ["apart", "everyday"] as const) if (k in (b ?? {})) { if (typeof b[k] !== "boolean") return `${k} must be true or false`; set[k] = b[k]; }
+  if ("answer" in (b ?? {})) { if (b.answer !== null && !ANSWERS.includes(b.answer)) return `answer must be one of ${ANSWERS.join(", ")}, or null`; set.answer = b.answer; }
+  return { name, set };
+}
+
+/** POST /api/categories/rename {from, to} -> renames a category everywhere, or merges it into `to` (undo: the returned batch). */
+route(rulesRoutes, "post", "/categories/rename", {
+  body: (b: any) => {
+    const from = typeof b?.from === "string" ? b.from.trim() : "";
+    const to = typeof b?.to === "string" ? b.to.trim() : "";
+    if (!from || !to || from.length > 100 || to.length > 100 || to.includes(",")) return "from and to must be category names";
+    return { from, to };
+  },
+}, async (c, { from, to }) => {
+  const done = await st(c).categories.rename(from, to);
+  return { ...done, tags: (await st(c).know()).tags };
+});
+
+/** POST /api/categories {name, apart?, everyday?, answer?} -> sets what a category is to you (see CategoryTags in core/report.ts). */
+route(rulesRoutes, "post", "/categories", { body: validateCategory }, async (c, { name, set }) => {
+  await st(c).categories.save(name, set);
+  return { tags: (await st(c).know()).tags };
+});

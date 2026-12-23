@@ -1,0 +1,6 @@
+Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance
+Deposit,Current,2026-08-12 10:00:00,2026-08-12 10:00:01,Payment from MATTI MEIKALAINEN,300.00,0.00,EUR,COMPLETED,300.00
+Transfer,Current,2026-08-13 10:00:00,2026-08-13 10:00:01,Transfer from LIISA VIRTANEN,200.00,0.00,EUR,COMPLETED,500.00
+Transfer,Current,2026-08-15 10:00:00,2026-08-15 10:00:01,To Lakeside Hotel,-240.00,0.00,EUR,COMPLETED,260.00
+Card Payment,Current,2026-08-18 10:00:00,2026-08-19 10:00:00,Greengrocer,-31.20,0.00,EUR,COMPLETED,228.80
+Transfer,Current,2026-08-22 10:00:00,2026-08-22 10:00:01,Transfer to LIISA VIRTANEN,-72.50,0.00,EUR,COMPLETED,156.30
