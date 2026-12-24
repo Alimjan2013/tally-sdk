@@ -10,17 +10,15 @@
  */
 import { bankText, type Txn } from "../report";
 import { z } from "zod";
-import { askChoices, askObject, type ChoiceRequest } from "../ai";
+import { askChoices, askObject, type AiOptions, type ChoiceRequest } from "../ai";
 import type { Kind } from "../types";
 import { type Asked, type Asker, type HistoryGuess, type ModelAnswer } from "../steps/model";
 
-export interface AiOptions {
+/** `model` answers when there is no decisions model, or it fails. */
+export interface AskerOptions extends Pick<AiOptions, "model" | "baseUrl" | "fetch"> {
   apiKey?: string;
-  /** Chat model (fallback when the Decisions API can't be used). */
-  model?: string;
-  /** OpenAI Decisions API model (gpt-6-luna). When set, unknown merchants are filed with it. */
+  /** A model for the provider's decisions endpoint (OpenAI: gpt-6-luna). When set, unknown merchants are filed with it. */
   decisionsModel?: string;
-  fetch?: typeof fetch;
   /** Names never to send, besides the ones the pipeline gives (your people). */
   names?: string[];
 }
@@ -87,14 +85,14 @@ export function readChoice(a: any): { value: string; p: number; next?: { value: 
   return { value: String(chosen), p: Math.max(0, Math.min(1, own)), next: ranked.find((x) => x.value !== chosen) };
 }
 
-/** Files payments with the OpenAI Decisions API (one choice question each, up to 400 a request). */
-export async function askDecisions(ai: AiOptions, rows: Asked[], categories: string[], examples: Record<string, string[]>, history: Map<string, HistoryGuess>): Promise<ModelAnswer[]> {
+/** Files payments with the Decisions API (one choice question each, up to 400 a request). */
+export async function askDecisions(ai: AskerOptions, rows: Asked[], categories: string[], examples: Record<string, string[]>, history: Map<string, HistoryGuess>): Promise<ModelAnswer[]> {
   if (!ai.apiKey || !ai.decisionsModel || !rows.length || !categories.length) return [];
   const out: ModelAnswer[] = [];
   for (let i = 0; i < rows.length; i += 400) {
     const batch = rows.slice(i, i + 400);
     const { ok, status, data } = await askChoices({ ...ai, apiKey: ai.apiKey }, decisionsRequest(ai.decisionsModel, batch, categories, examples, history));
-    if (!ok) throw new Error(`OpenAI decisions ${status}: ${(data.text ?? JSON.stringify(data)).slice(0, 200)}`);
+    if (!ok) throw new Error(`AI decisions ${status}: ${(data.text ?? JSON.stringify(data)).slice(0, 200)}`);
     const answers: any[] = Array.isArray(data.answers) ? data.answers : Object.values(data.answers ?? {});
     for (const r of batch) {
       const c = readChoice(answers.find((a) => a?.name === r.id));
@@ -108,8 +106,8 @@ export async function askDecisions(ai: AiOptions, rows: Asked[], categories: str
   return out;
 }
 
-/** The model step's asker on OpenAI: the Decisions API (calibrated probabilities) when set up, the chat model otherwise or if it fails. */
-export function aiAsker(ai: AiOptions): Asker | undefined {
+/** The model step's asker: the Decisions API (calibrated probabilities) when set up, the chat model otherwise or if it fails. */
+export function aiAsker(ai: AskerOptions): Asker | undefined {
   if (!ai.apiKey) return undefined;
   return async (rows, categories, examples, history, names = []) => {
     const masked = { ...ai, names: [...(ai.names ?? []), ...names] };
@@ -134,7 +132,7 @@ const ANSWER_SCHEMA = z.object({
 });
 
 /** Asks the model about payments it hasn't seen, with the category list and examples from your ledger. */
-export async function askModel(ai: AiOptions, rows: Asked[], categories: string[], examples: Record<string, string[]>, history: Map<string, HistoryGuess>): Promise<ModelAnswer[]> {
+export async function askModel(ai: AskerOptions, rows: Asked[], categories: string[], examples: Record<string, string[]>, history: Map<string, HistoryGuess>): Promise<ModelAnswer[]> {
   if (!ai.apiKey || !rows.length) return [];
   const payload = {
     categories: categories.map((c) => ({ category: c, examples: (examples[c] ?? []).slice(0, 6) })),
@@ -150,7 +148,7 @@ export async function askModel(ai: AiOptions, rows: Asked[], categories: string[
       earlier: history.get(r.id) ? `${history.get(r.id)!.count} earlier rows from here were ${history.get(r.id)!.kind} / ${history.get(r.id)!.category ?? "-"}` : null,
     })),
   };
-  const parsed = await askObject({ ...ai, apiKey: ai.apiKey }, { system: SYSTEM, content: { json: payload }, schema: ANSWER_SCHEMA, name: "filing", fallbackModel: "gpt-5-mini" });
+  const parsed = await askObject({ ...ai, apiKey: ai.apiKey }, { system: SYSTEM, content: { json: payload }, schema: ANSWER_SCHEMA, name: "filing" });
   const ids = new Set(rows.map((r) => r.id));
   return parsed.answers
     .filter((a) => ids.has(a.id))

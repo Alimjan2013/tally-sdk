@@ -37,7 +37,7 @@ describe("layers", () => {
     expect(hits, "only core/db/groups.ts, the group step and the share routes touch group_* tables; the bank row stays the only thing that counts").toEqual([]);
   });
 
-  it("only core/ai.ts talks to OpenAI, so personal details are masked in every request", () => {
+  it("only core/ai.ts talks to an AI model, so personal details are masked in every request", () => {
     const hits = sdkSrc.filter((f) => rel(f) !== "src/core/ai.ts").flatMap((f) => lines([f], /api\.openai\.com|createOpenAI|@ai-sdk\/|from ["']ai["']/));
     expect(hits, "ask through askObject or askChoices (core/ai.ts): they swap names, numbers and addresses for placeholders").toEqual([]);
   });

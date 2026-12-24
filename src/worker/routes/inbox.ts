@@ -1,4 +1,4 @@
-import { askChoices } from "../../core/ai";
+import { aiKey, askChoices } from "../../core/ai";
 import { namesOf } from "../../core/mask";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
@@ -68,7 +68,7 @@ route(inboxRoutes, "patch", "/recurring/:id", { body: (b) => b ?? {} }, async (c
  */
 inboxRoutes.post("/engine/decisions-check", async (c) => {
   const store = engineStore(c.env);
-  if (!c.env.OPENAI_API_KEY || !c.env.DECISIONS_MODEL) return c.json({ error: "OPENAI_API_KEY or DECISIONS_MODEL is not set" }, 503);
+  if (!aiKey(c.env) || !c.env.DECISIONS_MODEL) return c.json({ error: "AI_API_KEY or DECISIONS_MODEL is not set" }, 503);
   const rows = (await store.rows.list({ from: new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10), to: new Date().toISOString().slice(0, 10) }))
     .filter((r) => r.kind === "Spend" && (r.amountHome ?? 0) < 0 && r.category)
     .slice(0, 3);

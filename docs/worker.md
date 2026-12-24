@@ -33,7 +33,9 @@ export default createWorker({
 | `API_TOKEN` | bearer token for scripts. A browser swaps it at `POST /api/session` for an HttpOnly cookie |
 | `NEON_AUTH_URL` | accounts, through Neon Auth |
 | `PUBLIC_ORIGIN` | the server's own address, when it sits behind another one |
-| `OPENAI_API_KEY` | reading receipts, and the model step (what is sent: [guide](guide.md#the-loop)) |
+| `AI_API_KEY` | the AI model: reading receipts, and the model step (what is sent: [guide](guide.md#the-loop)) |
+| `AI_MODEL`, `AI_BASE_URL` | which model, and whose: OpenAI, or any provider with an OpenAI-compatible API that takes photos and JSON schemas. Name the model when you set the address. `aiProvider(env)` gives the receiver's name for a privacy page |
+| `DECISIONS_MODEL` | OpenAI's decisions model, to file unknown shops. Leave it out for another provider |
 | `AI_CALLS_PER_DAY`, `AI_CALLS_PER_DAY_TOTAL` | model calls for one user (100), and for everyone but the first user (500) |
 | `RECEIPT_SENDERS` | the first user's own addresses for receipts by email; others use their account's verified address |
 | `SHARE_ORIGINS`, `SHARE_SCANS_PER_DAY` | the shared-event page's host; receipt scans a day for all links of one owner (30) |

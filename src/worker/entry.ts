@@ -3,6 +3,7 @@
  * the receipt email address and the cron jobs. An app adds its own pages with `routes` and passes
  * the optional Notion copy in `mirror` (mirrorToNotion, from the notion-mirror plugin entry).
  */
+import { aiKey } from "../core/ai";
 import { Hono } from "hono";
 import api, { userIdOf } from "./api";
 import type { Env } from "./context";
@@ -263,7 +264,7 @@ export function createWorker(opts: WorkerOptions = {}) {
       return { status: "passed-on" };
     }
     let result: { status: string; message: string };
-    if (!usesStore(env) || !env.OPENAI_API_KEY) result = { status: "error", message: "tally can't read receipts right now (no data store or OpenAI key set up)." };
+    if (!usesStore(env) || !aiKey(env)) result = { status: "error", message: "tally can't read receipts right now (no data store or AI model set up)." };
     else {
       // The photos and PDFs (to see in the app) and the whole email, in one document folder.
       const key = await trySaveFiles(env.BACKUPS, [

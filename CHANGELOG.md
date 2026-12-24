@@ -10,13 +10,13 @@
 
 ### Minor Changes
 
-- Names, phone numbers, addresses, emails and long numbers are masked in text sent to OpenAI, then put back. ([#9](https://github.com/Alimjan2013/tally-sdk/pull/9))
+- Names, phone numbers, addresses, emails and long numbers are masked in text sent to AI models, then put back. ([#9](https://github.com/Alimjan2013/tally-sdk/pull/9))
 
 ## 0.3.0
 
 ### Minor Changes
 
-- The model is also told what was bought (`item`), so that goes to OpenAI too. ([#6](https://github.com/Alimjan2013/tally-sdk/pull/6))
+- The model is also told what was bought (`item`), so that goes to the AI model too. ([#6](https://github.com/Alimjan2013/tally-sdk/pull/6))
 - `recurring.summary()` items have `charge`, your part of one payment; `monthly` spreads a yearly one. ([#7](https://github.com/Alimjan2013/tally-sdk/pull/7))
 - Money that came back whole is a move by itself. ([#6](https://github.com/Alimjan2013/tally-sdk/pull/6))
 - Payments that come once a year are found too: `every` says "month" or "year". ([#7](https://github.com/Alimjan2013/tally-sdk/pull/7))

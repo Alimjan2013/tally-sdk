@@ -1,10 +1,9 @@
 /**
- * Receipts: a photo goes to an OpenAI GPT model, which reads the line items (translated to
+ * Receipts: a photo goes to an AI model, which reads the line items (translated to
  * English), then the items are saved (receipt_items), linked to the matching bank row.
  */
 import { formatMoney } from "./currency";
-import { askObject, type OpenAIOptions, type UserContent } from "./ai";
-export type { OpenAIOptions } from "./ai";
+import { askObject, type AiOptions, type UserContent } from "./ai";
 import { DAY, addDays, dayOf, isDay } from "./util";
 import { FILE_KEY } from "./files";
 import { z } from "zod";
@@ -14,9 +13,6 @@ import { isExchange, isSaving, isTransfer, type Txn } from "./report";
 
 export const SUB_CATEGORIES = ["Dairy", "Meat & fish", "Fruit & veg", "Bakery", "Snacks & sweets", "Drinks", "Household", "Travel", "Services", "Other"] as const;
 export const DOC_KINDS = ["receipt", "invoice", "booking", "transfer", "other"] as const;
-
-/** Default model; override with the OPENAI_MODEL var. */
-export const DEFAULT_MODEL = "gpt-5-mini";
 
 export const ReceiptSchema = z.object({
   kind: z.enum(DOC_KINDS),
@@ -100,11 +96,11 @@ The store and date are usually in the first photo, the total (YHTEENSÄ) and pay
 export const MAX_TEXT = 20_000;
 
 /**
- * Send one receipt to the OpenAI model and get the parsed items back. The receipt is either
+ * Send one receipt to the AI model and get the parsed items back. The receipt is either
  * a photo, or text already read from a photo (for example iPhone "Extract Text from Image").
  */
-export async function readReceipt(opts: OpenAIOptions, input: ReceiptInput, mediaType: ImageType = "image/jpeg"): Promise<Receipt> {
-  const image = (p: Photo): ImagePart => ({ type: "image", image: new Uint8Array(p.data), mediaType: p.type, providerOptions: { openai: { imageDetail: "high" } } });
+export async function readReceipt(opts: AiOptions, input: ReceiptInput, mediaType: ImageType = "image/jpeg"): Promise<Receipt> {
+  const image = (p: Photo): ImagePart => ({ type: "image", image: new Uint8Array(p.data), mediaType: p.type });
   if (isDocInput(input)) return readDocument(opts, input, image);
   const photos: Photo[] = typeof input === "string" ? [] : Array.isArray(input) ? input : [{ data: input, type: mediaType }];
   const content =
@@ -117,7 +113,7 @@ export async function readReceipt(opts: OpenAIOptions, input: ReceiptInput, medi
 }
 
 /** An email: its text plus any photos and PDFs, read together as one payment document. */
-async function readDocument(opts: OpenAIOptions, doc: DocInput, image: (p: Photo) => ImagePart): Promise<Receipt> {
+async function readDocument(opts: AiOptions, doc: DocInput, image: (p: Photo) => ImagePart): Promise<Receipt> {
   const content = [
     {
       type: "text" as const,
@@ -129,11 +125,11 @@ async function readDocument(opts: OpenAIOptions, doc: DocInput, image: (p: Photo
   return askModel(opts, content);
 }
 
-async function askModel(opts: OpenAIOptions, content: UserContent): Promise<Receipt> {
-  return tidy(await askObject(opts, { system: SYSTEM, content, schema: ReceiptSchema, name: "receipt", fallbackModel: DEFAULT_MODEL }));
+async function askModel(opts: AiOptions, content: UserContent): Promise<Receipt> {
+  return tidy(await askObject(opts, { system: SYSTEM, content, schema: ReceiptSchema, name: "receipt" }));
 }
 
-type ImagePart = { type: "image"; image: Uint8Array; mediaType: string; providerOptions: { openai: { imageDetail: "high" } } };
+type ImagePart = { type: "image"; image: Uint8Array; mediaType: string };
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -391,7 +387,7 @@ export interface ReceiptPort {
 }
 
 /** autoReceipt on any store, from a receipt already read (or read here). */
-export async function autoReceiptWith(port: ReceiptPort, ai: OpenAIOptions, input: ReceiptInput | { read: Receipt }, opts: AutoOptions = {}): Promise<AutoResult> {
+export async function autoReceiptWith(port: ReceiptPort, ai: AiOptions, input: ReceiptInput | { read: Receipt }, opts: AutoOptions = {}): Promise<AutoResult> {
   const receipt = typeof input === "object" && input && "read" in input ? (input as { read: Receipt }).read : await readReceipt(ai, input as ReceiptInput, opts.mediaType);
   if (!receipt.items.length && receipt.total != null)
     receipt.items = [{ item: receipt.summary || receipt.store || "Payment", original: "", price: receipt.total, discount: false, subCategory: "Other" }];

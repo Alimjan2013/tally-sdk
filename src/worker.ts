@@ -4,5 +4,7 @@
  * and the receipt email address. Not for the browser.
  */
 export { createWorker, type Mirror, type WorkerEnv, type WorkerOptions } from "./worker/entry";
-/** The model step's asker on OpenAI, also for createTally({ ask }). */
+/** Who receives what the AI model reads, for your privacy page. */
+export { aiProvider } from "./core/ai";
+/** The model step's asker, also for createTally({ ask }). */
 export { aiAsker } from "./core/engine/engine";

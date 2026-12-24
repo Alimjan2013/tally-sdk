@@ -107,7 +107,7 @@ describe("validateSave", () => {
 });
 
 
-it("readReceipt sends the photo to OpenAI with a strict JSON schema and returns tidied items", async () => {
+it("readReceipt sends the photo to the model with a strict JSON schema and returns tidied items", async () => {
   let url = "", sent: any, auth = "";
   const fetch = (async (u: string, init: any) => {
     url = u;
@@ -143,9 +143,9 @@ it("readReceipt reads several photos of one long receipt together, in order", as
   expect(sent.messages[1].content[0].text).toBe("Read this document.");
 });
 
-it("readReceipt reports OpenAI errors and bad answers clearly", async () => {
+it("readReceipt reports the model's errors and bad answers clearly", async () => {
   const err = (async () => new Response(JSON.stringify({ error: { message: "Incorrect API key" } }), { status: 401 })) as any;
-  await expect(readReceipt({ apiKey: "x", fetch: err }, new ArrayBuffer(1), "image/png")).rejects.toThrow("OpenAI 401: Incorrect API key");
+  await expect(readReceipt({ apiKey: "x", fetch: err }, new ArrayBuffer(1), "image/png")).rejects.toThrow("AI model 401: Incorrect API key");
   const junk = (async () => chatReply("{\"items\": 5}")) as any;
   await expect(readReceipt({ apiKey: "x", fetch: junk, model: "gpt-x" }, new ArrayBuffer(1), "image/png")).rejects.toThrow(/unexpected answer/);
 });

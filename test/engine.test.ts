@@ -115,7 +115,7 @@ describe("engine on the Neon store", () => {
 
   const openRow = (id: string, date: string, amount: number, name: string, extra: Partial<LedgerRow> = {}) => row(id, date, amount, name, { category: null, needsReview: true, ...extra });
 
-  /** A fake OpenAI: answers with what `answer` returns for each payment. */
+  /** A fake model: answers with what `answer` returns for each payment. */
   const fakeAi = (answer: (p: any) => { kind: string; category: string | null; confidence: number; reason: string }) => {
     const calls: any[] = [];
     const f = (async (_url: string, init: any) => {

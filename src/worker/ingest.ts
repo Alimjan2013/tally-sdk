@@ -1,4 +1,5 @@
 /** Getting bank rows into tally: one path for CSV statements and for bank sync. */
+import { aiKey, type AiEnv } from "../core/ai";
 import { homeCurrency } from "../core/currency";
 import { ingest } from "../core/ingest";
 import { dayOf } from "../core/util";
@@ -15,14 +16,10 @@ import { runPipeline } from "../core/pipeline";
 import { aiAsker } from "../core/engine/engine";
 import { getSource } from "../sources";
 
-export type IngestEnv = StoreEnv & EbEnv & AiLimits & {
-  OPENAI_API_KEY?: string;
-  OPENAI_MODEL?: string;
-  DECISIONS_MODEL?: string;
-};
+export type IngestEnv = StoreEnv & EbEnv & AiLimits & AiEnv;
 
 /** How to call the AI model for this env's user: the key, and a fetch that counts against their daily allowance. */
-export const aiFor = (env: IngestEnv) => ({ apiKey: env.OPENAI_API_KEY ?? "", model: env.OPENAI_MODEL, fetch: countedFetch(dbFor(env), env) });
+export const aiFor = (env: IngestEnv) => ({ apiKey: aiKey(env) ?? "", model: env.AI_MODEL, baseUrl: env.AI_BASE_URL, fetch: countedFetch(dbFor(env), env) });
 
 const aiOf = (env: IngestEnv) => aiAsker({ ...aiFor(env), decisionsModel: env.DECISIONS_MODEL });
 
