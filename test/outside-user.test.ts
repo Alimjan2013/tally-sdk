@@ -209,6 +209,17 @@ describe("subscriptions", () => {
       expect(await tally.recurring.list()).toMatchObject([{ amount: 66, nextDate: "2027-06-11" }]);
     });
 
+    it("a monthly payment to a shop that also took a big one twice stays monthly", async () => {
+      const months = Array.from({ length: 11 }, (_, i) => `2026-${String(i + 1).padStart(2, "0")}-05`);
+      const { tally, list } = await found(paid("2025-11-20"), ...months.map((d) => paid(d, 10)));
+      expect(list).toMatchObject([{ every: "month", amount: 10 }]);
+      await tally.import([paid("2026-11-20")]);
+      await tally.run();
+      await tally.import([paid("2026-12-05", 10)]);
+      await tally.run();
+      expect(await tally.recurring.list()).toMatchObject([{ every: "month", amount: 10 }]);
+    });
+
     it("a shop you also pay in between, or a visit at another price, is no yearly payment", async () => {
       expect((await found(paid("2025-12-10"), paid("2026-05-02"), paid("2026-12-10"))).list).toEqual([]);
       expect((await found(paid("2025-12-10"), paid("2026-12-10", 73))).list).toEqual([]);

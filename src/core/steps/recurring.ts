@@ -19,7 +19,10 @@ export function recurringStep(l: Loaded, ctx: Pick<StepContext, "today">) {
   const tags = categoryTags(l.things);
   const paid = (days: number) => l.rows.filter((t) => t.date >= daysBefore(asOf, days) && t.kind === "Spend" && (t.amountHome ?? 0) <= 0);
   const monthly = findRecurring(paid(SEEN_DAYS.month), asOf, tags, before);
-  const yearly = findYearly(paid(SEEN_DAYS.year), asOf, tags, before);
+  // Only what was yearly before: a shop paid every month that also took a big payment twice stays monthly.
+  const yearlyBefore = new Set([...before].filter((k) => known.get(k)!.data.recurring!.every === "year"));
+  const isMonthly = new Set(monthly.map((f) => f.merchant));
+  const yearly = findYearly(paid(SEEN_DAYS.year), asOf, tags, yearlyBefore).filter((f) => !isMonthly.has(f.merchant));
   const found = [...monthly, ...yearly];
   const changes: Change[][] = found.map((f) => {
     const cur = known.get(f.merchant);
