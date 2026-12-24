@@ -151,8 +151,10 @@ describe("things written down by hand", () => {
 describe("subscriptions", () => {
   it("one that got dearer is still there, with its new price and what it costs a year", async () => {
     const tally = await start();
-    const prices = [10, 10, 10, 13];
-    await tally.import(prices.map((p, i) => ({ ...line, importId: `s${i}`, date: `2026-${String(9 + i).padStart(2, "0")}-05`, name: "Streambox", amount: -p })));
+    const paid = (month: string, amount: number) => ({ ...line, importId: `s${month}`, date: `2026-${month}-05`, name: "Streambox", amount: -amount });
+    await tally.import([paid("09", 10), paid("10", 10), paid("11", 10)]);
+    await tally.run();
+    await tally.import([paid("12", 13)]);
     await tally.run();
     const [found] = await tally.recurring.list();
     expect(found).toMatchObject({ name: "Streambox", amount: 13 });

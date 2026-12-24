@@ -404,24 +404,33 @@ const steady = (amounts: number[]) => {
   return amounts.every((a) => Math.abs(a - m) <= Math.max(0.5, m * 0.1));
 };
 
-/** A subscription that got dearer or cheaper: steady at a new price, right after 3 payments at the old one, and less than twice or half of it. */
-function newPrice(amounts: number[]) {
+/** The same price, give or take an exchange rate: much closer than `steady`, which a shop with similar bills passes too. */
+const samePrice = (amounts: number[]) => {
+  const m = median(amounts);
+  return amounts.every((a) => Math.abs(a - m) <= Math.max(0.1, m * 0.03));
+};
+
+/**
+ * One new price, less than twice or half the old one, right after 3 payments at the old one. For a payment not
+ * `known` yet it has to come twice: a single odd bill at a shop with fixed prices looks the same.
+ */
+function newPrice(amounts: number[], known: boolean) {
   let at = amounts.length - 1;
-  while (at > 0 && steady(amounts.slice(at - 1))) at--;
-  if (at < 3) return false;
+  while (at > 0 && samePrice(amounts.slice(at - 1))) at--;
+  if (at < 3 || (!known && amounts.length - at < 2)) return false;
   const old = amounts.slice(at - 3, at);
   const ratio = amounts.at(-1)! / median(old);
-  return steady(old) && steady(amounts.slice(at)) && ratio < 2 && ratio > 0.5;
+  return samePrice(old) && ratio < 2 && ratio > 0.5;
 }
 
 /**
  * Payments that come back every month for about the same amount: subscriptions, phone, rent, gym.
  * The one detector behind the Subscriptions page, the Inbox and Trends. At least 3 months, at most one
  * main payment a month (mainPayments leaves small extras out), a gap of 25 to 35 days, amounts within 10% (or one new price
- * after at least 3 at the old one), and the last one in the past 45 days.
+ * after at least 3 at the old one: newPrice; `known` are the merchants found before), and the last one in the past 45 days.
  * Everyday and kept-apart categories (CategoryTags) are skipped, and so are rows that aren't your money (share 0).
  */
-export function findRecurring(rows: Txn[], today: string, tags: CategoryTags = NO_TAGS): RecurringFound[] {
+export function findRecurring(rows: Txn[], today: string, tags: CategoryTags = NO_TAGS, known: ReadonlySet<string> = new Set()): RecurringFound[] {
   const skip = new Set([...tags.everyday, ...tags.apart]);
   const keyed: [string, Txn][] = [];
   for (const r of rows) {
@@ -442,7 +451,7 @@ export function findRecurring(rows: Txn[], today: string, tags: CategoryTags = N
     const g = median(list.slice(1).map((r, i) => daysBetween(list[i].date, r.date)));
     if (g < 25 || g > 35) continue;
     const amounts = list.map((r) => Math.abs(r.amountHome!));
-    if (!steady(amounts.slice(-4)) && !newPrice(amounts)) continue;
+    if (!steady(amounts.slice(-4)) && !newPrice(amounts, known.has(merchant))) continue;
     const last = list[list.length - 1];
     if (daysBetween(last.date, today) > 45) continue;
     out.push({

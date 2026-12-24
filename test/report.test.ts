@@ -108,14 +108,16 @@ describe("findRecurring", () => {
   });
 
   it("allows one new price after three at the old one, not a shop that varies", () => {
-    const found = (...amounts: number[]) => findRecurring(amounts.map((a, i) => t({ date: `2026-${String(11 - amounts.length + i).padStart(2, "0")}-06`, name: "Streambox", amountHome: -a })), "2026-10-31").length;
-    expect(found(10, 10, 10, 13)).toBe(1);
-    expect(found(10, 10, 10, 13, 13, 13)).toBe(1);
-    expect(found(13, 13, 13, 10)).toBe(1);
-    expect(found(10, 10, 13)).toBe(0); // two are not a price yet
-    expect(found(10, 10, 10, 30)).toBe(0); // something else was bought
-    expect(found(10, 14, 10, 13)).toBe(0);
-    expect(found(10, 10, 10, 13, 17)).toBe(0);
+    const rows = (amounts: number[]) => amounts.map((a, i) => t({ date: `2026-${String(11 - amounts.length + i).padStart(2, "0")}-06`, name: "Streambox", amountHome: -a }));
+    const found = (amounts: number[], known?: Set<string>) => findRecurring(rows(amounts), "2026-10-31", undefined, known).length;
+    const known = new Set(["streambox"]);
+    for (const amounts of [[10, 10, 10, 13], [10, 10, 10, 11.5], [13, 13, 13, 10]]) {
+      expect(found(amounts, known)).toBe(1);
+      expect(found(amounts)).toBe(0); // not seen before: one odd bill says nothing yet
+      expect(found([...amounts, amounts.at(-1)!])).toBe(1);
+    }
+    // Too few at the old price, something else bought, or bills that are only alike.
+    for (const amounts of [[10, 10, 13], [10, 10, 10, 30], [10, 14, 10, 13], [10, 10, 10, 13, 17], [10, 10, 10, 13, 15], [48, 45, 52, 80]]) expect(found(amounts, known)).toBe(0);
   });
 
   it("normalises merchant names", () => {
