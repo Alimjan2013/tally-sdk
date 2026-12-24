@@ -1,0 +1,219 @@
+# Guide
+
+Everything you can do with a tally. New here? Start with the [quick start](../README.md#quick-start).
+
+- [The loop](#the-loop) · [All methods](#all-methods)
+- In: [bank files](#bank-files), [rules](#rules), [an account you bring in later](#an-account-you-bring-in-later)
+- Out: [the monthly report](#the-monthly-report), [currencies](#currencies), [balances](#balances), [subscriptions](#subscriptions-and-monthly-payments)
+- With others: [split a cost](#split-a-cost-and-settle-up), [deposits](#deposits-and-advances), [a joint account](#a-joint-account), [a group's costs](#split-a-groups-costs)
+- [Undo and fix mistakes](#undo-and-fix-mistakes) · [Keep the data](#keep-the-data) · [Next.js](#nextjs)
+
+## The loop
+
+1. `tell` it your accounts, rules and categories. It changes only what you give.
+2. `import` bank lines. It returns `{ created, skipped, errors, unread, ids }`: `errors` could not be saved (import them again), `unread` have no import id, real date or amount, `ids` are the new rows.
+3. `run()` decides: values for foreign lines, your rules, transfers, waiting receipts, shared events, settle-up, the model step, monthly payments. `changed` in its answer lists the rows it decided something about.
+4. `report(month)` gives the numbers; `rows.list()` gives the rows, each with `needsReview: true` if it waits for you.
+
+The model step files rows only from your own history, unless you give it a model: `createTally({ store, ask: aiAsker({ apiKey }) })`, with `aiAsker` from `@is-ali/tally-sdk/worker`.
+
+Days start at midnight where you live: `tell({ timeZone: "Europe/Paris" })`, UTC until you say. It is saved, so travelling doesn't move "today".
+
+## All methods
+
+On the tally itself: `tell`, `import`, `run`, `report`, `undo`, `step` (one pipeline step) and `know` (what you told it). The rest is grouped:
+
+| Group | Methods |
+|---|---|
+| `tally.rows` | `list({ from?, to? })`, `get(id)`, `update(id, patch)`, `add({ account, date, name, amount })`, `remove(ids)`, `alreadyHave(lines)` |
+| `tally.categories` | `list()`, `save(name, role)`, `rename(from, to)` |
+| `tally.rules` | `list()`, `save(rule)`, `delete(id)`, `items()`, `setItem(id, { on?, move? })`, `learn(rowId)` |
+| `tally.accounts` | `list()`, `save(account)`; for one you bring in later: `open(name, currency)`, `questions(name)`, `answer(name, answers)`, `previewStart(name)`, `start(name)`, `stop(name)`, `received(name, { source, from, to }, {})` |
+| `tally.balances` | `summary(today?)`, `addSnapshot({ account, balance, date? })`, `archiveSnapshot(id, archived)`, `fromStatement(found)`, `history(from)` |
+| `tally.joint` | `questions()`, `answer(rowId, "me" \| "partner" \| "shared")` |
+| `tally.people` | `list()`, `create(input)`, `update(id, input)`, `joint(months?)` |
+| `tally.debts` | `balances()` (each person: what they owe you), `list()`, `split(rowId, { people, myWeight })`, `splitOf(rowId)`, `assign(rowId, personId)`, `add(personId, amount, note)`, `writeOff(personId, { category, amount? })`, `remove(id)` |
+| `tally.trips` | `list()`, `create(input)`, `update(id, input)`, `delete(id)`, `tag(tripId, rowIds)`, `split(tripId, { people, myWeight })` |
+| `tally.groups` | `list()`, `create(input)`, `update(id, input)` |
+| `tally.receipts` | `save(request)`, `remove({ ledgerRow?, receiptId? })`, `restore(itemIds)`, `link(receiptId, rowId)`, `ofRow(rowId)`, `waiting()`, `linkedItemIds(rowId)`, `sameSaved(date, total)` |
+| `tally.recurring` | `list()`, `set(id, change)` |
+| `tally.decisions` | `suggestions()`, `recent()`, `undo(decisionId)` |
+
+The verbs mean the same everywhere:
+
+- `create` / `update`: things with an id (people, trips, groups).
+- `save`: adds, or replaces by name or merchant (accounts, categories, rules, receipts). An account keeps the fields you leave out.
+- `add`: an entry in a ledger.
+- `remove`: takes something back; it can be restored or undone. `delete`: gone.
+
+The main entry also has the money math a screen needs: `myAmount`, `isExpense`, `categoryParts`, `roundParts`, `rowNameFor`, `namedOn` and more.
+
+## Bank files
+
+**Any CSV.** `csv(text, { account, date, amount, text })` takes the names of the columns. It reads comma, semicolon and tab files. Options:
+
+| Option | For |
+|---|---|
+| `dateOrder: "dmy"`, `decimal: ","` | how the file writes dates and numbers |
+| `amountOut` | files with two columns: `amount: "Credit", amountOut: "Debit"`, both positive |
+| `currency`, `notes` | a currency column; a message or reference (rules match it with `notesIncludes`) |
+| `delimiter` | when the header line doesn't show it |
+| `onUnread: (line) => ...` | leave out lines it can't read and hear which |
+
+It throws on a column that isn't in the header, an option it doesn't know, and (without `onUnread`) a line whose date or amount it can't read.
+
+**A screen where a person picks the columns.** `guessColumns(text)` gives the file's `columns`, a `guess` to pass on (`csv(text, { ...guess, account })`) and `unsure`: what to check first, such as `"dateOrder"` when every date reads both ways.
+
+**Known files.** `detectSource(fileName, text)` recognises a Revolut, Wise or S-Pankki statement, an Alipay or WeChat Pay bill, or a China Merchants Bank PDF; its `doParse(text)` needs no columns. All of this runs in the browser too.
+
+- **Alipay and WeChat Pay** (`parseAlipay`, `parseWechat`): the bills for personal reconciliation (用于个人对账), as decoded text. Top-ups, funds and card repayments are left out, a refund goes against its purchase, and `paidWith` says which card or balance paid.
+- **PDF statements**: read the words with any PDF library and pass them to `pdfWords([{ page, x, y, text }])`; the text it gives is a statement file like any other.
+- **China Merchants Bank** (`parseCmb` for 招商银行交易流水, `parseCmbCard` for 招商银行信用卡对账单): the amounts have to lead from one balance to the next. On a card bill, repayments and instalment principal are left out, interest and fees are one line, and a line under a heading it doesn't know asks you what it is.
+
+A bill that can't be read whole throws instead of importing half.
+
+## Rules
+
+The first rule that matches wins. A line no rule matches waits in `needsReview`.
+
+- `when`: every field you set must hold. `name` (regex on the bank text, any case), `direction` (`"in"` or `"out"`), `account`, `notesIncludes` / `notesIs`, `currencyNot`. `{}` matches every line, money in too, so a catch-all for spending says `direction: "out"`.
+- `then.kind`: `Spend`, `Earn` or `Move`.
+- `then.category`: a name, or `"@merchant"` to look it up in `categoryRules` (regex to category).
+- `then.review`: `true`, or `"noCategory"` to ask only when no category was found.
+- `then.skip: true`: keep such lines out for good.
+
+A **Move** is money that doesn't count as spending:
+
+| `to` | Meaning |
+|---|---|
+| none | between two accounts you import: `run()` pairs the sides (same amount, within 4 days); a side with no partner waits for you |
+| `"<account>"` | saving into an account you don't import: tell it as `{ name, kind: "savings", ledger: false }` |
+| `"person"` | to or from someone |
+
+**What you tell about a category**, with `categories.save(name, role)` or in `tell({ categories })`: `everyday` (never taken for a subscription), `apart` (its own line in reports) and `answer` (tally may file into it on its own as `gift`, `gift-in`, `refund`, `payback`, `move` or `other-spend`). Without an `answer`, tally asks you to pick; it never goes by a category's name.
+
+## The monthly report
+
+`report("2026-10")`, in plain numbers of your home currency:
+
+| Field | |
+|---|---|
+| `income` | what you earned |
+| `spending` | what it cost you: your share of each row, minus paybacks |
+| `grossSpending`, `reimbursements` | before paybacks, and the paybacks |
+| `byCategory`, `outsideCategories` | the parts of `spending`, largest first, and money paid back that belongs to no category |
+| `saved` | net into savings and investments |
+| `laidOut` | what left your accounts for other people, minus what came back |
+| `kept` | income − spending − saved − laidOut: what stayed in your accounts |
+| `net` | income − spending |
+| `waiting` | money in that nothing explains yet; in none of the other numbers |
+| `needsReview` | how many lines wait for you |
+
+Amounts are positive in a report; on a row, money out is negative. What a row cost you is `myAmount(row)`: amount × your share, rounded to whole cents once, so the parts always make the total. To show rounded parts under a rounded total, use `roundParts(parts, 1)`.
+
+## Currencies
+
+Every total is in one home currency: `tell({ currency: "SEK" })`, EUR if you never say. Set it before your first import; after that, changing it throws.
+
+- A line in your home currency, or with no currency, counts as it is.
+- A line in another currency counts at what it cost you, worked out from your own conversions. On an account you keep in that currency (`accounts: [{ name, currency: "CNY" }]`) it uses that day's ECB rate.
+- Otherwise it waits for review until you give its value: `rows.update(id, { amountHome })`. `run()` returns how many wait as `noHomeValue`.
+
+Balances, net worth and receipt prices use that day's ECB rate (frankfurter.dev). `know().currency` reads your currency back.
+
+## Balances
+
+`balances.addSnapshot({ account: "Everyday", balance: 1240.5 })` says what the bank shows today. From then on imported rows move it, and `balances.summary()` gives each account's balance and your net worth. A later reading also keeps what tally `expected` and the `gap`, which shows a missing import.
+
+## Subscriptions and monthly payments
+
+See [`examples/subscriptions.ts`](../examples/subscriptions.ts). `run()` finds payments to one merchant about a month apart, at least 3 months running, at about the same amount. `recurring.list()` gives each with its `nextDate` and `status`: `"suggested"` until you mark it `"active"` (a price change is then flagged) or `"dismissed"`.
+
+Rent counts too. A category you mark `everyday` (groceries, say) never does.
+
+## Split a cost and settle up
+
+See [`examples/split-bill.ts`](../examples/split-bill.ts): a dinner shared three ways, and one friend's part coming back.
+
+1. `people.create({ name, aliases })`. `aliases` are how their name shows in your bank text.
+2. `run()`, then `debts.split(rowId, { people: [{ personId, weight: 1 }], myWeight: 1 })`. The row now costs you only your part.
+3. `run()` again whenever new money is in. It books a repayment when the bank text names the person and the amount is about what they owe. An equal amount with no name, or far more than they owe, is only suggested (`decisions.suggestions()`): it can be a shop's refund.
+
+`debts.balances()` gives what each person owes, with the entries behind it. `debts.assign(rowId, personId)` books a repayment by hand, `debts.add(personId, amount, note)` writes down an IOU with no bank row, and `debts.remove(id)` takes an entry back.
+
+`debts.splitOf(rowId)` reads a split for an edit form. While a payment is split or booked to someone, its kind and share can't be changed on their own: change the split (`people: []` takes it off) or remove the entry. A repayment already booked stays booked when you change the split.
+
+### Deposits and advances
+
+Money you expect back works the same way. Add the landlord or company as a person (`relation: "other"`) and `debts.assign` the payment: it counts 0 and they owe you. Assign the refund when it comes.
+
+If only part comes back, `debts.writeOff(personId, { category })` turns what they kept into your cost, on the deposit's row and in its month. Give `amount` to write off less. On a split row it raises your share instead; an IOU with no bank row is only cleared. `debts.remove` on its entry undoes it.
+
+### A joint account
+
+What it pays is half yours (its `share`).
+
+- Sometimes it only fronted a cost for one of you, who then puts the money back. `joint.questions()` lists those payments with the likeliest answer in `by`; `joint.answer(rowId, whose)` settles one.
+- A shared cost you paid yourself counts half once the joint account pays you back.
+- When you split a joint payment with friends, `myWeight` is the two of you together: 2 when you were both there.
+
+### Split a group's costs
+
+When everyone in a group pays for things (a trip, a shared flat), pure functions do the math in whole cents, with no storage:
+
+```ts
+import { groupBalances, settlePlan, ownerRows, type GroupCost } from "@is-ali/tally-sdk";
+
+const costs: GroupCost[] = [
+  { id: "hotel", cents: 48000, paidBy: "you", split: { by: "weights", weights: { you: 1, ana: 1, ben: 1 } } },
+  { id: "shop", cents: 635, paidBy: "ana", split: { by: "items", items: [
+    { name: "Fruit", cents: 250, members: ["you", "ana", "ben"] },
+    { name: "Yogurt", cents: 385, members: ["ana"] },
+  ] } },
+];
+const balances = groupBalances(["you", "ana", "ben"], costs); // net > 0: the group owes them
+settlePlan(balances); // a short way to settle (re-pairs after any edit: show it, never book it)
+ownerRows(balances[0].share, [{ id: "hotel-row", cents: 48000 }]); // your part on your own bank rows
+```
+
+Split by `weights` (1 = an equal part), fixed `amounts`, or receipt `items` (a discount is a negative item). Spare cents go one each, starting with whoever paid. Each cost keeps its own people, so someone joining later never changes old costs.
+
+`ownerRows` puts your part on the rows you paid and returns the rest as `onSettleOut`, for your settle-up transfer. So your part of a friend's dinner shows under the category of the row you paid (say, the hotel): the price of never having a cost without a bank row.
+
+To let friends add costs themselves, see [shared events](worker.md#shared-events).
+
+## An account you bring in later
+
+Until tally knows an account, money you sent there counted when it left. To bring the account in without counting anything twice:
+
+1. `accounts.open(name, currency)`: its lines are kept and decided, but in no total.
+2. Import its files, and say which days each covers: `accounts.received(name, { source, from, to }, {})`.
+3. `accounts.questions(name)` lists what only you can say (which category each type on the bill is, what a red packet is to you), likeliest first. `accounts.answer(name, { [id]: category })` keeps the answers as rules; `null` means ask about each line.
+4. `accounts.previewStart(name)` shows each month before and after.
+5. `accounts.start(name)` counts the account from the first day all its files cover, and turns your transfers to yourself into moves. `accounts.stop(name)` puts everything back.
+
+## Undo and fix mistakes
+
+- **A decision.** `rows.update` returns the row with a `batch`; `run()` returns `changed` as `{ id, batch, step }`. `undo(batch)`, or a list of them, takes it back. After undoing what a rule filed, delete the rule too, or the next `run()` files it again. An undo is refused while a later split or debt rests on it.
+- **A split.** `debts.split` returns `before`; `debts.split(rowId, before)` puts it back.
+- **A file in the wrong account.** `rows.remove(ids)` takes its lines back, and importing them again brings them in as new. `undo` of its `batch` restores them until then. A line the bank sync sends again comes back too; to keep one out, use a rule with `skip`.
+- **A payment no file has** (cash): `rows.add`, then `run()`.
+
+## Keep the data
+
+```ts
+import { PGlite } from "@electric-sql/pglite"; // bun add @electric-sql/pglite
+import { createTally } from "@is-ali/tally-sdk";
+import { openPostgres, pgliteDb } from "@is-ali/tally-sdk/postgres";
+
+const pg = new PGlite("./my-money"); // Postgres in a local folder
+const tally = createTally({ store: await openPostgres(pgliteDb(pg)) });
+// ... tell, import, run, report ...
+await pg.close(); // a script that leaves PGlite open never exits
+```
+
+On Neon, use `neonDb(url)` instead of `pgliteDb(pg)`. Opening brings the schema up to date; pass `{ migrate: false }` as the third argument when another app looks after the database. For more than one person, see [sign-in](worker.md#sign-in).
+
+## Next.js
+
+In `next.config.ts`, set `transpilePackages: ["@is-ali/tally-sdk"]`, and `serverExternalPackages: ["@electric-sql/pglite"]` if you use PGlite.

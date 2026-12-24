@@ -1,0 +1,99 @@
+# Server
+
+For an HTTP API, more than one user, bank sync or receipts: the ready-made Cloudflare Worker, and the sign-in it uses, which works on any server.
+
+## The Worker
+
+```ts
+import { createWorker } from "@is-ali/tally-sdk/worker";
+import { mirrorToNotion } from "@is-ali/tally-sdk/plugins/notion-mirror"; // optional
+
+export default createWorker({
+  crons: { bankSync: "0 4,16 * * *", notionMirror: "0 2 * * 1" }, // match wrangler.toml; any other cron = monthly report + backup
+  mirror: mirrorToNotion,
+  routes: (app) => app.get("/privacy", (c) => c.html("...")),    // your own pages
+});
+```
+
+- `fetch` serves the JSON API at `/api`, plus `POST /import/:bank` (a statement CSV), `/bank/callback`, `/match`, `/backup(s)`, `/admin/users`, `/admin/logins`, `/admin/mirror-notion` and `/health`. The API routes are in `src/worker/routes`.
+- `scheduled` runs, for each user, bank sync, the pipeline, net worth and the daily check; also the Notion copy, the monthly report and the backup.
+- `email` reads receipts sent to your Email Routing address. Don't export it if you don't want mail.
+
+`/backup(s)` and `/admin/*` reach every user's rows, so they take only the API token, never a signed-in account.
+
+**Imports that overlap.** `POST /api/import/preview` says what a file would do before it does it. `paidWith` lists the cards that paid a wallet's bill, so lines that are also on a card's own statement can be left out; `leftOut` counts lines not read, and `missing` lists months with no bill yet.
+
+**Bills you bring yourself each month.** From the 1st, the daily check opens a `bills_missing` notice in `GET /api/inbox` for an account whose bills for last month aren't in. It goes when they are (`POST /api/import/finish` looks again) or when you dismiss it.
+
+## Settings
+
+| Name | For |
+|---|---|
+| `DATABASE_URL` | Postgres. Required |
+| `API_TOKEN` | bearer token for scripts. A browser swaps it at `POST /api/session` for an HttpOnly cookie |
+| `NEON_AUTH_URL` | accounts, through Neon Auth |
+| `PUBLIC_ORIGIN` | the server's own address, when it sits behind another one |
+| `OPENAI_API_KEY` | reading receipts, and the model step |
+| `AI_CALLS_PER_DAY`, `AI_CALLS_PER_DAY_TOTAL` | model calls for one user (100), and for everyone but the first user (500) |
+| `RECEIPT_SENDERS` | the first user's own addresses for receipts by email; others use their account's verified address |
+| `SHARE_ORIGINS`, `SHARE_SCANS_PER_DAY` | the shared-event page's host; receipt scans a day for all links of one owner (30) |
+| `BACKUPS` | an R2 bucket for backups and receipt files |
+
+Bank sync also needs `EB_APP_ID` and `EB_PRIVATE_KEY` from Enable Banking. `src/worker/context.ts` lists every setting.
+
+## Sign-in
+
+The money code knows no accounts: `openPostgres(db, userId)` opens one person's tally and the database keeps people apart. So any sign-in works; `userForLogin` turns its account into an id:
+
+```ts
+import { neonDb, openPostgres, updateSchema, userForLogin } from "@is-ali/tally-sdk/postgres";
+
+const db = neonDb(url);
+await updateSchema(db);                      // once, when your server starts
+
+const id = await userForLogin(db, account);  // { id, email?, emailVerified?, name? } from your sign-in
+const tally = createTally({ store: await openPostgres(db, id) });
+```
+
+- The account's `id` decides, never its email: anyone can sign up with an address that isn't theirs.
+- An account nobody has seen before gets a new, empty tally. There is no list of who may come in.
+- Keep one store per person, not one for the whole server. `openPostgres(db)` without an id throws once there is more than one person.
+
+**A tally from before it had accounts** belongs to the first user. Link your account **before** you first sign in: `linkLogin(db, accountId, OWNER_ID)`, or `POST /admin/logins {"login": "<account id>", "user": "<user id>"}` with the API token (`GET /admin/users` lists the ids; add `"email"` if your provider hasn't verified it and you mail receipts in). Signed in already and found it empty? The same call moves you over, as long as you haven't put anything in the new one.
+
+`addUser(db, email)` makes a person ahead of time; the first account with that email, verified, opens it.
+
+### No sign-in of your own?
+
+`@is-ali/tally-sdk/auth` is the one the Worker uses. It needs no framework, only the web's `Request` and `Response`. `env` is `{ NEON_AUTH_URL }` for accounts, `{ API_TOKEN }` for one shared token, or both.
+
+- `proxyAuth(env, request, "/sign-in/email")`: your route that passes sign-in, sign-out and password reset on to Neon Auth, so the cookie is your own site's. Accounts are made in Neon Auth; turn sign-up off there to keep it to people you know.
+- `tokenSession(env, request)`: your route where a browser swaps the token for a cookie (POST) or ends it (DELETE).
+- `whoIsCalling(env, request)`: `{ by: "session", user }`, `{ by: "token" }` or `null`. Give `user` to `userForLogin`. Call it on the server for every page and every write. It takes `{ method, url, headers }` too, where a framework gives you only the headers.
+
+A write sent from any other origin is refused, a sibling subdomain included. For that the server must know its own address: behind a proxy, and in Next.js, set `PUBLIC_ORIGIN: "https://money.example"`. The cookies are `Secure`, so outside `localhost` you need https.
+
+## Shared events
+
+Friends can add their own costs and payments to an event by link, with no account.
+
+**Owner, signed in**
+
+| Route | |
+|---|---|
+| `POST /api/events/:id/group {ownerName, count}` | starts it, with placeholder people |
+| `POST /api/events/:id/links {days?, scansPerWeek?}` | returns a link secret, once; only its hash is stored |
+| `DELETE /api/events/:id/links` | turns every link off |
+| `POST` / `DELETE /api/events/:id/lock` | makes the page read-only, or opens it again |
+| `/api/events/:id/members`, `/costs`, `/payments` | people, costs and payments |
+| `POST /api/events/:id/costs {factId, split}`, `PUT .../costs/:cid/row`, `PUT .../payments/:pid/row` | pick the bank row by hand |
+
+**Guests** call `/share` with the secret in the `X-Share-Token` header; keep it in the page's URL fragment, so it never lands in a log.
+
+- Their queries run as the `tally_guest` Postgres role, which sees one event and nothing else.
+- They can't change a cost that is the owner's bank row, remove people or rename the owner. Writes are capped per event per hour.
+- `POST /share/scan` reads a receipt from up to 3 photos (4 MB each) and stores nothing. Each link has 10 scans a week unless `scansPerWeek` says otherwise (0 turns them off).
+
+**What reaches the owner's own numbers.** Money to or from the owner stays a claim until their bank shows it. The pipeline's `groups` step links a cost or payment to the one bank row that matches exactly, puts the owner's part of the event on the rows they paid, and turns friends' repayments into Moves. A row in an event can't also be split or given to one person. Money from someone who owes you both inside and outside the event is filed only when the amount is exactly one of the two.
+
+Serve the page on its own host, not the app's, and list it in `SHARE_ORIGINS`.

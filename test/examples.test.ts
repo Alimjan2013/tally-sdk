@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 // The examples are what a newcomer copies first: each runs as a user would run it (bun, package imports)
-// and must print the right money. The README shows them as they are (checked below).
+// and must print the right money. The README shows the first one as it is and links the others (checked below).
 const run = (name: string) => execFileSync("bun", [`examples/${name}`], { encoding: "utf8", cwd: new URL("..", import.meta.url).pathname });
 
 describe("examples", () => {
@@ -25,11 +25,11 @@ describe("examples", () => {
     ]);
   });
 
-  it("the README shows the examples as they are", () => {
-    const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
-    for (const name of ["quick-start.ts", "split-bill.ts", "subscriptions.ts"]) {
-      const code = readFileSync(new URL(`../examples/${name}`, import.meta.url), "utf8").trim();
-      expect(readme.includes(code), `README is missing examples/${name} as it is`).toBe(true);
-    }
+  it("the README shows the quick start and its output as they are, and links the other examples", () => {
+    const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+    const readme = read("README.md");
+    expect(readme).toContain(read("examples/quick-start.ts").trim());
+    expect(readme).toContain(run("quick-start.ts").trim());
+    for (const name of ["split-bill.ts", "subscriptions.ts"]) expect(readme).toContain(`](examples/${name})`);
   });
 });
