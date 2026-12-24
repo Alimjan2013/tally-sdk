@@ -237,10 +237,11 @@ export interface SaveItem {
 }
 export interface SaveRequest {
   date: string;
-  ledgerRow: string | null;
-  items: SaveItem[];
+  /** The payment it belongs to. Left out: it waits until `run()` or you find one. */
+  ledgerRow?: string | null;
+  items: (Pick<SaveItem, "item" | "price"> & Partial<SaveItem>)[];
   /** Delete items already linked to this row first (re-scanning a receipt). */
-  replace: boolean;
+  replace?: boolean;
   /** Store name, shown in the heading of the item table on the payment page. */
   store?: string;
   /** Amount paid on the receipt; used to find the bank row later if none was picked. */

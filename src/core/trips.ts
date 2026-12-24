@@ -127,6 +127,7 @@ export async function tagRows(io: Ledger, tripId: string | null, ids: string[]) 
   const l = await io.load();
   if (tripId && !l.things.some((t) => t.id === tripId && t.type === "event" && t.data.kind === "trip")) throw new Error("No such trip.");
   const rows = l.rows.filter((t) => ids.includes(t.id));
+  if (rows.length < new Set(ids).size) throw new Error("No such row.");
   await io.write(rows.flatMap((t) => {
     const events = swapEvent(l, l.current("fact", t.id, "events")?.value ?? [], "trip", tripId);
     return setRow(l, t, { events: events.length ? events : null }, "you");

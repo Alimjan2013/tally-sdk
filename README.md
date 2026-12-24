@@ -93,7 +93,7 @@ Besides the loop above (`tell`, `import`, `run`, `report`, `undo`, plus `step` f
 | `tally.trips` | `list()`, `create(input)`, `update(id, input)`, `delete(id)`, `tag(tripId, rowIds)`, `split(tripId, { people, myWeight })` |
 | `tally.groups` | `list()`, `create(input)`, `update(id, input)` |
 | `tally.receipts` | `save(request)`, `remove({ ledgerRow?, receiptId? })`, `restore(itemIds)`, `link(receiptId, rowId)`, `ofRow(rowId)`, `waiting()`, `linkedItemIds(rowId)`, `sameSaved(date, total)` |
-| `tally.recurring` | `list()`, `set(id, change)` |
+| `tally.recurring` | `list()`, `set(id, change)`, `summary()` (what they cost a month and a year, what comes next, new prices, quiet ones) |
 | `tally.decisions` | `suggestions()`, `recent()`, `undo(decisionId)` |
 
 `tell` and `accounts.save` change only what you give: an account you name again keeps the rest. `import` returns `{ created, skipped, errors, unread, ids }`: `errors` are lines that could not be saved (import them again), `unread` are lines it left out because they have no import id, real date or amount, `ids` are the new rows.

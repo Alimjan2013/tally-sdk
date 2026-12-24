@@ -96,3 +96,53 @@ it("the home currency can't change once lines are counted in it", async () => {
   await tally.tell({ currency: "SEK" });
   await expect(tally.tell({ currency: "EUR" })).rejects.toThrow(/SEK/);
 });
+
+describe("things written down by hand", () => {
+  it("a trip needs a name and days that exist, in order, also when only one of them changes", async () => {
+    const { trips } = await start();
+    await expect(trips.create({ start: "2026-11-01" })).rejects.toThrow(/name/);
+    await expect(trips.create({ name: "Lisbon", start: "2026-13-40" })).rejects.toThrow(/start/);
+    const trip = await trips.create({ name: "Lisbon", start: "2026-11-20", end: "2026-11-23" });
+    await expect(trips.update(trip.id, { end: "2026-11-19" })).rejects.toThrow(/end/);
+    await expect(trips.tag(trip.id, ["nope"])).rejects.toThrow("No such row.");
+  });
+
+  it("an IOU needs an amount and someone who is there", async () => {
+    const tally = await start();
+    const { id } = await tally.people.create({ name: "Robin" });
+    for (const amount of [NaN, 0]) await expect(tally.debts.add(id, amount, "tickets")).rejects.toThrow(/amount/);
+    await expect(tally.debts.add("nobody", 10, "tickets")).rejects.toThrow("No such person.");
+  });
+
+  it("a split names each person once", async () => {
+    const tally = await start();
+    await tally.import([line]);
+    await tally.run();
+    const { id: personId } = await tally.people.create({ name: "Robin" });
+    const people = [{ personId, weight: 1 }, { personId, weight: 1 }];
+    await expect(tally.debts.split((await tally.rows.list())[0]!.id, { people, myWeight: 1 })).rejects.toThrow(/twice/);
+  });
+
+  it("a receipt on a payment that isn't there is refused, not lost, and so are prices and dates that aren't any", async () => {
+    const { receipts } = await start();
+    const receipt = { date: "2026-11-05", items: [{ item: "Milk", price: 2 }] };
+    await expect(receipts.save({ ...receipt, ledgerRow: crypto.randomUUID() })).rejects.toThrow("No such payment.");
+    await expect(receipts.save({ ...receipt, date: "5.11." })).rejects.toThrow(/date/);
+    await expect(receipts.save({ ...receipt, items: [{ item: "Milk", price: NaN }] })).rejects.toThrow(/Milk/);
+    expect(await receipts.waiting()).toEqual([]);
+  });
+});
+
+describe("subscriptions", () => {
+  it("one that got dearer is still there, with its new price and what it costs a year", async () => {
+    const tally = await start();
+    const prices = [10, 10, 10, 13];
+    await tally.import(prices.map((p, i) => ({ ...line, importId: `s${i}`, date: `2026-${String(9 + i).padStart(2, "0")}-05`, name: "Streambox", amount: -p })));
+    await tally.run();
+    const [found] = await tally.recurring.list();
+    expect(found).toMatchObject({ name: "Streambox", amount: 13 });
+    const summary = await tally.recurring.summary();
+    expect(summary).toMatchObject({ monthlyTotal: 13, yearlyTotal: 156, priceChanges: [{ from: 10, to: 13, date: "2026-12-05" }] });
+    await expect(tally.recurring.set(found!.id, { status: "gone" as "active" })).rejects.toThrow(/status/);
+  });
+});

@@ -10,6 +10,7 @@ import type { LedgerRow, RawRow } from "../types";
 import type { StepContext } from "./context";
 import { decidedRow } from "./decided-row";
 import { homeCurrency, homeValue } from "../currency";
+import { isDay } from "../util";
 
 export type ImportRow = RawRow & Partial<Pick<LedgerRow, "kind" | "category" | "to" | "share" | "needsReview" | "about">>;
 
@@ -31,7 +32,7 @@ export function alreadyHave(core: Pick<Core, "facts" | "judgments">, rows: RawRo
 /** Why this line can't be kept, or null. A file or a form can hand over anything, whatever the types say. */
 export function lineProblem(r: ImportRow): string | null {
   if (typeof r.importId !== "string" || !r.importId) return "it has no importId (any text that is the same each time you import this line)";
-  if (typeof r.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(r.date) || new Date(`${r.date}T00:00:00Z`).toJSON()?.slice(0, 10) !== r.date) return `date "${r.date}" is not a YYYY-MM-DD date`;
+  if (!isDay(r.date)) return `date "${r.date}" is not a YYYY-MM-DD date`;
   if (!Number.isFinite(r.amount)) return `amount "${r.amount}" is not a number`;
   if (r.amountHome != null && !Number.isFinite(r.amountHome)) return `amountHome "${r.amountHome}" is not a number`;
   return null;

@@ -35,6 +35,7 @@ export function debtOps(io: Ledger) {
     if (t.amountHome > 0 && t.needsReview) throw new Error("Say what this money in is first, then split it.");
     if (inSharedEvent(l, txnId)) throw new Error(IN_EVENT);
     if (input.people.some((x) => !l.people.some((p) => p.id === x.personId))) throw new Error("No such person.");
+    if (new Set(input.people.map((x) => x.personId)).size < input.people.length) throw new Error("Someone is in this split twice; give each person one weight.");
     if (entriesOn(l, txnId, ["lent", "forgiven"]).length) throw new Error("Part of that row was money you laid out for someone; undo what they kept first.");
     const own = ownShare(l, t);
     if (!own && input.people.length) throw new Error("This payment was your partner's, so nobody owes you a part of it.");
@@ -106,6 +107,8 @@ export function debtOps(io: Ledger) {
 
   /** Write down something owed with no bank row (amount > 0: they owe you; < 0: you owe them). */
   async function addManual(personId: string, amount: number, note: string) {
+    if (!Number.isFinite(amount) || !r2(amount)) throw new Error("Give an amount: above 0 when they owe you, below 0 when you owe them.");
+    if (!(await io.load()).people.some((p) => p.id === personId)) throw new Error("No such person.");
     const batch = crypto.randomUUID();
     await io.write([debtJudgment(personId, { kind: "manual", amount: r2(amount), note }, "you", batch)]);
     return { id: debtIdOf(await io.load(), batch)! };

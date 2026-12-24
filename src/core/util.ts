@@ -51,6 +51,9 @@ export const dayOf = (now = new Date(), timeZone?: string | null) => new Intl.Da
 
 export const DAY = 86_400_000;
 
+/** Is this a day that exists, as YYYY-MM-DD? (2026-02-30 looks like one, but isn't.) */
+export const isDay = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && new Date(`${v}T00:00:00Z`).toJSON()?.slice(0, 10) === v;
+
 /** `date` (YYYY-MM-DD) moved by `n` days, in UTC. */
 export const addDays = (date: string, n: number) => new Date(Date.parse(date) + n * DAY).toISOString().slice(0, 10);
 export const daysBefore = (date: string, n: number) => addDays(date, -n);

@@ -9,11 +9,8 @@ import { summarizeSubscriptions, type SubscriptionSummary } from "../subscriptio
 import type { NeonStore } from "./neon-store";
 
 
-/** Subscriptions and fixed costs as of `today`, from the recurring table and 13 months of rows. */
-export async function loadSubscriptions(store: NeonStore, today: string): Promise<SubscriptionSummary> {
-  const [recurring, rows, know] = await Promise.all([store.recurring.list(), store.rows.list({ from: daysBefore(today, 400), to: today }), store.know()]);
-  return summarizeSubscriptions(recurring, rows, today, undefined, know.tags);
-}
+/** Subscriptions and fixed costs as of `today`. */
+export const loadSubscriptions = (store: NeonStore, today: string): Promise<SubscriptionSummary> => store.recurring.summary(today);
 
 /** Saves today's net worth (your share of every account). The bank-sync cron calls this twice a day. */
 export async function recordNetWorth(store: NeonStore, day?: string, f?: typeof fetch) {

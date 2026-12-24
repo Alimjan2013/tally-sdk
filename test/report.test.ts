@@ -107,6 +107,17 @@ describe("findRecurring", () => {
     expect(rec[0]).toMatchObject({ amount: 11.99, hits: 3 });
   });
 
+  it("allows one new price after three at the old one, not a shop that varies", () => {
+    const found = (...amounts: number[]) => findRecurring(amounts.map((a, i) => t({ date: `2026-${String(11 - amounts.length + i).padStart(2, "0")}-06`, name: "Streambox", amountHome: -a })), "2026-10-31").length;
+    expect(found(10, 10, 10, 13)).toBe(1);
+    expect(found(10, 10, 10, 13, 13, 13)).toBe(1);
+    expect(found(13, 13, 13, 10)).toBe(1);
+    expect(found(10, 10, 13)).toBe(0); // two are not a price yet
+    expect(found(10, 10, 10, 30)).toBe(0); // something else was bought
+    expect(found(10, 14, 10, 13)).toBe(0);
+    expect(found(10, 10, 10, 13, 17)).toBe(0);
+  });
+
   it("normalises merchant names", () => {
     expect(merchantKey("SPOTIFY P2A9C1")).toBe(merchantKey("Spotify P77"));
     expect(merchantKey("Helen Oy")).toBe("helen");
