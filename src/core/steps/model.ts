@@ -3,6 +3,7 @@
  * then by asking a model (an `Asker`, e.g. aiAsker in engine/engine.ts) about merchants it hasn't seen. Applied at
  * >= 90% sure; otherwise the guess is saved as a suggestion and the row stays in the Inbox.
  */
+import { namesOf } from "../mask";
 import type { Change } from "../store";
 import { judgeFields, type Loaded } from "../view";
 import { setRow } from "../row-change";
@@ -62,8 +63,8 @@ export interface ModelAnswer {
 /** A payment to ask about, with what was bought when its file said so. */
 export type Asked = Txn & { item?: string };
 
-/** Asks a model about payments: `history` says how earlier rows from the same merchant were filed. */
-export type Asker = (rows: Asked[], categories: string[], examples: Record<string, string[]>, history: Map<string, HistoryGuess>) => Promise<{ answers: ModelAnswer[]; error?: string }>;
+/** Asks a model about payments: `history` says how earlier rows from the same merchant were filed, `names` who your people are, to keep out of what is sent. */
+export type Asker = (rows: Asked[], categories: string[], examples: Record<string, string[]>, history: Map<string, HistoryGuess>, names?: string[]) => Promise<{ answers: ModelAnswer[]; error?: string }>;
 
 /** A sure answer about an open row: one decision that files it and takes it out of the Inbox. */
 const apply = (l: Loaded, t: Txn, v: { kind: Kind; category: string | null; to: string | null }, step: "history" | "model", confidence: number, reason: string, batch: string): Change[] => {
@@ -146,10 +147,11 @@ export async function modelStep(l: Loaded, ctx: Pick<StepContext, "id" | "today"
         const list = (examples[r.category] ??= []);
         if (k && !list.includes(k) && list.length < 6) list.push(k);
       }
+    const names = namesOf(l.people);
     try {
       for (let i = 0; i < toModel.length; i += 30) {
         const batch = toModel.slice(i, i + 30);
-        const { answers, error } = await ctx.ask(batch.map((t) => ({ ...t, item: items.get(t.id) })), categories, examples, history);
+        const { answers, error } = await ctx.ask(batch.map((t) => ({ ...t, item: items.get(t.id) })), categories, examples, history, names);
         if (error) out.modelError = error;
         for (const a of answers) {
           const asked = batch.find((x) => x.id === a.id)!;

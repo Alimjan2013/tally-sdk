@@ -33,7 +33,7 @@ export default createWorker({
 | `API_TOKEN` | bearer token for scripts. A browser swaps it at `POST /api/session` for an HttpOnly cookie |
 | `NEON_AUTH_URL` | accounts, through Neon Auth |
 | `PUBLIC_ORIGIN` | the server's own address, when it sits behind another one |
-| `OPENAI_API_KEY` | reading receipts, and the model step |
+| `OPENAI_API_KEY` | reading receipts, and the model step (what is sent: [guide](guide.md#the-loop)) |
 | `AI_CALLS_PER_DAY`, `AI_CALLS_PER_DAY_TOTAL` | model calls for one user (100), and for everyone but the first user (500) |
 | `RECEIPT_SENDERS` | the first user's own addresses for receipts by email; others use their account's verified address |
 | `SHARE_ORIGINS`, `SHARE_SCANS_PER_DAY` | the shared-event page's host; receipt scans a day for all links of one owner (30) |

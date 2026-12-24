@@ -10,7 +10,7 @@
  */
 import { bankText, type Txn } from "../report";
 import { z } from "zod";
-import { askObject } from "../ai";
+import { askChoices, askObject, type ChoiceRequest } from "../ai";
 import type { Kind } from "../types";
 import { type Asked, type Asker, type HistoryGuess, type ModelAnswer } from "../steps/model";
 
@@ -21,6 +21,8 @@ export interface AiOptions {
   /** OpenAI Decisions API model (gpt-6-luna). When set, unknown merchants are filed with it. */
   decisionsModel?: string;
   fetch?: typeof fetch;
+  /** Names never to send, besides the ones the pipeline gives (your people). */
+  names?: string[];
 }
 
 /** Choice value for "not a purchase": the row stays a question about money between accounts or people. */
@@ -35,7 +37,7 @@ export const NOT_A_PURCHASE = "Not a purchase";
 const DECISIONS_CONTEXT = `Bank payments of one person. Bank text is often not in English and may carry card processor prefixes (PTL*, SumUp *, Zettle_*) and reference codes. Each question is about one payment: pick the spending category it belongs to. Pick "${NOT_A_PURCHASE}" only for money moved between own accounts, savings or payments to a person.`;
 
 /** One question per payment for the Decisions API: a choice over the ledger's categories. */
-export function decisionsRequest(model: string, rows: Asked[], categories: string[], examples: Record<string, string[]>, history: Map<string, HistoryGuess>) {
+export function decisionsRequest(model: string, rows: Asked[], categories: string[], examples: Record<string, string[]>, history: Map<string, HistoryGuess>): ChoiceRequest {
   const choices = [
     ...categories.map((c) => ({ value: c, description: examples[c]?.length ? `e.g. ${examples[c].slice(0, 6).join(", ")}` : c })),
     { value: NOT_A_PURCHASE, description: "Transfer between own accounts, saving or investing, or money paid to a person" },
@@ -91,13 +93,8 @@ export async function askDecisions(ai: AiOptions, rows: Asked[], categories: str
   const out: ModelAnswer[] = [];
   for (let i = 0; i < rows.length; i += 400) {
     const batch = rows.slice(i, i + 400);
-    const res = await (ai.fetch ?? fetch)("https://api.openai.com/v1/decisions", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${ai.apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify(decisionsRequest(ai.decisionsModel, batch, categories, examples, history)),
-    });
-    if (!res.ok) throw new Error(`OpenAI decisions ${res.status}: ${(await res.text().catch(() => "")).slice(0, 200)}`);
-    const data: any = await res.json();
+    const { ok, status, data } = await askChoices({ ...ai, apiKey: ai.apiKey }, decisionsRequest(ai.decisionsModel, batch, categories, examples, history));
+    if (!ok) throw new Error(`OpenAI decisions ${status}: ${(data.text ?? JSON.stringify(data)).slice(0, 200)}`);
     const answers: any[] = Array.isArray(data.answers) ? data.answers : Object.values(data.answers ?? {});
     for (const r of batch) {
       const c = readChoice(answers.find((a) => a?.name === r.id));
@@ -114,11 +111,12 @@ export async function askDecisions(ai: AiOptions, rows: Asked[], categories: str
 /** The model step's asker on OpenAI: the Decisions API (calibrated probabilities) when set up, the chat model otherwise or if it fails. */
 export function aiAsker(ai: AiOptions): Asker | undefined {
   if (!ai.apiKey) return undefined;
-  return async (rows, categories, examples, history) => {
+  return async (rows, categories, examples, history, names = []) => {
+    const masked = { ...ai, names: [...(ai.names ?? []), ...names] };
     let error: string | undefined;
     let answers: ModelAnswer[] = [];
-    if (ai.decisionsModel) answers = await askDecisions(ai, rows, categories, examples, history).catch((e) => ((error = (e as Error).message), []));
-    if (!answers.length) answers = await askModel(ai, rows, categories, examples, history);
+    if (ai.decisionsModel) answers = await askDecisions(masked, rows, categories, examples, history).catch((e) => ((error = (e as Error).message), []));
+    if (!answers.length) answers = await askModel(masked, rows, categories, examples, history);
     return { answers, error };
   };
 }
@@ -152,7 +150,7 @@ export async function askModel(ai: AiOptions, rows: Asked[], categories: string[
       earlier: history.get(r.id) ? `${history.get(r.id)!.count} earlier rows from here were ${history.get(r.id)!.kind} / ${history.get(r.id)!.category ?? "-"}` : null,
     })),
   };
-  const parsed = await askObject({ apiKey: ai.apiKey, model: ai.model, fetch: ai.fetch }, { system: SYSTEM, content: JSON.stringify(payload), schema: ANSWER_SCHEMA, name: "filing", fallbackModel: "gpt-5-mini" });
+  const parsed = await askObject({ ...ai, apiKey: ai.apiKey }, { system: SYSTEM, content: { json: payload }, schema: ANSWER_SCHEMA, name: "filing", fallbackModel: "gpt-5-mini" });
   const ids = new Set(rows.map((r) => r.id));
   return parsed.answers
     .filter((a) => ids.has(a.id))

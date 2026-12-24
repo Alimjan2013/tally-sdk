@@ -118,13 +118,13 @@ export async function readReceipt(opts: OpenAIOptions, input: ReceiptInput, medi
 
 /** An email: its text plus any photos and PDFs, read together as one payment document. */
 async function readDocument(opts: OpenAIOptions, doc: DocInput, image: (p: Photo) => ImagePart): Promise<Receipt> {
-  const content: UserContent = [
+  const content = [
     {
-      type: "text",
+      type: "text" as const,
       text: `Read this payment document. It came by email: the email text is below, and any attached photos or PDFs follow. Attachments are usually the receipt, invoice or booking itself; use the email text for what the attachments don't say (date, total, what it was for). Ignore forwarding headers, signatures, adverts and links. If there is no payment in it, return no items and a null total.\n\n${(doc.text ?? "").slice(0, MAX_TEXT)}`,
     },
     ...(doc.photos ?? []).slice(0, MAX_PHOTOS).map(image),
-    ...(doc.pdfs ?? []).slice(0, 4).map((p) => ({ type: "file" as const, data: new Uint8Array(p.data), mediaType: "application/pdf", filename: p.name || "document.pdf" })),
+    ...(doc.pdfs ?? []).slice(0, 4).map((p, i) => ({ type: "file" as const, data: new Uint8Array(p.data), mediaType: "application/pdf", filename: `document-${i + 1}.pdf` })),
   ];
   return askModel(opts, content);
 }
