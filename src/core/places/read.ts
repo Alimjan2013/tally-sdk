@@ -59,7 +59,7 @@ export function readLines(l: Loaded): Line[] {
     if (booked) return nameOf.get(booked.personId) ?? NOBODY;
     const name = unknownName(bankText(t));
     const named = namedOn(bankText(t), notesOf(t.id), others);
-    return others.find((p) => p.aliases.includes(name))?.name ?? (named.length === 1 ? named[0]!.name : name);
+    return others.find((p) => p.name === name || p.aliases.includes(name))?.name ?? (named.length === 1 ? named[0]!.name : name);
   };
 
   // Your own money put into the joint account for its other owner: they hold it, whichever account it is in.

@@ -11,6 +11,7 @@ import { view } from "../views";
 
 export const peopleRoutes = new Hono<AppType>();
 
+const uuid = (x: unknown): x is string => typeof x === "string" && UUID_RE.test(x);
 const okWeight = (w: unknown) => typeof w === "number" && Number.isFinite(w) && w > 0 && w <= 100;
 
 /** {people: [{personId, weight}], myWeight} from a request body, or an error. */
@@ -27,9 +28,8 @@ const settleAfter = (db: Db) => neonStore(db).step("settle").catch((e: Error) =>
 
 /**
  * GET /api/people -> {
- *   people,     every person (you, partner, friends, family) with the bank names that mean them
+ *   people,     every person (you, partner, friends, family, and who the bank names) with the bank names that mean them
  *   balances,   what each person owes you (> 0) or you owe them (< 0), with every entry behind it
- *   unassigned, rows moved with a person (to = "person") nobody has been named for yet
  *   trips,      every trip (a tag) with total, your part by category, who you split it with, and rows from its dates not tagged yet
  *   joint       who topped up the Revolut Joint account, by month (last 12 months)
  * }
@@ -46,6 +46,15 @@ route(peopleRoutes, "patch", "/people/:id", { body: (raw) => validatePerson(raw,
   const db = engineStore(c.env).db;
   const person = await neonStore(db).people.update(id, input);
   return { person, settle: input.aliases ? await settleAfter(db) : null };
+});
+
+/** POST /api/people/:id/merge {into} -> they are the same person as `into`. */
+route(peopleRoutes, "post", "/people/:id/merge", { body: (raw: any) => (uuid(raw?.into) ? { into: raw.into as string } : "into is required") }, (c, { into }, id) => engineStore(c.env).people.merge(id, into));
+
+/** DELETE /api/people/:id/merge -> a person of their own again. */
+route(peopleRoutes, "delete", "/people/:id/merge", {}, async (c, _in, id) => {
+  await engineStore(c.env).people.split(id);
+  return { ok: true };
 });
 
 /** PUT /api/transactions/:id/split {people: [{personId, weight}], myWeight} -> split a cost you paid. Empty people = all yours again. */
@@ -127,8 +136,6 @@ route(peopleRoutes, "delete", "/debts/:id", {}, (c, _in, id) => engineStore(c.en
 
 /** GET /api/places -> {total, people, questions, same}: who has money of yours, and what to ask about it. */
 route(peopleRoutes, "get", "/places", {}, (c) => engineStore(c.env).places.list());
-
-const uuid = (x: unknown): x is string => typeof x === "string" && UUID_RE.test(x);
 
 function placeAnswer(raw: any): { ids: string[]; answer: PlaceAnswer } | string {
   const { ids, as, category, personId } = raw ?? {};

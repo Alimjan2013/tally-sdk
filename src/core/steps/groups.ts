@@ -125,7 +125,7 @@ export function groupsStep(l: Loaded, groups: GroupState[], ctx: Pick<StepContex
     return g.members.filter((m) => !m.isOwner && m.personId && (nets.get(m.id) ?? 0) < 0).map((m) => ({ g, owner, m, cents: -nets.get(m.id)! }));
   });
   // What this person owes you outside shared events, in cents.
-  const personal = (m: GroupMember) => l.debts.filter((d) => d.personId === m.personId).reduce((s, d) => s + cents(d.amount), 0);
+  const personal = (m: GroupMember) => l.debts.filter((d) => d.personId === personOf(l, m)?.id).reduce((s, d) => s + cents(d.amount), 0);
   if (owed.length) {
     for (const t of l.rows.filter((t) => free(t) && incoming(t))) {
       const amount = cents(t.amountHome!);
@@ -235,9 +235,12 @@ function incoming(t: Txn): boolean {
   return t.amountHome! > 0 && (t.kind == null || t.needsReview || isWithPerson(t));
 }
 
+/** Who a member is among your people, also after that person was merged into another. */
+const personOf = (l: Loaded, m: GroupMember | undefined) => (m?.personId ? l.people.find((x) => x.id === m.personId || x.also?.some((a) => a.id === m.personId)) : undefined);
+
 /** Does the bank text (or the bank's note beside it) name the person this member is? */
 function named(l: Loaded, t: Txn, m: GroupMember | undefined): boolean {
-  const p = m?.personId ? l.people.find((x) => x.id === m.personId) : undefined;
+  const p = personOf(l, m);
   return !!p && namedOn(bankText(t), l.core.facts.find((f) => f.id === t.id)?.data.bankNotes ?? "", l.people).includes(p);
 }
 

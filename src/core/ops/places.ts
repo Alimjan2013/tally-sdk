@@ -3,6 +3,7 @@ import { about, homeCurrency } from "../currency";
 import { cancelled } from "../places/came-back";
 import { messageOf, openBy, PLACE, readLines, type Said } from "../places/read";
 import { totals, type Line, type Part } from "../places/places";
+import { bankPeople, notAPerson, withPeople } from "../everyone";
 import type { Fact } from "../project";
 import { fromCents } from "../util";
 import { bankNotesOf, judge, undoBatch, type Ledger, type Loaded } from "../view";
@@ -32,8 +33,8 @@ export interface PersonEntry {
 }
 
 export interface PersonMoney {
-  /** Their name, or the bank's name for someone you haven't told tally about. */
   who: string;
+  /** Their id in the list of people; null only for a cost split with someone nobody named. */
   personId: string | null;
   /** Above 0: they have money of yours. Below 0: you have theirs. */
   amount: number;
@@ -94,7 +95,8 @@ function everyone(l: Loaded, lines: Line[]): PersonMoney[] {
   const names = new Map(l.rows.map((t) => [t.id, t.name]));
   const notes = bankNotesOf(l);
   const out = new Map<string, PersonMoney>();
-  const of = (who: string) => out.get(who) ?? out.set(who, { who, personId: l.people.find((p) => p.name === who && (!p.archived || p.aliases.length))?.id ?? null, amount: 0, entries: [] }).get(who)!;
+  const ids = new Map([...bankPeople(l), ...l.people].map((p) => [p.name, p.id]));
+  const of = (who: string) => out.get(who) ?? out.set(who, { who, personId: ids.get(who) ?? null, amount: 0, entries: [] }).get(who)!;
   for (const x of lines) {
     const common = { id: x.id, date: x.date, name: names.get(x.id) ?? "", line: fromCents(x.cents), paid: paidIn(x, facts.get(x.id)), message: messageOf(notes(x.id)), answered: !!l.current("fact", x.id, PLACE)?.value };
     let there = false;
@@ -115,7 +117,13 @@ function everyone(l: Loaded, lines: Line[]): PersonMoney[] {
     p.amount = fromCents(p.entries.reduce((s, e) => s + Math.round(e.amount * 100), 0));
     p.entries.sort((a, b) => b.date.localeCompare(a.date));
   }
-  return [...out.values()].sort(byAmount);
+  // A shop's refund or a red packet names nobody; with money of yours, it is listed whatever it is.
+  const told = new Set(l.people.map((p) => p.name));
+  const last = (p: PersonMoney) => p.entries[0]?.date ?? "";
+  const settled = (p: PersonMoney) => !Math.round(p.amount);
+  return [...out.values()]
+    .filter((p) => p.amount || told.has(p.who) || !notAPerson(p.who))
+    .sort((a, b) => +settled(a) - +settled(b) || (settled(a) ? last(b).localeCompare(last(a)) : byAmount(a, b)));
 }
 
 const paidIn = (x: Line, f: Fact | undefined) => (f && f.data.origCurrency && x.paid.currency !== f.currency ? { amount: fromCents(x.paid.cents), currency: x.paid.currency } : null);
@@ -146,7 +154,7 @@ export function placeOps(io: Ledger, today: () => Promise<string>) {
     },
     /** Says what these payments with a person were. `batch` undoes it. */
     async answer(ids: string[], a: PlaceAnswer): Promise<{ batch: string }> {
-      const l = await io.load();
+      const l = await withPeople(io, a.as === "with" ? [a.personId] : []);
       const rows = new Set(l.rows.map((r) => r.id));
       if (!ids.length || ids.some((id) => !rows.has(id))) throw new Error("No such payment.");
       if ((a.as === "spent" || a.as === "earned") && !a.category) throw new Error("Choose a category.");

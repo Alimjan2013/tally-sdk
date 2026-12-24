@@ -6,6 +6,7 @@
  * undoing it marks them undone, and whatever was decided before speaks again. No "before" values are kept:
  * the history is the judgments.
  */
+import { asMerged } from "./merged";
 import { currentOf, project, type Core, type Current, type Judgment, type Maker, type State, type SubjectType, type Thing } from "./project";
 import type { Change, NewThing } from "./store";
 
@@ -16,7 +17,10 @@ export interface Loaded extends State {
   things: Thing[];
 }
 
-export const viewOf = (core: Core): Loaded => ({ ...project(core), core, things: core.things, current: currentOf(core.judgments) });
+export function viewOf(from: Core): Loaded {
+  const core = asMerged(from);
+  return { ...project(core), core, things: core.things, current: currentOf(core.judgments) };
+}
 
 /**
  * What the bank itself wrote beside a line (which product or pocket it is of), whatever your notes say now. Lines

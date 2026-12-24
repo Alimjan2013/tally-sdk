@@ -1,5 +1,4 @@
 import { aiKey, askChoices } from "../../core/ai";
-import { namesOf } from "../../core/mask";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { aiFor, checksNow, pipelineNow } from "../ingest";
@@ -75,7 +74,7 @@ inboxRoutes.post("/engine/decisions-check", async (c) => {
   const move = (await store.know()).tags?.answers?.move;
   const categories = [...new Set((await store.categories.list()).filter((x) => x !== move))];
   const body = decisionsRequest(c.env.DECISIONS_MODEL, rows, categories, {}, new Map());
-  const { status, data: raw } = await askChoices({ ...aiFor(c.env), names: namesOf(await store.people.list()) }, body);
+  const { status, data: raw } = await askChoices({ ...aiFor(c.env), names: await store.people.names() }, body);
   const answers: any[] = Array.isArray(raw?.answers) ? raw.answers : Object.values(raw?.answers ?? {});
   return c.json({ status, rows: rows.map((r) => ({ id: r.id, name: r.name, category: r.category, read: readChoice(answers.find((a) => a?.name === r.id)) })), raw });
 });
