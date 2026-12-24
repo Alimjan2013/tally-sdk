@@ -68,12 +68,17 @@ export function debtOps(io: Ledger) {
   async function splitRow(txnId: string, input: SplitInput) {
     const l = await io.load();
     const { share, parts, changes } = splitChanges(l, txnId, input);
-    const was = splitOf(l, txnId);
-    const before: SplitInput = was
-      ? { people: was.people.map(({ personId, weight }) => ({ personId, weight })), myWeight: was.myWeight }
-      : { people: [], myWeight: 1, share: l.rows.find((r) => r.id === txnId)!.share };
+    const before = splitNow(l, txnId);
     await io.write(changes);
     return { share, parts, before };
+  }
+
+  /** The split (or share) a row has now, as what `splitRow` takes to put it back. */
+  function splitNow(l: Loaded, txnId: string): SplitInput {
+    const was = splitOf(l, txnId);
+    return was
+      ? { people: was.people.map(({ personId, weight }) => ({ personId, weight })), myWeight: was.myWeight }
+      : { people: [], myWeight: 1, share: l.rows.find((r) => r.id === txnId)!.share };
   }
 
   /**
@@ -184,7 +189,10 @@ export function debtOps(io: Ledger) {
     return { id: debtIdOf(await io.load(), batch)!, cost: onRows / 100, cleared: left / 100 };
   }
 
-  /** Split every cost in a trip the same way, all or none. Rows already split differently are redone. */
+  /**
+   * Split every cost in a trip the same way, all or none. Rows already split differently are redone. `before` is what
+   * each row had: `splitRow(id, split)` for each puts it back.
+   */
   async function splitTrip(tripId: string, input: SplitInput) {
     const l = await io.load();
     const rows = l.rows.filter((t) => t.trip === tripId && t.kind === "Spend" && (t.amountHome ?? 0) < 0).sort((a, b) => a.date.localeCompare(b.date));
@@ -195,8 +203,9 @@ export function debtOps(io: Ledger) {
         throw new Error(`Nothing was split. ${r.date} ${r.name}: ${(e as Error).message}`);
       }
     });
+    const before = rows.map((r) => ({ id: r.id, split: splitNow(l, r.id) }));
     await io.write(changes);
-    return { rows: rows.length };
+    return { rows: rows.length, before };
   }
 
   return { listDebts, splitOf: async (txnId: string) => splitOf(await io.load(), txnId), splitRow, assignRow, addManual, removeDebt, writeOff, splitTrip };

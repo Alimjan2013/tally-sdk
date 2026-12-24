@@ -107,6 +107,21 @@ describe("things written down by hand", () => {
     await expect(trips.tag(trip.id, ["nope"])).rejects.toThrow("No such row.");
   });
 
+  it("splitting a whole trip says what each cost had, so it can be put back", async () => {
+    const tally = await start();
+    await tally.import([line, { ...line, importId: "x2", name: "Boat" }]);
+    await tally.run();
+    const [a, b] = await tally.rows.list();
+    const { id: personId } = await tally.people.create({ name: "Robin" });
+    await tally.debts.split(a!.id, { people: [{ personId, weight: 3 }], myWeight: 1 });
+    const trip = await tally.trips.create({ name: "Lisbon" });
+    await tally.trips.tag(trip.id, [a!.id, b!.id]);
+    const { before } = await tally.trips.split(trip.id, { people: [{ personId, weight: 1 }], myWeight: 1 });
+    expect((await tally.debts.balances())[0]!.owes).toBe(12);
+    for (const { id, split } of before) await tally.debts.split(id, split);
+    expect([(await tally.debts.splitOf(a!.id))?.mine, await tally.debts.splitOf(b!.id)]).toEqual([3, null]);
+  });
+
   it("an IOU needs an amount and someone who is there", async () => {
     const tally = await start();
     const { id } = await tally.people.create({ name: "Robin" });
