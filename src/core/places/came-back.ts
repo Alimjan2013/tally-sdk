@@ -15,7 +15,8 @@ const SWAP_OFF = 0.04;
 /** Small change left over in a run of payments (500 there, 499.60 back). */
 const even = (sum: number, largest: number) => Math.abs(sum) <= largest / 1000;
 
-const open = (l: Line) => l.parts.length === 1 && l.parts[0]!.place.in === "with" && !l.parts[0]!.why;
+/** Money with someone that may still come back: nothing says what it was, or you said it will. */
+const open = (l: Line) => l.parts.length === 1 && l.parts[0]!.place.in === "with" && (!l.parts[0]!.why || l.parts[0]!.why === "said");
 
 /** The ids of the lines that cancel out, one list for each group that comes to nothing. `lines`: with one person. */
 export function cancelled(lines: Line[]): string[][] {

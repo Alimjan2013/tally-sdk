@@ -3,6 +3,7 @@ import { neonStore } from "../../core/db/neon-store";
 import type { Db } from "../../core/db/client";
 import { validatePerson } from "../../core/people";
 import { validateTrip } from "../../core/trips";
+import type { PlaceAnswer } from "../../core/ops/places";
 import type { SplitInput } from "../../core/debts";
 import { engineStore, fail, UUID_RE, type AppType } from "../context";
 import { route } from "../route";
@@ -121,3 +122,28 @@ route(peopleRoutes, "post", "/people/:id/write-off", {
 
 /** DELETE /api/debts/:id -> take an entry back (a split comes off the row; a repayment's row goes back as it was). */
 route(peopleRoutes, "delete", "/debts/:id", {}, (c, _in, id) => engineStore(c.env).debts.remove(id));
+
+// ---------- money that is with other people ----------
+
+/** GET /api/places -> {total, people, questions, same}: who has money of yours, and what to ask about it. */
+route(peopleRoutes, "get", "/places", {}, (c) => engineStore(c.env).places.list());
+
+const uuid = (x: unknown): x is string => typeof x === "string" && UUID_RE.test(x);
+
+function placeAnswer(raw: any): { ids: string[]; answer: PlaceAnswer } | string {
+  const { ids, as, category, personId } = raw ?? {};
+  if (!Array.isArray(ids) || !ids.length || ids.length > 500 || !ids.every(uuid)) return "send {ids: [...], as}";
+  if (as === "owed" || as === "mine" || as === "later") return { ids, answer: { as } };
+  if (as === "with") return uuid(personId) ? { ids, answer: { as, personId } } : "personId is required";
+  if (as !== "spent" && as !== "earned") return "as must be spent, earned, owed, mine, with or later";
+  return typeof category === "string" && category && category.length <= 100 ? { ids, answer: { as, category } } : "category must be a name";
+}
+
+/** POST /api/places {ids, as, category?, personId?} -> what these payments with a person were; `batch` undoes it. */
+route(peopleRoutes, "post", "/places", { body: placeAnswer }, (c, { ids, answer }) => engineStore(c.env).places.answer(ids, answer));
+
+/** DELETE /api/places/:id -> takes an answer back (`id` is its batch). */
+route(peopleRoutes, "delete", "/places/:id", {}, async (c, _in, id) => {
+  await engineStore(c.env).places.undo(id);
+  return { ok: true };
+});

@@ -34,6 +34,7 @@ export type { BalanceSummary } from "./core/balances";
 export type { Balance, Debt, RowSplit, SplitInput } from "./core/debts";
 export type { JointQuestion, Whose } from "./core/joint";
 export type { BillQuestion, StartPreview } from "./core/start-account";
+export type { PersonEntry, PersonMoney, PlaceAnswer, PlaceQuestion, PlacesView } from "./core/ops/places";
 export type { AutoDecision, Recurring, Suggestion } from "./core/ops/decisions";
 export type { ScoredRow } from "./core/engine/receipt-match";
 export type { GroupSummary } from "./core/groups";

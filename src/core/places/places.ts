@@ -17,7 +17,7 @@ export interface Part {
   cents: number;
   place: Place;
   /** What says so. A part with someone else that nothing explains yet has none. */
-  why?: "came-back" | "message" | "split" | "said";
+  why?: "came-back" | "split" | "said" | "unseen";
 }
 
 /** A line as the model needs it. `cents` is your part of the line: half of it on a joint account. */
@@ -30,7 +30,7 @@ export interface Line {
   parts: Part[];
 }
 
-export const partsTotal = (parts: Part[]) => parts.reduce((s, p) => s + p.cents, 0);
+export const partsTotal = (parts: { cents: number }[]) => parts.reduce((s, p) => s + p.cents, 0);
 
 /** Throws when a line's parts don't add up to it: money can't appear or vanish between places. */
 export function checkLine(l: Line): void {

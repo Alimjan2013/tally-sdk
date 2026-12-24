@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createTally, memoryStore } from "../src/index";
 import { cancelled } from "../src/core/places/came-back";
 import { totals, type Line } from "../src/core/places/places";
 import { messageOf, readLines } from "../src/core/places/read";
@@ -7,6 +8,7 @@ import type { Person } from "../src/core/people";
 import type { Txn } from "../src/core/report";
 import type { Loaded } from "../src/core/view";
 import { DEMO_ACCOUNTS } from "../src/core/demo";
+import { unseen, type CreditLine } from "../src/core/places/credit";
 
 const withRobin = (id: string, date: string, cents: number, paid: Line["paid"] = { cents, currency: "EUR" }): Line => ({
   id, date, cents, paid, parts: [{ cents, place: { in: "with", who: "Robin" } }],
@@ -22,7 +24,7 @@ const people: Person[] = [
 const debt = (personId: string, txnId: string, kind: Debt["kind"], amount: number): Debt => ({
   id: `${personId}-${txnId}`, personId, txnId, kind, amount, weight: 1, source: "you", note: "", date: "2026-03-01", name: "", rowAmount: null,
 });
-const loaded = (rows: Txn[], debts: Debt[] = []) => ({ rows, debts, people, things: DEMO_ACCOUNTS.map((a) => ({ id: a.name, type: "account", key: null, name: a.name, data: a, archived: false })), core: { facts: [] } }) as unknown as Loaded;
+const loaded = (rows: Txn[], debts: Debt[] = []) => ({ rows, debts, people, things: DEMO_ACCOUNTS.map((a) => ({ id: a.name, type: "account", key: null, name: a.name, data: a, archived: false })), core: { facts: [], judgments: [] }, current: () => undefined }) as unknown as Loaded;
 const sums = (l: Loaded) => {
   const t = totals(readLines(l));
   return { earned: t.earned, spent: t.spent, withOthers: Object.fromEntries([...t.withOthers].filter(([, c]) => c)) };
@@ -76,6 +78,22 @@ describe("where the money of a line went", () => {
   it("doesn't count money from the joint account to you as spent: half of it is the other owner's", () => {
     const out = row("Matti Example", "2026-03-01", -40, { account: "Our Home", share: 0.5 });
     expect(sums(loaded([out]))).toEqual({ earned: 0, spent: 0, withOthers: { Liisa: -2000 } });
+    // It paid you back for a purchase you had paid whole: your half is what that cost you.
+    expect(sums(loaded([row("Shop", "2026-02-28", -40), out]))).toEqual({ earned: 0, spent: 2000, withOthers: {} });
+  });
+});
+
+describe("a card is someone you owe", () => {
+  const card = (id: string, date: string, cents: number, billed = false): CreditLine => ({ id, date, cents, lender: "Card", billed });
+
+  it("a repayment first pays off what you bought; the rest bought something no bill shows", () => {
+    expect([...unseen([card("shoes", "2026-03-01", 4000), card("paid", "2026-03-20", -10000)], new Map())]).toEqual([["paid", 6000]]);
+  });
+
+  it("counts it against what you owed at the start, and not at all where the card's own bill is in", () => {
+    const lines = [card("paid", "2026-03-20", -10000)];
+    expect(unseen(lines, new Map([["Card", { cents: 10000, from: "2026-01-01" }]])).size).toBe(0);
+    expect(unseen([...lines, card("billed", "2026-03-25", 500, true)], new Map()).size).toBe(0);
   });
 });
 
@@ -83,4 +101,60 @@ it("tells what a person wrote from what the app fills in", () => {
   expect(messageOf("转账备注:happy birthday · 微信")).toBe("happy birthday");
   expect(messageOf("转账备注:微信转账 · 微信 · 零钱")).toBeNull();
   expect(messageOf("")).toBeNull();
+});
+
+describe("the question at the close of a month", () => {
+  async function start(today = "2026-12-22") {
+    const tally = createTally({ store: memoryStore(), today: () => today });
+    await tally.tell({ accounts: [{ name: "Main" }], rules: [{ id: "robin", when: { name: "robin|sam" }, then: { kind: "Move", to: "person" } }] });
+    const add = async (date: string, name: string, amount: number) => (await tally.rows.add({ account: "Main", date, name, amount })).id;
+    const ids = [await add("2026-10-05", "Robin", -80), await add("2026-11-05", "Robin", 30), await add("2026-12-05", "Robin", -500), await add("2026-11-07", "Sam", -5)];
+    await tally.run();
+    return { tally, ids, add };
+  }
+  const october = async (tally: ReturnType<typeof createTally>) => (await tally.places.months()).find((m) => m.month === "2026-10");
+
+  it("asks one difference for each person, of the months that are over, and nothing small", async () => {
+    const { tally, ids } = await start();
+    const v = await tally.places.list();
+    expect(v.questions).toEqual([{ who: "Robin", amount: 50, ids: ids.slice(0, 2), from: "2026-10-05", to: "2026-11-05" }]);
+    expect(v.people.map((p) => [p.who, p.amount])).toEqual([["Robin", 550], ["Sam", 5]]);
+    expect(v.total).toBe(555);
+  });
+
+  it("an answer counts from then on, and can be taken back", async () => {
+    const { tally, ids } = await start();
+    const asked = await tally.places.list();
+    expect(await october(tally)).toEqual({ month: "2026-10", earned: 0, spent: 0 });
+    const { batch } = await tally.places.answer(ids.slice(0, 2), { as: "spent", category: "Fun" });
+    expect(await october(tally)).toEqual({ month: "2026-10", earned: 0, spent: 80 });
+    expect((await tally.places.list()).questions).toEqual([]);
+    await tally.places.undo(batch);
+    expect(await tally.places.list()).toEqual(asked);
+    await expect(tally.places.undo(batch)).rejects.toThrow("No such answer");
+  });
+
+  it("owed stays with them and isn't asked again; later is asked next month", async () => {
+    const { tally, ids } = await start();
+    await tally.places.answer(ids.slice(0, 2), { as: "later" });
+    expect((await tally.places.list()).questions).toEqual([]);
+    const { tally: next, ids: again } = await start("2027-01-02");
+    await next.places.answer(again.slice(0, 3), { as: "owed" });
+    const v = await next.places.list();
+    expect([v.questions, v.people[0]!.amount]).toEqual([[], 550]);
+  });
+
+  it("hints when the payments of two names cancel out", async () => {
+    const { tally, add } = await start();
+    await add("2026-11-10", "Sam", 80);
+    await tally.run();
+    expect((await tally.places.list()).same).toEqual([{ a: "Robin", b: "Sam" }]);
+  });
+
+  it("refuses payments that aren't there and answers that say nothing", async () => {
+    const { tally, ids } = await start();
+    await expect(tally.places.answer(["nope"], { as: "owed" })).rejects.toThrow("No such payment");
+    await expect(tally.places.answer(ids, { as: "spent", category: "" })).rejects.toThrow("Choose a category");
+    await expect(tally.places.answer(ids, { as: "with", personId: "nope" })).rejects.toThrow("No such person");
+  });
 });

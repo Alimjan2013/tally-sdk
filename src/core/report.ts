@@ -77,6 +77,8 @@ type KindOf = Pick<Txn, "kind" | "amountHome"> & { account?: Account | null; to?
 export const isExpense = (t: KindOf) => t.kind === "Spend" && (t.amountHome ?? 0) <= 0;
 /** Money back: a refund, or someone paying you back. A Spend row with money in. */
 export const isPayback = (t: KindOf) => t.kind === "Spend" && (t.amountHome ?? 0) > 0;
+/** Money that is still yours or with a person: never spending or income. */
+export const isMove = (t: KindOf) => t.kind === "Move";
 /**
  * A Move's `to` says where the money went when that isn't another imported row:
  *  - nothing: a transfer between your own imported accounts (matching finds the other side);

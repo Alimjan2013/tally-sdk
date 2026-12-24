@@ -1,15 +1,22 @@
 /**
- * From what tally has to lines with parts: what you, a rule or a receipt decided is translated as it stands, and
- * money with a person that nobody explained stays with them (came-back.ts then finds what cancels out).
+ * From what tally has to lines with parts: what you, a rule or a receipt decided is translated as it stands. Money
+ * with a person stays with them until something says what it was: your answer, a message sent with it, or that it
+ * came back (came-back.ts). A model's guess about a person is no such thing.
  */
 import { accountOf, isJoint, shareOf } from "../accounts";
+import type { Debt } from "../debts";
 import { knowFrom } from "../know";
 import { namedOn } from "../names";
-import { bankText, isExchange, isExpense, isPayback, isSaving, isTransfer, isWithPerson, type Txn } from "../report";
+import { bankText, isExchange, isExpense, isMove, isPayback, isSaving, isTransfer, isWithPerson, type Txn } from "../report";
 import { daysBetween, halfEven, toCents } from "../util";
-import type { Loaded } from "../view";
+import { bankNotesOf, type Loaded } from "../view";
 import { cancelled } from "./came-back";
+import { creditLines, unseen, type Owed } from "./credit";
 import { partsTotal, type Line, type Part } from "./places";
+
+/** What you said about a line with a person (the judged field "place"). */
+export type Said = { in: "outside"; category: string; income?: boolean } | { in: "mine" } | { in: "with"; personId?: string };
+export const PLACE = "place";
 
 /** What a person wrote with the money ("happy birthday"), or null for the words an app fills in by itself. */
 export function messageOf(notes: string): string | null {
@@ -17,86 +24,134 @@ export function messageOf(notes: string): string | null {
   return !first || /^(微信转账|微信|支付宝|转账|收款|transfer|[\d.,¥€ ]+|银联.*|MobilePay.*|From .*)$/i.test(first) ? null : first;
 }
 
+/** A line's own words say what it was: a message, or a type or name that isn't money from one person to another. */
+const explains = (t: Txn, notes: string, type: string) => !!messageOf(notes) || (!!type && !/转账|红包|代付$|transfer|^IN$|^OUT$/i.test(type)) || /亲友代付/.test(type) || /店/.test(bankText(t));
+
 /** Someone the bank names whom you haven't told tally about: their name there, without what stands in brackets after it. */
-const unknownName = (text: string) => text.replace(/^\s*(?:transfer|payment)?\s*(?:to|from)\s+/i, "").replace(/[(（].*$/, "").trim() || text;
+export const unknownName = (text: string) => text.replace(/^\s*(?:transfer|payment)?\s*(?:to|from)\s+/i, "").replace(/[(（].*$/, "").replace(/\s+/g, " ").trim() || text;
 
+/** The other owner puts money for a cost of only theirs into the joint account within so many days of it. */
 const TOP_UP_DAYS = 5;
+/** The joint account pays you back for a shared purchase within so many days. */
+const PAID_BACK_DAYS = 3;
+/** Someone you split a cost with whom tally has no name for. */
+export const NOBODY = "?";
 
-export interface ReadOptions {
-  /** Lines whose decision is not taken over: they are worked out again. */
-  again?: (t: Txn) => boolean;
-  /** Bank names you said are one person. */
-  same?: (name: string) => string;
-  /** What a line's own words say it was for (a message, a type), or null when they don't. */
-  explain?: (t: Txn, message: string | null) => Part["place"] | null;
-}
+const part = (whole: number, share: number) => Math.sign(whole) * halfEven(Math.abs(whole) * share);
 
-export function readLines(l: Loaded, o: ReadOptions = {}): Line[] {
+/** What you said you owed each card when you started (setting "credit:<lender>"). */
+const owedAtStart = (l: Pick<Loaded, "things">) =>
+  new Map(l.things.filter((t) => t.type === "setting" && t.key?.startsWith("credit:") && !t.archived).map((t) => [t.key!.slice(7), t.data as Owed]));
+
+export function readLines(l: Loaded): Line[] {
   const know = knowFrom(l.things);
-  const notes = new Map(l.core.facts.map((f) => [f.id, String(f.data.bankNotes ?? "")]));
+  const notesOf = bankNotesOf(l);
+  const facts = new Map(l.core.facts.map((f) => [f.id, f]));
   const nameOf = new Map(l.people.map((p) => [p.id, p.name]));
-  const debts = new Map<string, typeof l.debts>();
+  const debts = new Map<string, Debt[]>();
   for (const d of l.debts) if (d.txnId) debts.set(d.txnId, [...(debts.get(d.txnId) ?? []), d]);
+  const me = l.people.filter((p) => p.relation === "me");
+  const others = l.people.filter((p) => p.relation !== "me");
+  const partner = others.find((p) => p.relation === "partner")?.name;
+
   const whoOf = (t: Txn) => {
     const booked = debts.get(t.id)?.[0];
-    const named = namedOn(bankText(t), notes.get(t.id) ?? "", l.people.filter((p) => p.relation !== "me"));
-    const name = booked ? nameOf.get(booked.personId)! : named.length === 1 ? named[0]!.name : unknownName(bankText(t));
-    return o.same?.(name) ?? name;
+    if (booked) return nameOf.get(booked.personId) ?? NOBODY;
+    const name = unknownName(bankText(t));
+    const named = namedOn(bankText(t), notesOf(t.id), others);
+    return others.find((p) => p.aliases.includes(name))?.name ?? (named.length === 1 ? named[0]!.name : name);
   };
 
-  const me = l.people.filter((p) => p.relation === "me");
-  const partner = l.people.find((p) => p.relation === "partner")?.name;
-  const part = (whole: number, share: number) => Math.sign(whole) * halfEven(Math.abs(whole) * share);
-
   // Your own money put into the joint account for its other owner: they hold it, whichever account it is in.
-  const forPartner = new Set(partner ? l.rows.filter((t) => t.account && !isJoint(t.account, know.accounts) && debts.get(t.id)?.some((d) => d.kind === "lent" && nameOf.get(d.personId) === partner)).map((t) => `${t.date} ${toCents(t.amountHome ?? 0)}`) : []);
-
+  const forPartner = new Set(
+    l.rows.filter((t) => t.account && !isJoint(t.account, know.accounts) && debts.get(t.id)?.some((d) => d.kind === "lent" && nameOf.get(d.personId) === partner)).map((t) => `${t.date} ${toCents(t.amountHome ?? 0)}`),
+  );
   // The other owner paying a cost of only theirs back into it.
-  const theirs = l.rows.filter((t) => t.account && t.share === 0 && isExpense(t) && isJoint(t.account, know.accounts));
-  const paysTheirs = (t: Txn) => theirs.some((c) => c.amountHome === -t.amountHome! && Math.abs(daysBetween(c.date, t.date)) <= TOP_UP_DAYS);
+  const onlyTheirs = l.rows.filter((t) => t.account && t.share === 0 && isExpense(t) && isJoint(t.account, know.accounts));
+  const paysTheirs = (t: Txn) => onlyTheirs.some((c) => c.amountHome === -t.amountHome! && Math.abs(daysBetween(c.date, t.date)) <= TOP_UP_DAYS);
 
-  const lines = l.rows.filter((t) => (t.account ? accountOf(t.account, know.accounts) : t.kind) && t.amountHome != null).map((t): Line => {
+  const toMe = (t: Txn) => namedOn(bankText(t), "", me).length > 0;
+  // What you paid for the two of you from an account of your own and got back whole from the joint one.
+  const paidWhole = (back: Txn) =>
+    l.rows.find((c) => c.account && !isJoint(c.account, know.accounts) && isExpense(c) && c.share === 1 && c.amountHome === back.amountHome && Math.abs(daysBetween(c.date, back.date)) <= PAID_BACK_DAYS);
+
+  const rows = l.rows.filter((t) => (t.account ? accountOf(t.account, know.accounts) : t.kind) && t.amountHome != null);
+  const hidden = unseen(creditLines(l, rows), owedAtStart(l));
+
+  const partsOf = (t: Txn, cents: number, joint: boolean): Part[] => {
+    const whole = toCents(t.amountHome!);
+    const said = l.current("fact", t.id, PLACE);
+    if (said?.value) {
+      const v = said.value as Said;
+      return [{ cents, place: v.in === "with" ? { in: "with", who: (v.personId && nameOf.get(v.personId)) || whoOf(t) } : v, ...(v.in === "with" && v.personId ? {} : { why: "said" as const }) }];
+    }
+    const guessed = (t.about?.startsWith("person") || isWithPerson(t)) && l.current("fact", t.id, "kind")?.by === "model";
+    if (guessed && !explains(t, notesOf(t.id), String(facts.get(t.id)?.data.bankType ?? "")))
+      // Marked as a move between your own when it came back whole: nobody has it any more.
+      return [isMove(t) && !isWithPerson(t) ? { cents, place: { in: "mine" }, why: "came-back" } : { cents, place: { in: "with", who: whoOf(t) } }];
+    if (isWithPerson(t)) return [{ cents, place: { in: "with", who: whoOf(t) }, why: debts.has(t.id) ? "split" : undefined }];
+    if (joint && partner && whole > 0 && (forPartner.has(`${t.date} ${-whole}`) || paysTheirs(t))) return [{ cents, place: { in: "with", who: partner }, why: "split" }];
+    if (isTransfer(t) || isExchange(t) || isSaving(t) || t.kind === null) {
+      const extra = part(whole, Math.min(1, (hidden.get(t.id) ?? 0) / Math.max(1, Math.abs(toCents(t.origAmount ?? t.amountHome!)))));
+      return extra ? [{ cents: cents - extra, place: { in: "mine" }, why: "said" }, { cents: extra, place: { in: "outside", category: null }, why: "unseen" }] : [{ cents, place: { in: "mine" }, why: "said" }];
+    }
+    // From the joint account to you: all of it is with you now, and half was the other owner's. It goes off what you spent
+    // when it pays back a purchase you had paid whole; without one, you have it from them.
+    if (joint && partner && whole < 0 && isExpense(t) && toMe(t)) {
+      const bought = paidWhole(t);
+      return [{ cents: whole, place: { in: "mine" }, why: "said" }, bought ? { cents: cents - whole, place: { in: "outside", category: bought.category }, why: "came-back" } : { cents: cents - whole, place: { in: "with", who: partner }, why: "split" }];
+    }
+    return splitCost(t, whole, cents, joint);
+  };
+
+  /** Your part of a cost; the rest is with the people you split it with, or on a joint account with its other owner. */
+  const splitCost = (t: Txn, whole: number, cents: number, joint: boolean): Part[] => {
+    const mine = part(whole, t.share);
+    const parts: Part[] = [{ cents: mine, place: { in: "outside", category: t.category, ...(isExpense(t) || isPayback(t) ? {} : { income: true }) }, why: "said" }];
+    let rest = cents - mine;
+    for (const d of (debts.get(t.id) ?? []).filter((d) => d.kind === "split" || d.kind === "lent")) {
+      const theirs = Math.abs(rest) < toCents(Math.abs(d.amount)) ? rest : -toCents(d.amount);
+      if (!theirs) continue;
+      parts.push({ cents: theirs, place: { in: "with", who: nameOf.get(d.personId) ?? NOBODY }, why: "split" });
+      rest -= theirs;
+    }
+    if (rest) parts.push({ cents: rest, place: { in: "with", who: (joint && partner) || NOBODY }, why: "split" });
+    return parts;
+  };
+
+  const lines = rows.map((t): Line => {
     const joint = isJoint(t.account, know.accounts);
     const whole = toCents(t.amountHome!);
     const cents = joint ? part(whole, shareOf(t.account, know.accounts)) : whole;
-    const line = (parts: Part[]): Line => ({ id: t.id, date: t.date, cents, paid: { cents: toCents(t.origAmount ?? t.amountHome!), currency: t.origCurrency ?? know.currency }, parts });
-    if (o.again?.(t)) {
-      const said = o.explain?.(t, messageOf(notes.get(t.id) ?? ""));
-      return line([said ? { cents, place: said, why: "message" } : { cents, place: { in: "with", who: whoOf(t) } }]);
-    }
-    if (isWithPerson(t)) return line([{ cents, place: { in: "with", who: whoOf(t) }, why: debts.has(t.id) ? "split" : undefined }]);
-    if (joint && partner && whole > 0 && (forPartner.has(`${t.date} ${-whole}`) || paysTheirs(t))) return line([{ cents, place: { in: "with", who: partner }, why: "split" }]);
-    if (isTransfer(t) || isExchange(t) || isSaving(t) || t.kind === null) return line([{ cents, place: { in: "mine" }, why: "said" }]);
-    const outside = { in: "outside" as const, category: t.category, ...(isExpense(t) || isPayback(t) ? {} : { income: true }) };
-    // From the joint account to you: all of it is yours now, and the other owner's half of it came from them.
-    if (joint && partner && whole < 0 && namedOn(bankText(t), "", me).length)
-      return line([{ cents: whole, place: { in: "mine" }, why: "said" }, { cents: cents - whole, place: { in: "with", who: partner } }]);
-    // Your part of a cost; the rest is with the people you split it with, or on a joint account with its other owner.
-    const mine = part(whole, t.share);
-    const parts: Part[] = [{ cents: mine, place: outside, why: "said" }];
-    let rest = cents - mine;
-    for (const d of (debts.get(t.id) ?? []).filter((d) => d.kind === "split" || d.kind === "lent")) {
-      const lent = Math.abs(rest) < toCents(d.amount) ? rest : -toCents(d.amount);
-      if (!lent) continue;
-      parts.push({ cents: lent, place: { in: "with", who: nameOf.get(d.personId)! }, why: "split" });
-      rest -= lent;
-    }
-    if (rest) parts.push({ cents: rest, place: { in: "with", who: (joint && partner) || "?" }, why: "split" });
-    if (partsTotal(parts) !== cents) throw new Error(`${t.id}: parts don't add up`);
-    return line(parts);
+    const parts = partsOf(t, cents, joint);
+    if (partsTotal(parts) !== cents) throw new Error(`The parts of ${t.id} don't add up to it.`);
+    return { id: t.id, date: t.date, cents, paid: { cents: toCents(t.origAmount ?? t.amountHome!), currency: t.origCurrency ?? know.currency }, parts };
   });
+  settle(lines);
+  return lines;
+}
 
-  const byPerson = new Map<string, Line[]>();
-  for (const x of lines) if (x.parts.length === 1 && x.parts[0]!.place.in === "with") byPerson.set(x.parts[0]!.place.who, [...(byPerson.get(x.parts[0]!.place.who) ?? []), x]);
+/** Marks what came back, person by person. */
+function settle(lines: Line[]) {
   const by = new Map(lines.map((x) => [x.id, x]));
-  for (const list of byPerson.values())
+  for (const list of openBy(lines).values())
     for (const group of cancelled(list)) {
       const its = group.map((id) => by.get(id)!);
-      for (const x of its) x.parts[0]!.why = "came-back";
+      for (const x of its) x.parts = [{ ...x.parts[0]!, why: "came-back" }];
       // The rate moved in between: nobody owes that difference, it stayed with you.
-      const off = its.reduce((s, x) => s + x.cents, 0);
+      const off = partsTotal(its);
       const last = its.at(-1)!;
       if (off) last.parts = [{ ...last.parts[0]!, cents: last.cents - off }, { cents: off, place: { in: "mine" }, why: "came-back" }];
     }
-  return lines;
+}
+
+/** Lines that are all with one person and still open, by person. */
+export function openBy(lines: Line[]): Map<string, Line[]> {
+  const out = new Map<string, Line[]>();
+  for (const x of lines) {
+    const p = x.parts[0]!;
+    if (x.parts.length !== 1 || p.place.in !== "with" || (p.why && p.why !== "said")) continue;
+    out.set(p.place.who, [...(out.get(p.place.who) ?? []), x]);
+  }
+  return out;
 }
