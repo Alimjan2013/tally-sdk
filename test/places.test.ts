@@ -128,7 +128,11 @@ describe("the question at the close of a month", () => {
     expect(await october(tally)).toEqual({ month: "2026-10", earned: 0, spent: 0 });
     const { batch } = await tally.places.answer(ids.slice(0, 2), { as: "spent", category: "Fun" });
     expect(await october(tally)).toEqual({ month: "2026-10", earned: 0, spent: 80 });
-    expect((await tally.places.list()).questions).toEqual([]);
+    const robin = (await tally.places.list()).people.find((p) => p.who === "Robin")!;
+    expect(robin).toMatchObject({ amount: 500, entries: [{ amount: 500, as: null }, { amount: 0, line: 30, as: { category: "Fun", income: false } }, { amount: 0, line: -80, why: "said" }] });
+    const { batch: off } = await tally.places.answer([ids[0]!], { as: "unsaid" });
+    expect(await october(tally)).toEqual({ month: "2026-10", earned: 0, spent: 0 });
+    await tally.places.undo(off);
     await tally.places.undo(batch);
     expect(await tally.places.list()).toEqual(asked);
     await expect(tally.places.undo(batch)).rejects.toThrow("No such answer");
@@ -144,11 +148,16 @@ describe("the question at the close of a month", () => {
     expect([v.questions, v.people[0]!.amount]).toEqual([[], 550]);
   });
 
-  it("hints when the payments of two names cancel out", async () => {
-    const { tally, add } = await start();
+  it("hints when all that is open with two names cancels out, and asks about them once", async () => {
+    const { tally, ids, add } = await start();
+    await tally.places.answer(ids.slice(1, 3), { as: "mine" });
     await add("2026-11-10", "Sam", 80);
     await tally.run();
-    expect((await tally.places.list()).same).toEqual([{ a: "Robin", b: "Sam" }]);
+    const v = await tally.places.list();
+    expect([v.same, v.questions.map((q) => q.who)]).toEqual([[{ a: "Robin", b: "Sam" }], ["Robin"]]);
+    await add("2026-11-12", "Sam", 40);
+    await tally.run();
+    expect((await tally.places.list()).same).toEqual([]);
   });
 
   it("refuses payments that aren't there and answers that say nothing", async () => {

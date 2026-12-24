@@ -125,7 +125,8 @@ export function readLines(l: Loaded): Line[] {
     const cents = joint ? part(whole, shareOf(t.account, know.accounts)) : whole;
     const parts = partsOf(t, cents, joint);
     if (partsTotal(parts) !== cents) throw new Error(`The parts of ${t.id} don't add up to it.`);
-    return { id: t.id, date: t.date, cents, paid: { cents: toCents(t.origAmount ?? t.amountHome!), currency: t.origCurrency ?? know.currency }, parts };
+    const person = t.about?.startsWith("person") || isWithPerson(t);
+    return { id: t.id, date: t.date, cents, ...(person ? { who: whoOf(t) } : {}), paid: { cents: toCents(t.origAmount ?? t.amountHome!), currency: t.origCurrency ?? know.currency }, parts };
   });
   settle(lines);
   return lines;

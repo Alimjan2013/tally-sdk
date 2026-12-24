@@ -28,6 +28,8 @@ export interface Line {
   /** In whole cents of the currency it was paid in: what decides whether money came back, whatever the rate did since. */
   paid: { cents: number; currency: string };
   parts: Part[];
+  /** Who was at the other end, when that was a person: also when what you gave them counts as spent. */
+  who?: string;
 }
 
 export const partsTotal = (parts: { cents: number }[]) => parts.reduce((s, p) => s + p.cents, 0);

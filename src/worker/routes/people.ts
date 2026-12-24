@@ -133,9 +133,9 @@ const uuid = (x: unknown): x is string => typeof x === "string" && UUID_RE.test(
 function placeAnswer(raw: any): { ids: string[]; answer: PlaceAnswer } | string {
   const { ids, as, category, personId } = raw ?? {};
   if (!Array.isArray(ids) || !ids.length || ids.length > 500 || !ids.every(uuid)) return "send {ids: [...], as}";
-  if (as === "owed" || as === "mine" || as === "later") return { ids, answer: { as } };
+  if (as === "owed" || as === "mine" || as === "later" || as === "unsaid") return { ids, answer: { as } };
   if (as === "with") return uuid(personId) ? { ids, answer: { as, personId } } : "personId is required";
-  if (as !== "spent" && as !== "earned") return "as must be spent, earned, owed, mine, with or later";
+  if (as !== "spent" && as !== "earned") return "as must be spent, earned, owed, mine, with, later or unsaid";
   return typeof category === "string" && category && category.length <= 100 ? { ids, answer: { as, category } } : "category must be a name";
 }
 

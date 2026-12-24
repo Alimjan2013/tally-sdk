@@ -1,12 +1,11 @@
 /** Money that is with other people: who has it, what is behind it, and the one question a month about what nothing explains. */
 import { about, homeCurrency } from "../currency";
 import { cancelled } from "../places/came-back";
-import { openBy, PLACE, readLines, type Said } from "../places/read";
+import { messageOf, openBy, PLACE, readLines, type Said } from "../places/read";
 import { totals, type Line, type Part } from "../places/places";
 import type { Fact } from "../project";
 import { fromCents } from "../util";
 import { bankNotesOf, judge, undoBatch, type Ledger, type Loaded } from "../view";
-import { messageOf } from "../places/read";
 
 /** Differences under about this many euros are not worth a question. */
 const ASK_FROM = 20;
@@ -17,11 +16,17 @@ export interface PersonEntry {
   id: string;
   date: string;
   name: string;
-  /** Above 0: they have more of your money. */
+  /** Above 0: they have more of your money. 0 when it doesn't stay with them. */
   amount: number;
-  /** As the bank wrote it, when that is another currency. */
+  /** Your part of the payment. Below 0: it left your account. */
+  line: number;
+  /** What it counts as, when it doesn't stay with them. */
+  as: { category: string | null; income: boolean } | null;
+  /** The payment as the bank wrote it, when that is another currency; the sign as in `line`. */
   paid: { amount: number; currency: string } | null;
   message: string | null;
+  /** You answered what this one was; "unsaid" takes that off. */
+  answered: boolean;
   /** What says so; null while nothing does. */
   why: Part["why"] | "written" | null;
 }
@@ -49,13 +54,15 @@ export interface PlacesView {
   total: number;
   people: PersonMoney[];
   questions: PlaceQuestion[];
-  /** Two names whose payments cancel out: probably one person. */
+  /** Two names whose open payments all cancel out: probably one person. */
   same: { a: string; b: string }[];
 }
 
-export type PlaceAnswer = { as: "spent"; category: string } | { as: "earned"; category: string } | { as: "owed" } | { as: "mine" } | { as: "with"; personId: string } | { as: "later" };
+/** "later" asks again next month; "unsaid" takes an earlier answer off. */
+export type PlaceAnswer = { as: "spent"; category: string } | { as: "earned"; category: string } | { as: "owed" } | { as: "mine" } | { as: "with"; personId: string } | { as: "later" } | { as: "unsaid" };
 
-const saidOf = (a: Exclude<PlaceAnswer, { as: "later" }>): Said => {
+const saidOf = (a: Exclude<PlaceAnswer, { as: "later" }>): Said | null => {
+  if (a.as === "unsaid") return null;
   if (a.as === "mine") return { in: "mine" };
   if (a.as === "owed") return { in: "with" };
   if (a.as === "with") return { in: "with", personId: a.personId };
@@ -75,7 +82,11 @@ export function placesOf(l: Loaded, today: string): PlacesView {
     const amount = fromCents(-list.reduce((s, x) => s + x.cents, 0));
     return Math.abs(amount) >= least ? [{ who, amount, ids: list.map((x) => x.id), from: list[0]!.date, to: list.at(-1)!.date }] : [];
   });
-  return { total: fromCents(people.reduce((s, p) => s + Math.round(p.amount * 100), 0)), people, questions: questions.sort(byAmount), same: sameNames(lines, least) };
+  questions.sort(byAmount);
+  const same = sameNames(lines, least);
+  // Two names that may be one person are one question: the answer to the bigger settles the other, or brings it up next.
+  const first = questions.filter((q, i) => !questions.slice(0, i).some((x) => same.some((s) => (s.a === q.who && s.b === x.who) || (s.b === q.who && s.a === x.who))));
+  return { total: fromCents(people.reduce((s, p) => s + Math.round(p.amount * 100), 0)), people, questions: first, same };
 }
 
 function everyone(l: Loaded, lines: Line[]): PersonMoney[] {
@@ -83,13 +94,23 @@ function everyone(l: Loaded, lines: Line[]): PersonMoney[] {
   const names = new Map(l.rows.map((t) => [t.id, t.name]));
   const notes = bankNotesOf(l);
   const out = new Map<string, PersonMoney>();
-  const of = (who: string) => out.get(who) ?? out.set(who, { who, personId: l.people.find((p) => p.name === who)?.id ?? null, amount: 0, entries: [] }).get(who)!;
-  for (const x of lines)
-    for (const p of x.parts)
-      if (p.place.in === "with") of(p.place.who).entries.push({ id: x.id, date: x.date, name: names.get(x.id) ?? "", amount: fromCents(-p.cents), paid: paidIn(x, facts.get(x.id)), message: messageOf(notes(x.id)), why: p.why ?? null });
+  const of = (who: string) => out.get(who) ?? out.set(who, { who, personId: l.people.find((p) => p.name === who && (!p.archived || p.aliases.length))?.id ?? null, amount: 0, entries: [] }).get(who)!;
+  for (const x of lines) {
+    const common = { id: x.id, date: x.date, name: names.get(x.id) ?? "", line: fromCents(x.cents), paid: paidIn(x, facts.get(x.id)), message: messageOf(notes(x.id)), answered: !!l.current("fact", x.id, PLACE)?.value };
+    let there = false;
+    for (const p of x.parts) {
+      if (p.place.in !== "with") continue;
+      there ||= p.place.who === x.who;
+      of(p.place.who).entries.push({ ...common, amount: fromCents(-p.cents), as: null, why: p.why ?? null });
+    }
+    if (!x.who || there) continue;
+    // What counts as spent, earned or your own is still part of the history between you.
+    const { place, why } = x.parts.find((p) => p.place.in === "outside") ?? x.parts[0]!;
+    of(x.who).entries.push({ ...common, amount: 0, as: place.in === "outside" ? { category: place.category, income: !!place.income } : null, why: why ?? null });
+  }
   // What you wrote down without a payment, and what you let go.
   for (const d of l.debts)
-    if (d.kind === "manual" || d.kind === "forgiven") of(l.people.find((p) => p.id === d.personId)?.name ?? "?").entries.push({ id: d.id, date: d.date, name: d.note || d.name, amount: d.amount, paid: null, message: null, why: "written" });
+    if (d.kind === "manual" || d.kind === "forgiven") of(l.people.find((p) => p.id === d.personId)?.name ?? "?").entries.push({ id: d.id, date: d.date, name: d.note || d.name, amount: d.amount, line: -d.amount, as: null, paid: null, message: null, answered: false, why: "written" });
   for (const p of out.values()) {
     p.amount = fromCents(p.entries.reduce((s, e) => s + Math.round(e.amount * 100), 0));
     p.entries.sort((a, b) => b.date.localeCompare(a.date));
@@ -97,15 +118,16 @@ function everyone(l: Loaded, lines: Line[]): PersonMoney[] {
   return [...out.values()].sort(byAmount);
 }
 
-const paidIn = (x: Line, f: Fact | undefined) => (f && f.data.origCurrency && x.paid.currency !== f.currency ? { amount: fromCents(-x.paid.cents), currency: x.paid.currency } : null);
+const paidIn = (x: Line, f: Fact | undefined) => (f && f.data.origCurrency && x.paid.currency !== f.currency ? { amount: fromCents(x.paid.cents), currency: x.paid.currency } : null);
 
 function sameNames(lines: Line[], least: number): PlacesView["same"] {
   const open = [...openBy(lines)].map(([who, list]) => ({ who, list: list.filter((x) => !x.parts[0]!.why && Math.abs(x.cents) >= least * 100) })).filter((x) => x.list.length);
   return open.flatMap((a, i) =>
     open.slice(i + 1).flatMap((b) => {
-      const mine = new Set(a.list.map((x) => x.id));
-      const both = cancelled([...a.list, ...b.list]).some((g) => g.some((id) => mine.has(id)) && g.some((id) => !mine.has(id)));
-      return both ? [{ a: a.who, b: b.who }] : [];
+      // All of it, on both sides: one equal amount among many is only chance.
+      const both = cancelled([...a.list, ...b.list]).flat().length === a.list.length + b.list.length;
+      const [x, y] = [a.who, b.who].sort() as [string, string];
+      return both ? [{ a: x, b: y }] : [];
     }),
   );
 }
