@@ -1,5 +1,11 @@
 # @is-ali/tally-sdk
 
+## 0.7.1
+
+### Patch Changes
+
+- Answers saved by an older release are built again after an upgrade. ([#17](https://github.com/Alimjan2013/tally-sdk/pull/17))
+
 ## 0.7.0
 
 ### Minor Changes
