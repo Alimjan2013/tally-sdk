@@ -35,6 +35,12 @@ describe("api routes (demo account)", () => {
     expect(res.status).toBe(200);
   });
 
+  it("a receipt for a payment that isn't there, or on a day that doesn't exist, is a 400", async () => {
+    const save = (body: object) => api.request("/receipts", { ...req(authed), method: "POST", body: JSON.stringify({ date: "2026-11-30", items: [{ item: "Milk", price: 2 }], ...body }) }, env);
+    expect((await save({ ledgerRow: crypto.randomUUID() })).status).toBe(400);
+    expect((await save({ date: "2026-02-30" })).status).toBe(400);
+  });
+
   it("static routes win over parameter routes, and unknown ones are 404", async () => {
     const csv = await api.request(`/reports/${month}/csv?demo=1`, {}, env);
     expect(csv.headers.get("content-type")).toMatch(/text\/csv/);

@@ -35,6 +35,7 @@ export function debtOps(io: Ledger) {
     if (t.amountHome > 0 && t.needsReview) throw new Error("Say what this money in is first, then split it.");
     if (inSharedEvent(l, txnId)) throw new Error(IN_EVENT);
     if (input.people.some((x) => !l.people.some((p) => p.id === x.personId))) throw new Error("No such person.");
+    if (new Set(input.people.map((x) => x.personId)).size < input.people.length) throw new Error("Someone is in this split twice; give each person one weight.");
     if (entriesOn(l, txnId, ["lent", "forgiven"]).length) throw new Error("Part of that row was money you laid out for someone; undo what they kept first.");
     const own = ownShare(l, t);
     if (!own && input.people.length) throw new Error("This payment was your partner's, so nobody owes you a part of it.");
@@ -67,12 +68,17 @@ export function debtOps(io: Ledger) {
   async function splitRow(txnId: string, input: SplitInput) {
     const l = await io.load();
     const { share, parts, changes } = splitChanges(l, txnId, input);
-    const was = splitOf(l, txnId);
-    const before: SplitInput = was
-      ? { people: was.people.map(({ personId, weight }) => ({ personId, weight })), myWeight: was.myWeight }
-      : { people: [], myWeight: 1, share: l.rows.find((r) => r.id === txnId)!.share };
+    const before = splitNow(l, txnId);
     await io.write(changes);
     return { share, parts, before };
+  }
+
+  /** The split (or share) a row has now, as what `splitRow` takes to put it back. */
+  function splitNow(l: Loaded, txnId: string): SplitInput {
+    const was = splitOf(l, txnId);
+    return was
+      ? { people: was.people.map(({ personId, weight }) => ({ personId, weight })), myWeight: was.myWeight }
+      : { people: [], myWeight: 1, share: l.rows.find((r) => r.id === txnId)!.share };
   }
 
   /**
@@ -106,6 +112,8 @@ export function debtOps(io: Ledger) {
 
   /** Write down something owed with no bank row (amount > 0: they owe you; < 0: you owe them). */
   async function addManual(personId: string, amount: number, note: string) {
+    if (!Number.isFinite(amount) || !r2(amount)) throw new Error("Give an amount: above 0 when they owe you, below 0 when you owe them.");
+    if (!(await io.load()).people.some((p) => p.id === personId)) throw new Error("No such person.");
     const batch = crypto.randomUUID();
     await io.write([debtJudgment(personId, { kind: "manual", amount: r2(amount), note }, "you", batch)]);
     return { id: debtIdOf(await io.load(), batch)! };
@@ -181,7 +189,10 @@ export function debtOps(io: Ledger) {
     return { id: debtIdOf(await io.load(), batch)!, cost: onRows / 100, cleared: left / 100 };
   }
 
-  /** Split every cost in a trip the same way, all or none. Rows already split differently are redone. */
+  /**
+   * Split every cost in a trip the same way, all or none. Rows already split differently are redone. `before` is what
+   * each row had: `splitRow(id, split)` for each puts it back.
+   */
   async function splitTrip(tripId: string, input: SplitInput) {
     const l = await io.load();
     const rows = l.rows.filter((t) => t.trip === tripId && t.kind === "Spend" && (t.amountHome ?? 0) < 0).sort((a, b) => a.date.localeCompare(b.date));
@@ -192,8 +203,9 @@ export function debtOps(io: Ledger) {
         throw new Error(`Nothing was split. ${r.date} ${r.name}: ${(e as Error).message}`);
       }
     });
+    const before = rows.map((r) => ({ id: r.id, split: splitNow(l, r.id) }));
     await io.write(changes);
-    return { rows: rows.length };
+    return { rows: rows.length, before };
   }
 
   return { listDebts, splitOf: async (txnId: string) => splitOf(await io.load(), txnId), splitRow, assignRow, addManual, removeDebt, writeOff, splitTrip };
