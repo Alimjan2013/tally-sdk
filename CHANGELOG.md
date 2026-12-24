@@ -1,5 +1,11 @@
 # @is-ali/tally-sdk
 
+## 0.5.0
+
+### Minor Changes
+
+- `places`: who has money of yours, one question a month for each person, answers you can undo. ([#10](https://github.com/Alimjan2013/tally-sdk/pull/10))
+
 ## 0.4.0
 
 ### Minor Changes
