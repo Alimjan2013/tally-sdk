@@ -1,7 +1,7 @@
 /** Receipts, invoices and bookings: saved, linked to a bank row, removed, restored. */
 import { entriesOn } from "../debts";
 import { homeCurrency } from "../currency";
-import { addDays, r2 } from "../util";
+import { addDays, isDay, r2 } from "../util";
 import { shareOf } from "../accounts";
 import { type RemoveResult, type RowReceipt, type SaveRequest, type WaitingReceipt } from "../receipts";
 import { fxRate, GUESSED_DAYS_BEFORE, itemsSum, parseSharedBy, scaleTo, shareFor } from "../steps/receipts";
@@ -51,11 +51,17 @@ export function receiptOps(io: Ledger, f: typeof fetch | undefined, { getTxn }: 
   }
 
   async function saveReceipt(req: SaveRequest) {
+    if (!isDay(req.date)) throw new Error(`date "${req.date}" is not a YYYY-MM-DD date`);
+    const bad = req.items.find((i) => !Number.isFinite(i.price));
+    if (bad) throw new Error(`The price of "${bad.item}" is not a number.`);
+    if (req.total != null && !Number.isFinite(req.total)) throw new Error("total is not a number");
     const l = await io.load();
     const stmts: Change[] = [];
     const removedIds: string[] = [];
     const row = req.ledgerRow ? l.rows.find((r) => r.id === req.ledgerRow) : undefined;
     if (req.ledgerRow) {
+      // On a payment that isn't there it would be on no payment and not in the waiting list either.
+      if (!row) throw new Error("No such payment.");
       const existing = docsOn(l, req.ledgerRow);
       const lines = existing.flatMap(docItems).length;
       if (lines && !req.replace) return { conflict: lines } as const;

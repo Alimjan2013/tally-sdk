@@ -36,7 +36,7 @@ On the tally itself: `tell`, `import`, `run`, `report`, `undo`, `step` (one pipe
 | `tally.trips` | `list()`, `create(input)`, `update(id, input)`, `delete(id)`, `tag(tripId, rowIds)`, `split(tripId, { people, myWeight })` |
 | `tally.groups` | `list()`, `create(input)`, `update(id, input)` |
 | `tally.receipts` | `save(request)`, `remove({ ledgerRow?, receiptId? })`, `restore(itemIds)`, `link(receiptId, rowId)`, `ofRow(rowId)`, `waiting()`, `linkedItemIds(rowId)`, `sameSaved(date, total)` |
-| `tally.recurring` | `list()`, `set(id, change)` |
+| `tally.recurring` | `list()`, `set(id, change)`, `summary()` (cost a month and a year, what comes next, new prices, quiet ones) |
 | `tally.decisions` | `suggestions()`, `recent()`, `undo(decisionId)` |
 
 The verbs mean the same everywhere:
@@ -195,7 +195,7 @@ Until tally knows an account, money you sent there counted when it left. To brin
 ## Undo and fix mistakes
 
 - **A decision.** `rows.update` returns the row with a `batch`; `run()` returns `changed` as `{ id, batch, step }`. `undo(batch)`, or a list of them, takes it back. After undoing what a rule filed, delete the rule too, or the next `run()` files it again. An undo is refused while a later split or debt rests on it.
-- **A split.** `debts.split` returns `before`; `debts.split(rowId, before)` puts it back.
+- **A split.** `debts.split` returns `before`; `debts.split(rowId, before)` puts it back. `trips.split` returns `before` too, a list of `{ id, split }`: do that for each.
 - **A file in the wrong account.** `rows.remove(ids)` takes its lines back, and importing them again brings them in as new. `undo` of its `batch` restores them until then. A line the bank sync sends again comes back too; to keep one out, use a rule with `skip`.
 - **A payment no file has** (cash): `rows.add`, then `run()`.
 

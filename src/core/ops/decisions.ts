@@ -7,6 +7,8 @@ import { isShopQuestion } from "../steps/model";
 import { undoOf } from "../undo";
 import { decisions, judge, thingUpdate, thingsOf, type Decision, type Ledger } from "../view";
 
+const RECURRING_STATUS = ["suggested", "active", "dismissed"] as const;
+
 /** Monthly payments are merchant things with a `recurring` part (found again after every import; steps/recurring.ts). */
 export interface Recurring {
   id: string;
@@ -18,7 +20,7 @@ export interface Recurring {
   lastDate: string | null;
   nextDate: string | null;
   hits: number;
-  status: "suggested" | "active" | "dismissed";
+  status: (typeof RECURRING_STATUS)[number];
 }
 
 /** An active payment whose amount changed since you last saw it. */
@@ -43,6 +45,7 @@ export function decisionOps(io: Ledger, listRules: () => Promise<MerchantRule[]>
 
   /** You confirmed or dismissed a monthly payment, or saw its new price. */
   async function setRecurring(id: string, change: { status?: Recurring["status"]; seen?: boolean }) {
+    if (change.status !== undefined && !RECURRING_STATUS.includes(change.status)) throw new Error(`status must be one of ${RECURRING_STATUS.join(", ")}`);
     const t = thingsOf(await io.load(), "merchant").find((x) => x.id === id && x.data.recurring);
     if (!t) throw new Error("No such payment.");
     const r = t.data.recurring;
@@ -56,7 +59,8 @@ export function decisionOps(io: Ledger, listRules: () => Promise<MerchantRule[]>
 
   /**
    * After you filed a row: when you filed this merchant the same way at least twice (and no rule
-   * covers it), tally makes a rule so new rows from it skip the Inbox. Returns the new rule.
+   * covers it), tally makes a rule so new rows from it skip the Inbox. Returns the new rule, or null when there is
+   * nothing to learn: filed this way only once, a rule covers it, no category, or a payment to a person.
    */
   async function learnRule(txnId: string): Promise<MerchantRule | null> {
     const l = await io.load();

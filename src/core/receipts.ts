@@ -5,7 +5,7 @@
 import { formatMoney } from "./currency";
 import { askObject, type OpenAIOptions, type UserContent } from "./ai";
 export type { OpenAIOptions } from "./ai";
-import { DAY, addDays, dayOf } from "./util";
+import { DAY, addDays, dayOf, isDay } from "./util";
 import { FILE_KEY } from "./files";
 import { z } from "zod";
 import { rowNameFor } from "./row-name";
@@ -237,10 +237,11 @@ export interface SaveItem {
 }
 export interface SaveRequest {
   date: string;
-  ledgerRow: string | null;
-  items: SaveItem[];
+  /** The payment it belongs to. Left out: it waits until `run()` or you find one. */
+  ledgerRow?: string | null;
+  items: (Pick<SaveItem, "item" | "price"> & Partial<SaveItem>)[];
   /** Delete items already linked to this row first (re-scanning a receipt). */
-  replace: boolean;
+  replace?: boolean;
   /** Store name, shown in the heading of the item table on the payment page. */
   store?: string;
   /** Amount paid on the receipt; used to find the bank row later if none was picked. */
@@ -276,7 +277,7 @@ export interface SaveRequest {
 
 export function validateSave(body: any): SaveRequest | string {
   if (!body || typeof body !== "object") return "body must be a JSON object";
-  if (typeof body.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(body.date)) return "date must be YYYY-MM-DD";
+  if (!isDay(body.date)) return "date must be a real day, YYYY-MM-DD";
   if (body.ledgerRow != null && (typeof body.ledgerRow !== "string" || !/^[0-9a-f-]{32,36}$/i.test(body.ledgerRow))) return "ledgerRow must be a row id or null";
   if (!Array.isArray(body.items) || !body.items.length) return "items must be a non-empty list";
   if (body.items.length > 150) return "too many items";
