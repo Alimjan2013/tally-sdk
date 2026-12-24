@@ -2,7 +2,7 @@
   "name": "@is-ali/tally-sdk",
   "version": "0.1.0",
   "type": "module",
-  "description": "Personal finance core for Cloudflare Workers + Postgres: bank sources, rules as data, judgments, ledger, debts, reports and a Hono API. No UI.",
+  "description": "Bank statements in, what your life really costs out: files payments by your rules, pairs transfers, splits costs with friends and reports each month. A TypeScript library, no UI.",
   "exports": {
     ".": "./src/index.ts",
     "./worker": "./src/worker.ts",
@@ -34,6 +34,8 @@
   "files": [
     "src",
     "scripts",
+    "docs",
+    "examples",
     "README.md",
     "LICENSE"
   ],

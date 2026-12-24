@@ -2,8 +2,8 @@
  * Architecture rules that used to live as prose in AGENTS.md. If one fails, the message says what to do instead.
  * (Rules that need judgment, like "no personal knowledge in code", stay in AGENTS.md.)
  */
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { MIGRATIONS } from "../src/core/db/migrations";
 
@@ -117,17 +117,30 @@ describe("migrations", () => {
 
 describe("docs match the repo", () => {
   const scripts = new Set(Object.keys(JSON.parse(read(join(ROOT, "package.json"))).scripts));
-  for (const doc of ["README.md", "AGENTS.md"])
+  const docs = ["README.md", "AGENTS.md", ...readdirSync(join(ROOT, "docs")).map((f) => `docs/${f}`)];
+  for (const doc of docs)
     it(`${doc}: every "bun run X" is a real script`, () => {
       const used = [...read(join(ROOT, doc)).matchAll(/bun run ([\w:-]+)/g)].map((m) => m[1]);
       expect(used.filter((s) => !scripts.has(s))).toEqual([]);
     });
-  it("every path in backticks in README.md and AGENTS.md that looks like a repo file exists", () => {
+  it("every path in backticks in the docs that looks like a repo file exists", () => {
     const missing: string[] = [];
-    for (const doc of ["README.md", "AGENTS.md"])
+    for (const doc of docs)
       for (const m of read(join(ROOT, doc)).matchAll(/`((?:src|test|migrations|scripts|\.github)\/[\w./-]+\.(?:ts|tsx|sql|md|sh|yml|css))`/g))
         try { statSync(join(ROOT, m[1])); } catch { missing.push(`${doc}: ${m[1]}`); }
     expect(missing).toEqual([]);
+  });
+  it("every link between the docs goes to a file, and a heading, that exists", () => {
+    const broken: string[] = [];
+    for (const doc of docs)
+      for (const [, path, anchor] of read(join(ROOT, doc)).matchAll(/\]\((?!https?:)([^)#]*)#?([^)]*)\)/g)) {
+        const target = path ? join(ROOT, dirname(doc), path) : join(ROOT, doc);
+        if (!existsSync(target)) { broken.push(`${doc}: ${path}`); continue; }
+        // GitHub's anchor for a heading: lower case, no punctuation, spaces to dashes.
+        const anchors = [...read(target).matchAll(/^#+ (.+)$/gm)].map((m) => m[1].toLowerCase().replace(/[^\w\s-]/g, "").replace(/\s/g, "-"));
+        if (anchor && !anchors.includes(anchor)) broken.push(`${doc}: ${path}#${anchor}`);
+      }
+    expect(broken).toEqual([]);
   });
 });
 
