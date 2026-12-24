@@ -42,7 +42,7 @@ Hosted Postgres caps or bills the bytes it sends, and one user's core is a few M
 - **Lists** the app reads on open (Inbox, balances, subscriptions, people, trips, accounts, rules, groups) are saved answers too (`read_views`, `src/worker/views.ts`), each valid for one stamp and one day (next charges and balances depend on today). A list read is one round trip.
 - **Warming:** after a write from the app (in the background, `waitUntil`) and after the cron's bank import, the Worker builds the rows and every list for the new core, so opening the app after new rows came in is still a lookup.
 - **Between requests** a Worker keeps the last projected core per user (`src/core/db/core.ts`): requests that arrive together share one load, and after a write only the change is read. The loaded core is shared, so nothing may change it in place (tests freeze it to check).
-- Bump `READ_MODEL_VERSION` (`src/core/db/stamp.ts`) when a change to projection, report or list code (`views.ts`) changes what they build: every read side is then rebuilt on its next read (saved lists also expire each day).
+- The stamp starts with the package's version (`src/core/db/stamp.ts`), so each release rebuilds every saved answer once, on its next read (saved lists also expire each day).
 
 ## Many users
 

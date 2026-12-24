@@ -4,6 +4,7 @@ import { readLedger, readMonth, readView } from "../src/core/db/read-model";
 import { view, warm } from "../src/worker/views";
 import { buildReport } from "../src/core/report";
 import type { LedgerRow } from "../src/core/types";
+import { version } from "../package.json";
 import { testDb } from "./helpers/pglite";
 
 const row = (importId: string, date: string, amount: number, extra: Partial<LedgerRow> = {}): LedgerRow => ({
@@ -91,6 +92,15 @@ describe("read side (read_rows / read_state)", () => {
 
 describe("saved list reads (read_views)", () => {
   const savedAt = async (name: string) => (await db.query("select built_at::text from read_views where name = $1", [name]))[0]?.built_at;
+
+  it("builds an answer again that another release saved", async () => {
+    const read = (answer: string) => { const s = next(); return readView(s.db, "words", "2026-12-18", async () => answer); };
+    await read("old words");
+    expect(await read("new words")).toBe("old words");
+    const changed = await db.query("update read_views set source = replace(source, $1, '0.0.1') where source like $1 || '|%' returning name", [version]);
+    expect(changed).toHaveLength(1);
+    expect(await read("new words")).toBe("new words");
+  });
 
   it("answers like the live list, builds once per core and day, and again when either moves", async () => {
     let builds = 0;
