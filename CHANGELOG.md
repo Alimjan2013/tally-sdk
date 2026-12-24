@@ -1,5 +1,11 @@
 # @is-ali/tally-sdk
 
+## 0.6.0
+
+### Minor Changes
+
+- Choose your AI provider: `AI_API_KEY`, `AI_BASE_URL` and `AI_MODEL` (was `OPENAI_MODEL`). ([#13](https://github.com/Alimjan2013/tally-sdk/pull/13))
+
 ## 0.5.0
 
 ### Minor Changes
