@@ -1,0 +1,169 @@
+import { describe, expect, it } from "vitest";
+import { createTally, memoryStore } from "../src/index";
+import { cancelled } from "../src/core/places/came-back";
+import { totals, type Line } from "../src/core/places/places";
+import { messageOf, readLines } from "../src/core/places/read";
+import type { Debt } from "../src/core/debts";
+import type { Person } from "../src/core/people";
+import type { Txn } from "../src/core/report";
+import type { Loaded } from "../src/core/view";
+import { DEMO_ACCOUNTS } from "../src/core/demo";
+import { unseen, type CreditLine } from "../src/core/places/credit";
+
+const withRobin = (id: string, date: string, cents: number, paid: Line["paid"] = { cents, currency: "EUR" }): Line => ({
+  id, date, cents, paid, parts: [{ cents, place: { in: "with", who: "Robin" } }],
+});
+const row = (id: string, date: string, amountHome: number, extra: Partial<Txn> = {}): Txn => ({
+  id, date, name: id, account: "Everyday", amountHome, kind: "Spend", category: "Travel", share: 1, needsReview: false, notes: "", matched: false, ...extra,
+});
+const people: Person[] = [
+  { id: "me", name: "Matti", relation: "me", aliases: ["Matti Example"], notes: "", archived: false },
+  { id: "p", name: "Liisa", relation: "partner", aliases: ["Liisa Example"], notes: "", archived: false },
+  { id: "r", name: "Robin", relation: "friend", aliases: [], notes: "", archived: false },
+];
+const debt = (personId: string, txnId: string, kind: Debt["kind"], amount: number): Debt => ({
+  id: `${personId}-${txnId}`, personId, txnId, kind, amount, weight: 1, source: "you", note: "", date: "2026-03-01", name: "", rowAmount: null,
+});
+const loaded = (rows: Txn[], debts: Debt[] = []) => ({ rows, debts, people, things: DEMO_ACCOUNTS.map((a) => ({ id: a.name, type: "account", key: null, name: a.name, data: a, archived: false })), core: { facts: [], judgments: [] }, current: () => undefined }) as unknown as Loaded;
+const sums = (l: Loaded) => {
+  const t = totals(readLines(l));
+  return { earned: t.earned, spent: t.spent, withOthers: Object.fromEntries([...t.withOthers].filter(([, c]) => c)) };
+};
+
+describe("money that went to someone and came back", () => {
+  it("cancels the same amount there and back, the nearest first", () => {
+    expect(cancelled([withRobin("a", "2026-03-01", -5000), withRobin("b", "2026-03-20", -5000), withRobin("c", "2026-03-22", 5000)])).toEqual([["b", "c"]]);
+  });
+
+  it("cancels several payments against one", () => {
+    expect(cancelled([withRobin("a", "2026-03-01", -3000), withRobin("b", "2026-03-02", -2000), withRobin("c", "2026-03-05", 5000)])).toEqual([["a", "b", "c"]]);
+  });
+
+  it("compares what was paid, not what it was worth that day", () => {
+    const dkk = (cents: number) => ({ cents, currency: "DKK" });
+    expect(cancelled([withRobin("a", "2026-03-01", -1000, dkk(-7500)), withRobin("b", "2026-04-01", 1020, dkk(7500))])).toEqual([["a", "b"]]);
+  });
+
+  it("sees a swap of one currency for another within days, not months later", () => {
+    const back = (date: string) => cancelled([withRobin("a", "2026-03-01", -10000), withRobin("b", date, 10100, { cents: 75000, currency: "DKK" })]);
+    expect(back("2026-03-03")).toEqual([["a", "b"]]);
+    expect(back("2026-05-03")).toEqual([]);
+  });
+
+  it("leaves different amounts alone", () => {
+    expect(cancelled([withRobin("a", "2026-03-01", -5000), withRobin("b", "2026-03-02", 4000)])).toEqual([]);
+  });
+});
+
+describe("where the money of a line went", () => {
+  it("puts a split cost partly outside, partly with the person, and takes it back when they pay", () => {
+    const hotel = row("Hotel", "2026-03-01", -90, { share: 2 / 3 });
+    expect(sums(loaded([hotel], [debt("r", "Hotel", "split", 30)]))).toEqual({ earned: 0, spent: 6000, withOthers: { Robin: 3000 } });
+    const back = row("Robin", "2026-03-04", 30, { kind: "Move", to: "person" });
+    expect(sums(loaded([hotel, back], [debt("r", "Hotel", "split", 30), debt("r", "Robin", "repaid", -30)]))).toEqual({ earned: 0, spent: 6000, withOthers: {} });
+  });
+
+  it("keeps money nobody explained with the person, not in what you spent", () => {
+    const l = loaded([row("Robin", "2026-03-01", -50, { kind: "Move", to: "person" })]);
+    expect(sums(l)).toEqual({ earned: 0, spent: 0, withOthers: { Robin: 5000 } });
+    expect(totals(readLines(l)).unexplained.get("Robin")).toBe(5000);
+  });
+
+  it("counts your half of a joint cost, and a cost of only the other owner as theirs", () => {
+    const joint = { account: "Our Home" };
+    expect(sums(loaded([row("Rent", "2026-03-01", -100, { ...joint, share: 0.5 })]))).toEqual({ earned: 0, spent: 5000, withOthers: {} });
+    expect(sums(loaded([row("Card", "2026-03-01", -100, { ...joint, share: 0 })]))).toEqual({ earned: 0, spent: 0, withOthers: { Liisa: 5000 } });
+  });
+
+  it("doesn't count money from the joint account to you as spent: half of it is the other owner's", () => {
+    const out = row("Matti Example", "2026-03-01", -40, { account: "Our Home", share: 0.5 });
+    expect(sums(loaded([out]))).toEqual({ earned: 0, spent: 0, withOthers: { Liisa: -2000 } });
+    // It paid you back for a purchase you had paid whole: your half is what that cost you.
+    expect(sums(loaded([row("Shop", "2026-02-28", -40), out]))).toEqual({ earned: 0, spent: 2000, withOthers: {} });
+  });
+});
+
+describe("a card is someone you owe", () => {
+  const card = (id: string, date: string, cents: number, billed = false): CreditLine => ({ id, date, cents, lender: "Card", billed });
+
+  it("a repayment first pays off what you bought; the rest bought something no bill shows", () => {
+    expect([...unseen([card("shoes", "2026-03-01", 4000), card("paid", "2026-03-20", -10000)], new Map())]).toEqual([["paid", 6000]]);
+  });
+
+  it("counts it against what you owed at the start, and not at all where the card's own bill is in", () => {
+    const lines = [card("paid", "2026-03-20", -10000)];
+    expect(unseen(lines, new Map([["Card", { cents: 10000, from: "2026-01-01" }]])).size).toBe(0);
+    expect(unseen([...lines, card("billed", "2026-03-25", 500, true)], new Map()).size).toBe(0);
+  });
+});
+
+it("tells what a person wrote from what the app fills in", () => {
+  expect(messageOf("转账备注:happy birthday · 微信")).toBe("happy birthday");
+  expect(messageOf("转账备注:微信转账 · 微信 · 零钱")).toBeNull();
+  expect(messageOf("")).toBeNull();
+});
+
+describe("the question at the close of a month", () => {
+  async function start(today = "2026-12-22") {
+    const tally = createTally({ store: memoryStore(), today: () => today });
+    await tally.tell({ accounts: [{ name: "Main" }], rules: [{ id: "robin", when: { name: "robin|sam" }, then: { kind: "Move", to: "person" } }] });
+    const add = async (date: string, name: string, amount: number) => (await tally.rows.add({ account: "Main", date, name, amount })).id;
+    const ids = [await add("2026-10-05", "Robin", -80), await add("2026-11-05", "Robin", 30), await add("2026-12-05", "Robin", -500), await add("2026-11-07", "Sam", -5)];
+    await tally.run();
+    return { tally, ids, add };
+  }
+  const october = async (tally: ReturnType<typeof createTally>) => (await tally.places.months()).find((m) => m.month === "2026-10");
+
+  it("asks one difference for each person, of the months that are over, and nothing small", async () => {
+    const { tally, ids } = await start();
+    const v = await tally.places.list();
+    expect(v.questions).toEqual([{ who: "Robin", amount: 50, ids: ids.slice(0, 2), from: "2026-10-05", to: "2026-11-05" }]);
+    expect(v.people.map((p) => [p.who, p.amount])).toEqual([["Robin", 550], ["Sam", 5]]);
+    expect(v.total).toBe(555);
+  });
+
+  it("an answer counts from then on, and can be taken back", async () => {
+    const { tally, ids } = await start();
+    const asked = await tally.places.list();
+    expect(await october(tally)).toEqual({ month: "2026-10", earned: 0, spent: 0 });
+    const { batch } = await tally.places.answer(ids.slice(0, 2), { as: "spent", category: "Fun" });
+    expect(await october(tally)).toEqual({ month: "2026-10", earned: 0, spent: 80 });
+    const robin = (await tally.places.list()).people.find((p) => p.who === "Robin")!;
+    expect(robin).toMatchObject({ amount: 500, entries: [{ amount: 500, as: null }, { amount: 0, line: 30, as: { category: "Fun", income: false } }, { amount: 0, line: -80, why: "said" }] });
+    const { batch: off } = await tally.places.answer([ids[0]!], { as: "unsaid" });
+    expect(await october(tally)).toEqual({ month: "2026-10", earned: 0, spent: 0 });
+    await tally.places.undo(off);
+    await tally.places.undo(batch);
+    expect(await tally.places.list()).toEqual(asked);
+    await expect(tally.places.undo(batch)).rejects.toThrow("No such answer");
+  });
+
+  it("owed stays with them and isn't asked again; later is asked next month", async () => {
+    const { tally, ids } = await start();
+    await tally.places.answer(ids.slice(0, 2), { as: "later" });
+    expect((await tally.places.list()).questions).toEqual([]);
+    const { tally: next, ids: again } = await start("2027-01-02");
+    await next.places.answer(again.slice(0, 3), { as: "owed" });
+    const v = await next.places.list();
+    expect([v.questions, v.people[0]!.amount]).toEqual([[], 550]);
+  });
+
+  it("hints when all that is open with two names cancels out, and asks about them once", async () => {
+    const { tally, ids, add } = await start();
+    await tally.places.answer(ids.slice(1, 3), { as: "mine" });
+    await add("2026-11-10", "Sam", 80);
+    await tally.run();
+    const v = await tally.places.list();
+    expect([v.same, v.questions.map((q) => q.who)]).toEqual([[{ a: "Robin", b: "Sam" }], ["Robin"]]);
+    await add("2026-11-12", "Sam", 40);
+    await tally.run();
+    expect((await tally.places.list()).same).toEqual([]);
+  });
+
+  it("refuses payments that aren't there and answers that say nothing", async () => {
+    const { tally, ids } = await start();
+    await expect(tally.places.answer(["nope"], { as: "owed" })).rejects.toThrow("No such payment");
+    await expect(tally.places.answer(ids, { as: "spent", category: "" })).rejects.toThrow("Choose a category");
+    await expect(tally.places.answer(ids, { as: "with", personId: "nope" })).rejects.toThrow("No such person");
+  });
+});

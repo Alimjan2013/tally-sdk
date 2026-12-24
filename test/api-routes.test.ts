@@ -19,7 +19,7 @@ const req = (who: { headers: Record<string, string> }, init: RequestInit = {}) =
 
 describe("api routes (demo account)", () => {
   const month = new Date().toISOString().slice(0, 7);
-  const gets = ["/auth-config", "/me", "/bank", "/ledger", "/groups", "/balances", "/sources", "/accounts", "/rules", "/inbox", "/alerts", "/subscriptions", "/net-worth", "/reports", `/reports/${month}`, `/reports/${month}/csv`, "/people", "/trips", "/receipts/status"];
+  const gets = ["/auth-config", "/me", "/bank", "/ledger", "/groups", "/balances", "/sources", "/accounts", "/rules", "/inbox", "/alerts", "/subscriptions", "/net-worth", "/reports", `/reports/${month}`, `/reports/${month}/csv`, "/people", "/places", "/trips", "/receipts/status"];
   beforeAll(async () => {
     h.db = await testDb();
     await linkLogin(h.db.root, "auth-owner", OWNER_ID);

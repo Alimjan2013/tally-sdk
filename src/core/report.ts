@@ -1,4 +1,4 @@
-import { daysBetween, addMonth, shareCents, toCents, fromCents } from "./util";
+import { daysBetween, addMonth, shareCents, toCents, fromCents, halfEven } from "./util";
 import { isJoint, type AccountDef } from "./accounts";
 import type { About } from "./rule-engine";
 import { PERSON, type Account, type Kind } from "./types";
@@ -77,6 +77,8 @@ type KindOf = Pick<Txn, "kind" | "amountHome"> & { account?: Account | null; to?
 export const isExpense = (t: KindOf) => t.kind === "Spend" && (t.amountHome ?? 0) <= 0;
 /** Money back: a refund, or someone paying you back. A Spend row with money in. */
 export const isPayback = (t: KindOf) => t.kind === "Spend" && (t.amountHome ?? 0) > 0;
+/** Money that is still yours or with a person: never spending or income. */
+export const isMove = (t: KindOf) => t.kind === "Move";
 /**
  * A Move's `to` says where the money went when that isn't another imported row:
  *  - nothing: a transfer between your own imported accounts (matching finds the other side);
@@ -182,14 +184,6 @@ export interface CategoryPart {
   category: string;
   /** Your share, signed: spending is negative, money paid back is positive. */
   amount: number;
-}
-
-/** Nearest whole number; exactly half goes to the even one. */
-function halfEven(x: number): number {
-  const f = Math.floor(x);
-  const d = x - f;
-  if (Math.abs(d - 0.5) < 1e-9) return f % 2 === 0 ? f : f + 1;
-  return Math.round(x);
 }
 
 const UNCATEGORISED = "Uncategorised";

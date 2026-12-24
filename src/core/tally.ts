@@ -27,6 +27,7 @@ import { rowOps } from "./ops/rows";
 import { receiptOps } from "./ops/receipts";
 import { balanceOps } from "./ops/balances";
 import { settingsOps } from "./ops/settings";
+import { placeOps } from "./ops/places";
 import { debtOps } from "./ops/debts";
 import { decisionOps } from "./ops/decisions";
 import { createPerson, listPeople, loadJoint, updatePerson, type Person, type PersonInput } from "./people";
@@ -250,6 +251,11 @@ export function createTally(o: TallyOptions) {
       /** They won't pay (part of) it back: a deposit returned short, a part you let go. It becomes your cost on the row you paid it from. */
       writeOff: debt.writeOff,
     },
+    /**
+     * Money that is with other people. `list()` says who has it, what is behind it and the questions of last month's close
+     * (one difference for each person); `answer(ids, …)` settles payments and gives the `batch` for `undo`.
+     */
+    places: placeOps(io, async () => (await ctx()).today),
     /** Trips: a name and dates over rows; split every cost of a trip at once. */
     trips: {
       list: (debts?: Debt[], people?: Person[]) => listTrips(io, debts, people),
