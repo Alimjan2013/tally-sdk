@@ -37,6 +37,8 @@ export interface LedgerRow {
   about?: About;
   /** The card or balance that paid, when the file says so (a wallet's bill pays with several). */
   paidWith?: string;
+  /** What was bought, in the shop's words, when the file says it. The model step sends it to the model, so never a name, a message or a number that points to someone. */
+  item?: string;
   /** Decided by one of your merchant rules (not the importer's own rules). */
   byRule?: boolean;
 }
