@@ -3,7 +3,7 @@
  * then by asking a model (an `Asker`, e.g. aiAsker in engine/engine.ts) about merchants it hasn't seen. Applied at
  * >= 90% sure; otherwise the guess is saved as a suggestion and the row stays in the Inbox.
  */
-import { namesOf } from "../mask";
+import { privateNames } from "../everyone";
 import type { Change } from "../store";
 import { judgeFields, type Loaded } from "../view";
 import { setRow } from "../row-change";
@@ -147,7 +147,7 @@ export async function modelStep(l: Loaded, ctx: Pick<StepContext, "id" | "today"
         const list = (examples[r.category] ??= []);
         if (k && !list.includes(k) && list.length < 6) list.push(k);
       }
-    const names = namesOf(l.people);
+    const names = privateNames(l);
     try {
       for (let i = 0; i < toModel.length; i += 30) {
         const batch = toModel.slice(i, i + 30);

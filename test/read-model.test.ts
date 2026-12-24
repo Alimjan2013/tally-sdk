@@ -145,6 +145,6 @@ describe("saved list reads (read_views)", () => {
     await warm(s); // e.g. warmSoon's second pass, on the same store
     const t = next();
     expect((await readMonth(t.db, t, "2026-12")).rows.map((r) => r.name)).toContain("Shop g");
-    expect((await view(next(), "people")).unassigned).toBeDefined();
+    expect((await view(next(), "people")).people).toBeDefined();
   });
 });

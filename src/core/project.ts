@@ -11,6 +11,7 @@
  */
 import type { Snapshot } from "./balances";
 import type { Debt, DebtKind } from "./debts";
+import { peopleOf } from "./merged";
 import type { Person } from "./people";
 import type { Txn } from "./report";
 import type { Kind } from "./types";
@@ -240,9 +241,5 @@ export function project({ facts, judgments, things }: Core): State {
       };
     });
 
-  const people: Person[] = things
-    .filter((t) => t.type === "person")
-    .map((t) => ({ id: t.id, name: t.name, relation: t.data.relation, aliases: t.data.aliases ?? [], notes: t.data.notes ?? "", archived: t.archived }));
-
-  return { rows, documents, snapshots, debts, people };
+  return { rows, documents, snapshots, debts, people: peopleOf(things) };
 }

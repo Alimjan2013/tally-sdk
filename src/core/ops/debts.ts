@@ -1,5 +1,6 @@
 /** What people owe you, on the database: splits, repayments, manual entries (see core/debts.ts). */
 import { r2 } from "../util";
+import { withPeople } from "../everyone";
 import type { Ledger, Loaded } from "../view";
 import { judgeFields, undoBatch, undoJudgment } from "../view";
 import { setRow } from "../row-change";
@@ -66,7 +67,7 @@ export function debtOps(io: Ledger) {
    * show only what it cost you. `before` is what it was: split the row with that to undo it.
    */
   async function splitRow(txnId: string, input: SplitInput) {
-    const l = await io.load();
+    const l = await withPeople(io, input.people.map((x) => x.personId));
     const { share, parts, changes } = splitChanges(l, txnId, input);
     const before = splitNow(l, txnId);
     await io.write(changes);
@@ -87,7 +88,7 @@ export function debtOps(io: Ledger) {
    * One decision: taking the entry back puts the row back as it was.
    */
   async function assignRow(txnId: string, personId: string, source: "you" | "auto" = "you") {
-    const l = await io.load();
+    const l = await withPeople(io, [personId]);
     if (inSharedEvent(l, txnId)) throw new Error(IN_EVENT);
     const t = l.rows.find((r) => r.id === txnId);
     if (!t || t.amountHome == null || t.amountHome === 0) throw new Error("No such row.");
@@ -113,7 +114,7 @@ export function debtOps(io: Ledger) {
   /** Write down something owed with no bank row (amount > 0: they owe you; < 0: you owe them). */
   async function addManual(personId: string, amount: number, note: string) {
     if (!Number.isFinite(amount) || !r2(amount)) throw new Error("Give an amount: above 0 when they owe you, below 0 when you owe them.");
-    if (!(await io.load()).people.some((p) => p.id === personId)) throw new Error("No such person.");
+    if (!(await withPeople(io, [personId])).people.some((p) => p.id === personId)) throw new Error("No such person.");
     const batch = crypto.randomUUID();
     await io.write([debtJudgment(personId, { kind: "manual", amount: r2(amount), note }, "you", batch)]);
     return { id: debtIdOf(await io.load(), batch)! };
@@ -194,7 +195,7 @@ export function debtOps(io: Ledger) {
    * each row had: `splitRow(id, split)` for each puts it back.
    */
   async function splitTrip(tripId: string, input: SplitInput) {
-    const l = await io.load();
+    const l = await withPeople(io, input.people.map((x) => x.personId));
     const rows = l.rows.filter((t) => t.trip === tripId && t.kind === "Spend" && (t.amountHome ?? 0) < 0).sort((a, b) => a.date.localeCompare(b.date));
     const changes = rows.flatMap((r) => {
       try {

@@ -114,10 +114,7 @@ route(groupRoutes, "patch", "/events/:id/members/:mid", {
   const id = c.req.param("id")!;
   const mid = c.req.param("mid")!;
   const db = await ownerEvent(c, id);
-  if (input.personId) {
-    const [p] = await db.query("select 1 from things where id = $1 and type = 'person'", [input.personId]);
-    if (!p) throw new GroupError("No such person.");
-  }
+  if (input.personId && !(await neonStore(db).people.get(input.personId))) throw new GroupError("No such person.");
   if (input.name !== undefined) await renameMember(db, id, mid, input.name, await ownerMember(db, id));
   if (input.personId !== undefined || input.left !== undefined) await setMember(db, id, mid, { personId: input.personId, left: input.left });
   return { ok: true };

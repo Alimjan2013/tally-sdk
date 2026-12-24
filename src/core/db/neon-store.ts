@@ -3,7 +3,6 @@
  * shares one read of the core), plus what only the Worker has: the database handle and AI receipt reading.
  */
 import type { AiOptions } from "../ai";
-import { namesOf } from "../mask";
 import { autoReceiptWith, type AutoOptions, type AutoResult, type ReceiptInput } from "../receipts";
 import { createTally } from "../tally";
 import type { Db } from "./client";
@@ -25,7 +24,7 @@ export function neonStore(db: Db, opts: NeonStoreOptions = {}) {
     fetch: opts.fetch,
     /** True when `id` looks like a row id (uuid). */
     isId: (id: string) => UUID.test(id),
-    autoReceipt: (ai: AiOptions, input: ReceiptInput, o?: AutoOptions): Promise<AutoResult> => autoReceiptWith(store, { names: async () => namesOf(await store.people.list()), ...ai }, input, o),
+    autoReceipt: (ai: AiOptions, input: ReceiptInput, o?: AutoOptions): Promise<AutoResult> => autoReceiptWith(store, { names: () => store.people.names(), ...ai }, input, o),
   };
   return store;
 }

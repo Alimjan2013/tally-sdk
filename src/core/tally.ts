@@ -30,7 +30,8 @@ import { settingsOps } from "./ops/settings";
 import { placeOps } from "./ops/places";
 import { debtOps } from "./ops/debts";
 import { decisionOps } from "./ops/decisions";
-import { createPerson, listPeople, loadJoint, updatePerson, type Person, type PersonInput } from "./people";
+import { privateNames, withPeople } from "./everyone";
+import { createPerson, listPeople, loadJoint, mergePeople, splitPerson, updatePerson, type Person, type PersonInput } from "./people";
 import { createTrip, deleteTrip, listTrips, tagRows, updateTrip, type TripInput } from "./trips";
 import { balances, type Debt } from "./debts";
 import { summarizeSubscriptions } from "./subscriptions";
@@ -230,11 +231,18 @@ export function createTally(o: TallyOptions) {
     },
     /** Account balances: today's summary, snapshots you or a statement gave, and the history. */
     balances: { summary: balance.loadBalances, addSnapshot: balance.addSnapshot, archiveSnapshot: balance.archiveSnapshot, fromStatement: balance.saveStatementBalances, history: balance.balanceHistory },
-    /** People you share money with, and the joint account split. */
+    /** Everyone you share money with: who you told tally about and who the bank names. And the joint account split. */
     people: {
       list: () => listPeople(io),
       create: (input: PersonInput) => createPerson(io, input),
       update: (id: string, input: PersonInput) => updatePerson(io, id, input),
+      /** Says two of them are one person; `split(id)` takes it back. */
+      merge: (id: string, into: string) => mergePeople(io, id, into),
+      split: (id: string) => splitPerson(io, id),
+      /** Someone from `list()`, written down if only the bank named them until now. */
+      get: async (id: string) => (await withPeople(io, [id])).people.find((p) => p.id === id) ?? null,
+      /** Every name to keep out of what a model reads. */
+      names: async () => privateNames(await io.load()),
       joint: (months?: number) => loadJoint(io, months),
     },
     /**

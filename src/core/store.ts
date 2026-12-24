@@ -142,7 +142,7 @@ export function memoryStore(seed: Partial<Core> = {}, o: { now?: () => Date; id?
       }
       case "setThing": {
         const t = c.things.find((x) => x.id === ch.id);
-        if (t) Object.assign(t, copy(ch.set));
+        if (t) Object.assign(t, copy(Object.fromEntries(Object.entries(ch.set).filter(([, v]) => v !== undefined))));
         return;
       }
       case "removeThing":

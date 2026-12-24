@@ -5,7 +5,6 @@
  * `warm` builds them ahead (after the cron's import, and after a write from the app), so the next open is a
  * lookup even right after new rows came in.
  */
-import { load } from "../core/db/core";
 import { freshen, readView } from "../core/db/read-model";
 import type { NeonStore } from "../core/db/neon-store";
 import { loadSubscriptions } from "../core/db/reports";
@@ -52,13 +51,8 @@ const builders = {
   },
   async people(store: NeonStore) {
     const [people, debts] = await Promise.all([store.people.list(), store.debts.list()]);
-    const [trips, joint, l] = await Promise.all([store.trips.list(debts, people), store.people.joint(), load(store.db)]);
-    const named = new Set(debts.map((d) => d.txnId));
-    const unassigned = l.rows
-      .filter((t) => t.kind === "Move" && t.to === "person" && !named.has(t.id) && !l.current("fact", t.id, "shared")?.value)
-      .slice(0, 50)
-      .map(({ id, date, name, amountHome }) => ({ id, date, name, amountHome }));
-    return { people, balances: balances(people, debts), unassigned, trips, joint };
+    const [trips, joint] = await Promise.all([store.trips.list(debts, people), store.people.joint()]);
+    return { people, balances: balances(people, debts), trips, joint };
   },
 } satisfies Record<string, (store: NeonStore, day: string) => Promise<unknown>>;
 

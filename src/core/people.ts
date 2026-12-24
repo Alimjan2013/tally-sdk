@@ -7,7 +7,8 @@
  */
 import { r2 } from "./util";
 import { defineEntity, f } from "./entity";
-import type { Ledger } from "./view";
+import { bankPeople, notAPerson, withPeople } from "./everyone";
+import { thingUpdate, type Ledger } from "./view";
 import { isTransfer, type Txn } from "./report";
 import { isJoint, type AccountDef } from "./accounts";
 import { accountsFrom } from "./know";
@@ -25,6 +26,8 @@ export interface Person {
   aliases: string[];
   notes: string;
   archived: boolean;
+  /** Other people you said are the same one. Their bank names are in `aliases` too. */
+  also?: { id: string; name: string; aliases: string[] }[];
 }
 
 // ---------- Neon ----------
@@ -63,14 +66,43 @@ export async function createPerson(io: Ledger, input: PersonInput): Promise<Pers
 }
 
 export async function updatePerson(io: Ledger, id: string, input: PersonInput): Promise<Person> {
+  const p = (await withPeople(io, [id])).people.find((x) => x.id === id);
   await nameIsFree(io, input.name, id);
-  return person.update(io, id, input);
+  // The names of someone merged into them stay with that one, for when they are split again.
+  const theirs = new Set(p?.also?.flatMap((x) => [x.name, ...x.aliases]));
+  await person.update(io, id, input.aliases ? { ...input, aliases: input.aliases.filter((a) => !theirs.has(a)) } : input);
+  return (await io.load()).people.find((x) => x.id === id)!;
+}
+
+/**
+ * Says two people are one: `id` goes into `into`, with everything between you and them. A partner always stays, since
+ * the joint account hangs on them. `splitPerson(id)` takes it back.
+ */
+export async function mergePeople(io: Ledger, id: string, into: string): Promise<{ id: string; into: string }> {
+  const l = await withPeople(io, [id, into]);
+  const [a, b] = [id, into].map((x) => l.people.find((p) => p.id === x));
+  if (!a || !b) throw new Error("No such person.");
+  if (a === b) throw new Error("That is the same person already.");
+  if (a.relation === "me" || b.relation === "me") throw new Error("You can't be merged with someone else.");
+  const [gone, stays] = a.relation === "partner" ? [b, a] : [a, b];
+  await io.write([thingUpdate(gone.id, { data: { ...l.things.find((t) => t.id === gone.id)!.data, into: stays.id } })]);
+  return { id: gone.id, into: stays.id };
+}
+
+/** Takes someone out of the person they were merged into: their own name and payments again. */
+export async function splitPerson(io: Ledger, id: string): Promise<void> {
+  const t = (await io.load()).things.find((x) => x.type === "person" && x.id === id);
+  if (!t?.data.into) throw new Error("Nobody to split off.");
+  const { into: _into, ...data } = t.data;
+  await io.write([thingUpdate(id, { data })]);
 }
 
 const ORDER = ["me", "partner", "family", "friend", "other"];
 
+/** Everyone you share money with: the people you told tally about first, then who the bank names. */
 export async function listPeople(io: Ledger): Promise<Person[]> {
-  return (await person.list(io)).sort((a, b) => +a.archived - +b.archived || ORDER.indexOf(a.relation) - ORDER.indexOf(b.relation) || a.name.localeCompare(b.name));
+  const l = await io.load();
+  return [...l.people, ...bankPeople(l).filter((p) => !notAPerson(p.name))].sort((a, b) => +a.archived - +b.archived || ORDER.indexOf(a.relation) - ORDER.indexOf(b.relation) || a.name.localeCompare(b.name));
 }
 
 // ---------- the joint account ----------
