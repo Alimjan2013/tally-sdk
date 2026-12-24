@@ -8,10 +8,10 @@ Nothing personal is in the code. Accounts, people, merchants, categories and rul
 
 ```jsonc
 // package.json of your app
-"dependencies": { "@is-ali/tally-sdk": "github:Alimjan2013/tally-sdk#<commit>" }
+"dependencies": { "@is-ali/tally-sdk": "github:Alimjan2013/tally-sdk#v0.1.0" }
 ```
 
-Not on npm yet. Pin a commit (or a tag, once there are tags); `main` can change at any time.
+Not on npm yet. Pin a [release](https://github.com/Alimjan2013/tally-sdk/releases); `main` can change at any time.
 
 ### Quick start: bank CSVs to a monthly report
 
@@ -368,7 +368,7 @@ bun run fallow        # dead code, duplication, complexity
 
 ## Releases
 
-The tally app pins one commit of this repo and moves to a newer one in its own pull request, so a change here reaches the live app only when that PR merges.
+What changed in each version: [CHANGELOG.md](CHANGELOG.md). How a version is made: [docs/releasing.md](docs/releasing.md). An app pins one version and moves to a newer one in its own pull request, so a change here reaches it only when that merges.
 
 ## License
 
