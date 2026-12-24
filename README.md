@@ -16,11 +16,11 @@ It is a TypeScript library with no UI: use it in a script, an agent or your own 
 
 ## Install
 
-Not on npm yet: pin a commit, because `main` can change at any time.
+Not on npm yet: pin a [release](https://github.com/Alimjan2013/tally-sdk/releases), because `main` can change at any time.
 
 ```jsonc
 // package.json
-"dependencies": { "@is-ali/tally-sdk": "github:Alimjan2013/tally-sdk#<commit>" }
+"dependencies": { "@is-ali/tally-sdk": "github:Alimjan2013/tally-sdk#v0.1.0" }
 ```
 
 It ships TypeScript source, so it needs something that reads TypeScript: Bun, Vite, Wrangler, tsx, or [Next.js with one setting](docs/guide.md#nextjs).
@@ -112,7 +112,7 @@ Anything else is internal and can change in any commit.
 
 ## Releases
 
-The tally app pins one commit of this repo and moves to a newer one in its own pull request, so a change here reaches the live app only when that PR merges.
+What changed in each version: [CHANGELOG.md](CHANGELOG.md). How a version is made: [docs/releasing.md](docs/releasing.md). An app pins one version and moves to a newer one in its own pull request, so a change here reaches it only when that merges.
 
 ## License
 
