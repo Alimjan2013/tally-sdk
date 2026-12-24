@@ -1,0 +1,82 @@
+name: Release
+
+# How releases work: docs/releasing.md
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+# Runs never overlap, and a release in progress is never cancelled.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  # A version on main without a tag is released, whether or not newer changesets are waiting.
+  release:
+    if: github.repository == 'Alimjan2013/tally-sdk'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # with the tags
+          persist-credentials: false
+      - id: version
+        run: |
+          version=$(jq -r .version package.json)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "v$version is already released."
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.version.outputs.new
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - if: steps.version.outputs.new
+        run: bun install --frozen-lockfile && bun run typecheck && bun run test
+      - if: steps.version.outputs.new
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          awk -v heading="## $VERSION" '$0 == heading { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::CHANGELOG.md has no section for $VERSION"
+            exit 1
+          fi
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" --notes-file notes.md
+
+  pull-request:
+    if: github.repository == 'Alimjan2013/tally-sdk'
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the changelog names the commit that added each changeset
+          persist-credentials: false
+      - id: changesets
+        run: |
+          if ls .changeset/*.md | grep -qv README.md; then echo "waiting=true" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.changesets.outputs.waiting
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - if: steps.changesets.outputs.waiting
+        run: bun install --frozen-lockfile
+      - if: steps.changesets.outputs.waiting
+        uses: changesets/action/version@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        with:
+          commit-message: "Release"
+          pr-title: "Release"
