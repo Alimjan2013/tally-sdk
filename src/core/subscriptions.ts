@@ -7,7 +7,7 @@
  * when your share changed.
  */
 import { DAY, addMonth, daysBefore, daysBetween, r2 } from "./util";
-import { bankText, mainPayments, merchantKey, myAmount, NO_TAGS, sameMerchantKey, YEAR_AND_A_MONTH, type CategoryTags, type Txn } from "./report";
+import { bankText, mainPayments, merchantKey, myAmount, NO_TAGS, sameMerchantKey, YEAR_AND_A_MONTH, atLeastHalf, type CategoryTags, type Txn } from "./report";
 
 /** A row of the recurring table (tally.recurring.list). */
 export interface RecurringLike {
@@ -105,10 +105,11 @@ export const priceMoved = (a: number, b: number) => Math.abs(a - b) > Math.max(0
 
 /**
  * The rows that are charges of this payment: expenses whose bank text has its merchant key. A shop that also
- * charges small extras (rent and a water bill) counts only the payments near `price` or above.
+ * charges small extras (rent and a water bill) counts only the payments near `price` or above; for a yearly payment one extra is enough.
  */
-export function chargesOf(rows: Txn[], merchant: string, price?: number): Charge[] {
-  return mainPayments(rowsOf(rows, merchant), (t) => -t.amountHome!, price).map((t) => ({ id: t.id, date: t.date, price: r2(-t.amountHome!), mine: r2(-myAmount(t)), account: t.account }));
+export function chargesOf(rows: Txn[], merchant: string, price?: number, every: "month" | "year" = "month"): Charge[] {
+  const main = every === "year" ? atLeastHalf : mainPayments;
+  return main(rowsOf(rows, merchant), (t) => -t.amountHome!, price).map((t) => ({ id: t.id, date: t.date, price: r2(-t.amountHome!), mine: r2(-myAmount(t)), account: t.account }));
 }
 const rowsOf = (rows: Txn[], merchant: string) =>
   rows.filter((t) => t.kind === "Spend" && t.amountHome != null && t.amountHome < 0 && merchantKey(bankText(t)) === merchant).sort((a, b) => a.date.localeCompare(b.date));
@@ -144,7 +145,7 @@ export function buildSubscription(r: RecurringLike, all: Txn[], today: string, t
   const rows = all.filter((t) => t.date >= from);
   // A category kept apart has its own place in every report; it is not a subscription.
   if (r.status === "dismissed" || (r.category && tags.apart.includes(r.category))) return null;
-  const charges = chargesOf(rows, r.merchant, r.amount);
+  const charges = chargesOf(rows, r.merchant, r.amount, every);
   const last = charges.at(-1);
   const lastDate = last?.date ?? r.lastDate;
   const price = last?.price ?? r.amount;

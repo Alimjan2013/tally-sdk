@@ -198,9 +198,20 @@ describe("subscriptions", () => {
       expect(await tally.recurring.summary()).toMatchObject({ yearlyTotal: 0, upcoming: [], quiet: [{ name: "Domain Registry", nextDate: null }] });
     });
 
+    it("a small extra bought there doesn't take its place or end it", async () => {
+      const { tally } = await found(paid("2024-06-10"), paid("2025-06-10"));
+      await tally.import([paid("2025-09-01", 8)]);
+      await tally.run();
+      expect(await tally.recurring.summary()).toMatchObject({ items: [{ charge: 60, lastDate: "2025-06-10", quiet: true, priceChanges: [] }] });
+      await tally.import([paid("2026-06-11", 66)]);
+      await tally.run();
+      expect(await tally.recurring.summary()).toMatchObject({ items: [{ charge: 66, nextDate: "2027-06-11", quiet: false }] });
+      expect(await tally.recurring.list()).toMatchObject([{ amount: 66, nextDate: "2027-06-11" }]);
+    });
+
     it("a shop you also pay in between, or a visit at another price, is no yearly payment", async () => {
       expect((await found(paid("2025-12-10"), paid("2026-05-02"), paid("2026-12-10"))).list).toEqual([]);
-      expect((await found(paid("2025-12-10"), paid("2026-12-10", 90))).list).toEqual([]);
+      expect((await found(paid("2025-12-10"), paid("2026-12-10", 73))).list).toEqual([]);
       expect((await found(paid("2026-12-10"))).list).toEqual([]);
     });
   });

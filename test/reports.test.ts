@@ -3,10 +3,10 @@ import { DEMO_ACCOUNTS as ACC } from "../src/core/demo";
 import type { BalanceRow, Snapshot } from "../src/core/balances";
 import { neonStore } from "../src/core/db/neon-store";
 import { listMonthlyReports, loadSubscriptions, loadWorth, makeMonthlyReport, monthlyReportCron, recordNetWorth } from "../src/core/db/reports";
-import { buildMonthlyReport, forecastMonth, usualMonths, reportCsv } from "../src/core/monthly-report";
+import { buildMonthlyReport, forecastMonth, monthEnd, usualMonths, reportCsv } from "../src/core/monthly-report";
 import { balanceOn, worthSeries } from "../src/core/networth";
 import { buildReport, type Txn } from "../src/core/report";
-import { addMonth } from "../src/core/util";
+import { addDays, addMonth } from "../src/core/util";
 import { nextChargeFrom, summarizeSubscriptions, type RecurringLike } from "../src/core/subscriptions";
 import type { LedgerRow } from "../src/core/types";
 import { testDb } from "./helpers/pglite";
@@ -166,6 +166,18 @@ describe("forecast and monthly report", () => {
     const quiet = [txn("x", "2026-08-02", 5, "Old", { kind: "Move", to: "" })];
     const months = buildReport([...rows, ...quiet]).months;
     expect(usualMonths(months, "2026-11").map((m) => m.month)).toEqual(["2026-09", "2026-10"]);
+  });
+
+  it("a yearly payment that stopped is told in exactly one month, whatever day it was last paid", () => {
+    const months = Array.from({ length: 18 }, (_, i) => addMonth("2025-12-01", i).slice(0, 7));
+    const told = (last: string) =>
+      months.filter((month) => {
+        const paid = [txn("a", addMonth(last, -12), -60, "Domain"), txn("b", last, -60, "Domain")];
+        const { items } = summarizeSubscriptions([rec("domain", { every: "year", amount: 60 })], paid, monthEnd(month));
+        return buildMonthlyReport({ month, rows: paid, subscriptions: items, netWorth: null, today: "2027-12-01" }).subscriptions.stopped.length;
+      });
+    const days = Array.from({ length: 365 }, (_, i) => addDays("2025-01-01", i));
+    expect(days.filter((d) => told(d).length !== 1)).toEqual([]);
   });
 
   it("tells the month against your usual, with net costs", () => {

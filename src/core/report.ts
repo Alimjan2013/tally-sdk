@@ -376,8 +376,11 @@ const NOT_A_PERSON = /^(oy|oyj|ab|ry|ky|tmi|ltd|inc|gmbh|as|aps|cafe|kahvila|rav
  */
 export function mainPayments<T extends { date: string }>(list: T[], amountOf: (t: T) => number, price = Math.max(0, ...list.map(amountOf))): T[] {
   if (list.length <= new Set(list.map((t) => monthOf(t.date))).size + 1) return list;
-  return list.filter((t) => amountOf(t) >= price / 2);
+  return atLeastHalf(list, amountOf, price);
 }
+
+/** Those of at least half of `price`, the highest one if left out. */
+export const atLeastHalf = <T>(list: T[], amountOf: (t: T) => number, price = Math.max(0, ...list.map(amountOf))): T[] => list.filter((t) => amountOf(t) >= price / 2);
 
 export interface RecurringFound {
   every: "month" | "year";
@@ -457,10 +460,12 @@ export const YEAR_AND_A_MONTH = 395;
  */
 export function findYearly(rows: Txn[], today: string, tags: CategoryTags = NO_TAGS, known: ReadonlySet<string> = new Set()): RecurringFound[] {
   const out: RecurringFound[] = [];
-  for (const [merchant, list] of costsByMerchant(rows, tags)) {
+  for (const [merchant, paid] of costsByMerchant(rows, tags)) {
+    // Once found, a small extra bought there in between doesn't end it.
+    const list = known.has(merchant) ? atLeastHalf(paid, (r) => Math.abs(r.amountHome!)) : paid;
     if (list.length < 2 || gapsOf(list).some((g) => g < 350 || g > 380)) continue;
     const amounts = list.map((r) => Math.abs(r.amountHome!));
-    const alike = list.length > 2 || known.has(merchant) ? amounts.every((a, i) => !i || (a < amounts[i - 1]! * 2 && a > amounts[i - 1]! / 2)) : steady(amounts);
+    const alike = list.length > 2 || known.has(merchant) ? amounts.every((a, i) => !i || (a < amounts[i - 1]! * 2 && a > amounts[i - 1]! / 2)) : Math.abs(amounts[1]! - amounts[0]!) <= amounts[0]! * 0.1;
     if (!alike || daysBetween(list.at(-1)!.date, today) > YEAR_AND_A_MONTH) continue;
     out.push(foundOf(merchant, list, "year"));
   }

@@ -5,8 +5,8 @@
  * Every number is your net cost: bank amount × your share, minus what was paid back to you.
  */
 import { about, DEFAULT_CURRENCY, formatMoney } from "./currency";
-import { dayOf, r2 } from "./util";
-import { bankText, buildReport, isExpense, merchantKey, myAmount, NO_TAGS, type CategoryTags, type MonthReport, type ReportKnow, type Txn } from "./report";
+import { addDays, dayOf, r2 } from "./util";
+import { bankText, buildReport, isExpense, merchantKey, myAmount, NO_TAGS, type CategoryTags, type MonthReport, type ReportKnow, type Txn, YEAR_AND_A_MONTH } from "./report";
 import type { Subscription } from "./subscriptions";
 
 const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
@@ -133,7 +133,7 @@ export interface MonthlyReport {
     monthly: number;
     yearly: number;
     count: number;
-    started: { name: string; date: string; amount: number; every: "month" | "year" }[];
+    started: { name: string; date: string; amount: number; /** Missing in a report saved before yearly ones were found. */ every?: "month" | "year" }[];
     priceChanges: { name: string; date: string; from: number; to: number }[];
     stopped: { name: string; lastDate: string; amount: number }[];
   };
@@ -220,10 +220,11 @@ export function buildMonthlyReport({ month, rows, subscriptions, netWorth, today
   const started = subscriptions.filter((s) => s.firstDate?.startsWith(month)).map((s) => ({ name: s.name, date: s.firstDate!, amount: s.charge, every: s.every }));
   const priceChanges = subscriptions.flatMap((s) => s.priceChanges.filter((p) => p.date.startsWith(month)).map((p) => ({ name: s.name, ...p })));
   const before = addMonths(month, -2);
-  // The last month it was charged as if monthly: a yearly one is missed a year later, not the month after.
-  const lastMonth = (s: Subscription) => (s.every === "year" ? addMonths(s.lastDate!.slice(0, 7), 11) : s.lastDate!.slice(0, 7));
+  // A yearly one is told in the month it goes quiet; a monthly one when its last charge was in the two months before.
+  const justStopped = (s: Subscription, last: string) =>
+    s.every === "year" ? addDays(last, YEAR_AND_A_MONTH + 1).startsWith(month) : last.slice(0, 7) >= before && last.slice(0, 7) < month;
   const stopped = subscriptions
-    .filter((s) => s.quiet && s.lastDate && lastMonth(s) >= before && lastMonth(s) < month)
+    .filter((s) => s.quiet && s.lastDate && justStopped(s, s.lastDate))
     .map((s) => ({ name: s.name, lastDate: s.lastDate!, amount: s.charge }));
 
   const totals = {
