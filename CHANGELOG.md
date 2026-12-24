@@ -1,5 +1,11 @@
 # @is-ali/tally-sdk
 
+## 0.7.0
+
+### Minor Changes
+
+- One list of people: everyone the bank names is in it, and two names can be merged into one person. ([#15](https://github.com/Alimjan2013/tally-sdk/pull/15))
+
 ## 0.6.0
 
 ### Minor Changes
