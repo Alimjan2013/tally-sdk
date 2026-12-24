@@ -10,14 +10,19 @@ A pull request that changes `src/` adds one, and CI fails without it:
 bunx changeset
 ```
 
-Pick the bump and write a line or two for someone who uses the SDK: what they can do now, or what they have to change. It lands as a Markdown file in `.changeset/`. For a change nobody outside notices, `bunx changeset --empty`.
+Pick the bump and write **one line, at most 120 characters** (a test checks): what changed for someone who uses the SDK. Why, how and the edge cases go in the pull request, which the changelog links. Two changes are two changesets.
+
+- Good: `Breaking: people.create throws when the name is empty.`
+- Too much: which methods, what happened before, and how to catch the error.
+
+It lands as a Markdown file in `.changeset/`. For a change nobody outside notices, `bunx changeset --empty`.
 
 | Bump, while the version is 0.x | When |
 |---|---|
 | patch | A fix. No app has to change anything. |
-| minor | Something new, or something that breaks. Start a breaking line with "Breaking:" and say what to do. |
+| minor | Something new, or something that breaks. Start a breaking line with "Breaking:"; what to do about it goes in the pull request. |
 
-Say so when it changes the database: a migration runs when the app opens it, and going back to an older version doesn't undo it. Say so too when totals change for data that is already there.
+Two things always get a line: a change to the database (a migration runs when the app opens it, and going back to an older version doesn't undo it), and totals that change for data that is already there.
 
 The text is public, so no real names, amounts or accounts (`test/no-real-data.test.ts` reads it too).
 
