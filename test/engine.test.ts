@@ -2,7 +2,7 @@ import { chatReply } from "./helpers/openai";
 import { dbStore } from "../src/core/db/core";
 import { beforeEach, describe, expect, it } from "vitest";
 import { neonStore } from "../src/core/db/neon-store";
-import { aiAsker } from "../src/core/engine/engine";
+import { aiAsker, decisionsRequest } from "../src/core/engine/engine";
 import { historyFor } from "../src/core/steps/model";
 import { findRecurring } from "../src/core/report";
 import { docWindow, merchantFit, pickRow, refFound, scoreRows } from "../src/core/engine/receipt-match";
@@ -113,7 +113,7 @@ describe("engine on the Neon store", () => {
     store = neonStore(await testDb(), { fetch: (async () => new Response("{}", { status: 500 })) as any });
   });
 
-  const openRow = (id: string, date: string, amount: number, name: string) => row(id, date, amount, name, { category: null, needsReview: true });
+  const openRow = (id: string, date: string, amount: number, name: string, extra: Partial<LedgerRow> = {}) => row(id, date, amount, name, { category: null, needsReview: true, ...extra });
 
   /** A fake OpenAI: answers with what `answer` returns for each payment. */
   const fakeAi = (answer: (p: any) => { kind: string; category: string | null; confidence: number; reason: string }) => {
@@ -126,6 +126,15 @@ describe("engine on the Neon store", () => {
     }) as unknown as typeof fetch;
     return { ai: { apiKey: "k", model: "m", fetch: f }, calls };
   };
+
+  it("tells the model what was bought, so one shop can sell two sorts of thing", async () => {
+    await store.import([row("seed", "2026-10-02", -4, "Corner Books"), row("seed2", "2026-10-03", -4, "Cafe Corner", { category: "Restaurants" }), ...[["m1", "Noodles"], ["m2", "Noodles"], ["m3", "Rice"], ["m4", undefined]].map(([id, item]) => openRow(id!, "2026-11-02", -6, "BIG PLATFORM", { item }))]);
+    const { ai, calls } = fakeAi((p) => ({ kind: "Spend", category: p.item === "Noodles" ? "Restaurants" : "Groceries", confidence: p.item ? 0.95 : 0.5, reason: "-" }));
+    expect(await runStep(dbStore(store.db), "model", { ask: aiAsker(ai), today: "2026-11-30" })).toMatchObject({ byModel: 3, suggested: 1 });
+    expect(calls[0].payments.map((p: any) => p.item).sort()).toEqual(["Noodles", "Rice", null]);
+    const asked = decisionsRequest("m", [{ ...txn("a", "2026-11-02", -6, "BIG PLATFORM"), item: "Noodles" }], ["Groceries"], {}, new Map());
+    expect(asked.questions[0]!.instructions).toContain("in the shop's words: Noodles");
+  });
 
   it("files from earlier rows, applies sure model answers and keeps unsure ones as suggestions", async () => {
     await store.import([

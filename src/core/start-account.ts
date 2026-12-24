@@ -16,6 +16,7 @@ import { currentOf, type Core, type Thing } from "./project";
 import { bankText, buildReport, categoryTags, isExpense, type MonthReport, type Txn } from "./report";
 import { decideRow, rawOf } from "./rules";
 import { setRow } from "./row-change";
+import { cameBack } from "./steps/came-back";
 import type { Change } from "./store";
 import { memoryStore } from "./store";
 import { daysBefore } from "./util";
@@ -377,6 +378,8 @@ export async function previewStart(core: Core, name: string): Promise<StartPrevi
   const now = viewOf(core);
   const store = memoryStore(core);
   await store.apply(startChanges(core, name, from, "preview"));
+  // What the next run finds out by itself once the lines count.
+  await store.apply(cameBack(viewOf(await store.load()), { id: () => crypto.randomUUID() }).flat());
   const then = viewOf(await store.load());
   const months = (l: Loaded) => new Map(buildReport(l.rows, knowFrom(l.things)).months.map((m) => [m.month, m]));
   const [before, after] = [months(now), months(then)];

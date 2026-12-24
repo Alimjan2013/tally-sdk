@@ -90,7 +90,7 @@ function orderId(s: string, app: string): string {
 const named = (...parts: (string | undefined)[]) => parts.map((p) => (p ?? "").trim()).filter((p) => p && p !== "/");
 const unknown = (app: string, word: string) => new Error(`${app} bill: "${word}" in 收/支 is new to tally, so it can't tell money in from money out. Nothing was imported.`);
 
-const line = (app: string, id: string, l: { at: string; cents: number }, sign: 1 | -1, name: string, notes: string[], bankType: string, paidWith: string): RawRow => ({
+const line = (app: string, id: string, l: { at: string; cents: number }, sign: 1 | -1, name: string, notes: string[], bankType: string, paidWith: string, item?: string): RawRow => ({
   importId: id,
   account: WALLET_ACCOUNT,
   date: l.at.slice(0, 10),
@@ -100,8 +100,16 @@ const line = (app: string, id: string, l: { at: string; cents: number }, sign: 1
   fee: 0,
   bankType,
   paidWith,
+  ...(item ? { item } : {}),
   notes: named(...notes, app, paidWith).join(" · "),
 });
+
+/** What was bought, short and without the numbers in it (an order, a phone). Between people that column is a message, so theirs is left out. */
+const itemOf = (what: string | undefined, bankType: string): string | undefined => {
+  if (/转账|红包|亲友|收款|付款/.test(`${bankType} ${what}`)) return undefined;
+  const text = named(what)[0]?.replace(/[A-Za-z]*\d[\dA-Za-z_-]{4,}/g, "").replace(/\s+/g, " ").trim().slice(0, 60);
+  return text || undefined;
+};
 
 /**
  * Paying off a card or the app's own credit. What was bought with it is on these bills already, on the day it was
@@ -127,7 +135,7 @@ export function parseAlipay(text: string): RawRow[] {
     const name = named(l.cell["交易对方"], l.cell["商品说明"])[0] ?? "支付宝";
     const type = l.cell["交易分类"] ?? "";
     const add = (sign: 1 | -1, bankType = type, from = l) =>
-      out.push(line("支付宝", `alipay|${l.id}|${sign < 0 ? "out" : "in"}`, l, sign, name, named(l.cell["商品说明"], l.cell["备注"]).filter((x) => x !== name), bankType, payer(from.cell["收/付款方式"]) || payer(l.cell["收/付款方式"])));
+      out.push(line("支付宝", `alipay|${l.id}|${sign < 0 ? "out" : "in"}`, l, sign, name, named(l.cell["商品说明"], l.cell["备注"]).filter((x) => x !== name), bankType, payer(from.cell["收/付款方式"]) || payer(l.cell["收/付款方式"]), itemOf(l.cell["商品说明"], type)));
     if (l.state === "退款成功") {
       const bought = lines.find((p) => p.state !== "退款成功" && isOf(l, p));
       add(1, named(REFUND, bought?.cell["交易分类"]).join("·"), bought);
@@ -155,7 +163,7 @@ export function parseWechat(text: string): RawRow[] {
       if (repays(l, "交易类型", "交易对方", "商品")) continue;
       // Money the other person never took comes back; not every bill lists that as a line of its own.
       if (/退还/.test(l.cell["当前状态"]!) && !lines.some((r) => isRefund(r) && r.cents === l.cents && r.at >= l.at)) continue;
-      out.push(line("微信", `wechat|${l.id}|out`, l, -1, name, notes, l.type, payer(l.cell["支付方式"])));
+      out.push(line("微信", `wechat|${l.id}|out`, l, -1, name, notes, l.type, payer(l.cell["支付方式"]), itemOf(l.cell["商品"], l.type)));
     } else if (l.way === "收入") {
       // A refund keeps its purchase's number, and a purchase can be refunded in parts: the moment tells them apart.
       const bought = isRefund(l) ? lines.find((p) => p.way === "支出" && p.id === l.id) : undefined;

@@ -15,7 +15,7 @@ Everything you can do with a tally. New here? Start with the [quick start](../RE
 3. `run()` decides: values for foreign lines, your rules, transfers, waiting receipts, shared events, settle-up, the model step, monthly payments. `changed` in its answer lists the rows it decided something about.
 4. `report(month)` gives the numbers; `rows.list()` gives the rows, each with `needsReview: true` if it waits for you.
 
-The model step files rows only from your own history, unless you give it a model: `createTally({ store, ask: aiAsker({ apiKey }) })`, with `aiAsker` from `@is-ali/tally-sdk/worker`.
+The model step files rows only from your own history, unless you give it a model: `createTally({ store, ask: aiAsker({ apiKey }) })`, with `aiAsker` from `@is-ali/tally-sdk/worker`. It sends OpenAI only payments to shops that neither a rule nor your history files: the bank's text, what was bought when the bill says it (`item`, without long numbers), a linked receipt's name, the amount, the account and the date. Payments to people are never sent.
 
 Days start at midnight where you live: `tell({ timeZone: "Europe/Paris" })`, UTC until you say. It is saved, so travelling doesn't move "today".
 
