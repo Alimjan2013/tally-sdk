@@ -89,7 +89,8 @@ describe("receipt email", () => {
     expect(r.total).toBe(412);
     const parts = body.messages[1].content;
     expect(parts[0].text).toContain("It came by email");
-    expect(parts[1]).toMatchObject({ type: "file", file: { filename: "invoice.pdf" } });
+    // Not the file's own name: it can hold a person's name or an order number.
+    expect(parts[1]).toMatchObject({ type: "file", file: { filename: "document-1.pdf" } });
     expect(parts[1].file.file_data.startsWith("data:application/pdf;base64,")).toBe(true);
   });
 

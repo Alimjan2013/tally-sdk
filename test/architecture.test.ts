@@ -37,6 +37,11 @@ describe("layers", () => {
     expect(hits, "only core/db/groups.ts, the group step and the share routes touch group_* tables; the bank row stays the only thing that counts").toEqual([]);
   });
 
+  it("only core/ai.ts talks to OpenAI, so personal details are masked in every request", () => {
+    const hits = sdkSrc.filter((f) => rel(f) !== "src/core/ai.ts").flatMap((f) => lines([f], /api\.openai\.com|createOpenAI|@ai-sdk\/|from ["']ai["']/));
+    expect(hits, "ask through askObject or askChoices (core/ai.ts): they swap names, numbers and addresses for placeholders").toEqual([]);
+  });
+
   it("rootDb (every user's data) is used only by migrations, backup, users, demo reset, the Worker entry and the share page", () => {
     // routes/share.ts only reaches the database as the tally_guest role (resolveShare, asGuest): one event, nothing else.
     const allowed = /worker\/(api|entry|routes\/share)\.ts|core\/db\/client\.ts|scripts\//;

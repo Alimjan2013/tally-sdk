@@ -17,6 +17,8 @@ Everything you can do with a tally. New here? Start with the [quick start](../RE
 
 The model step files rows only from your own history, unless you give it a model: `createTally({ store, ask: aiAsker({ apiKey }) })`, with `aiAsker` from `@is-ali/tally-sdk/worker`. It sends OpenAI only payments to shops that neither a rule nor your history files: the bank's text, what was bought when the bill says it (`item`, without long numbers), a linked receipt's name, the amount, the account and the date. Payments to people are never sent.
 
+Personal details are swapped for placeholders (`<PERSON_1>`, `<NUMBER_1>`) in every text that goes to OpenAI, and put back in the answer: your people's names and aliases, emails, phone numbers, addresses, and account, card, order and booking numbers. Shops, items, amounts, dates and a card's last four digits stay. A name you haven't told tally, or an address written in an unusual way, can get through; receipt photos and PDFs are sent as they are. An asker of your own gets the names as its last argument (`names`) and has to do this itself.
+
 Days start at midnight where you live: `tell({ timeZone: "Europe/Paris" })`, UTC until you say. It is saved, so travelling doesn't move "today".
 
 ## All methods

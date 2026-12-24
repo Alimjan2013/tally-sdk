@@ -1,0 +1,147 @@
+/** What a model reads never holds a personal detail tally can recognise, and the answer has it back (core/mask.ts). */
+import { describe, expect, it } from "vitest";
+import { askChoices } from "../src/core/ai";
+import { aiAsker } from "../src/core/engine/engine";
+import { masker, namesOf } from "../src/core/mask";
+import { dbStore } from "../src/core/db/core";
+import { neonStore } from "../src/core/db/neon-store";
+import { runStep } from "../src/core/pipeline";
+import type { LedgerRow } from "../src/core/types";
+import { chatReply } from "./helpers/openai";
+import { testDb } from "./helpers/pglite";
+
+const row = (importId: string, date: string, amount: number, name: string, extra: Partial<LedgerRow> = {}): LedgerRow => ({
+  importId, date, name, amount, currency: "EUR", amountHome: amount, fee: 0, account: "Everyday", bankType: "Card Payment", kind: "Spend", category: "Groceries", share: 1, needsReview: false, ...extra,
+});
+
+const PEOPLE = [
+  { name: "Matti", relation: "me" as const, aliases: ["VIRTANEN MATTI JUHANI", "王小明"] },
+  { name: "Liisa Mäkinen", relation: "partner" as const, aliases: [] },
+  { name: "North Homes Oy", relation: "other" as const, aliases: [] },
+];
+const names = namesOf(PEOPLE);
+const mask = (s: string) => masker(names).mask(s);
+
+describe("personal details in text", () => {
+  it.each([
+    ["Hi Matti, thanks for your order", "Hi <PERSON_1>, thanks for your order"],
+    ["Dear Robin Example,\nyour parcel", "Dear <PERSON_1>,\nyour parcel"],
+    ["Paid by Matti Virtanen", "Paid by <PERSON_1> <PERSON_2>"],
+    ["LIISA MAKINEN", "<PERSON_1>"],
+    ["给王小明的生日蛋糕", "给<PERSON_1>的生日蛋糕"],
+    ["rent to North Homes Oy", "rent to <PERSON_1>"],
+    ["收货人：李样例 13800000000", "收货人：<PERSON_1> <NUMBER_1>"],
+    ["Write to robin@example.com today", "Write to <EMAIL_1> today"],
+    ["Call +358 40 000 0000", "Call <PHONE_1>"],
+    ["Call 040 000 0000 or 040-0000000", "Call <PHONE_1> or <PHONE_2>"],
+    ["Call (555) 555-0100", "Call <PHONE_1>"],
+    ["电话 138 0000 0000", "电话 <PHONE_1>"],
+    ["Account FI00 1111 1111 1111 11", "Account <NUMBER_1>"],
+    ["Card 4111 1111 1111 1111", "Card <NUMBER_1>"],
+    ["Order 305-1111111-1111111", "Order <NUMBER_1>"],
+    ["Order no: AB12CD, booking reference: XKQWPZ", "Order no: <NUMBER_1>, booking reference: <NUMBER_2>"],
+    ["Viitenumero: 11 11111 11111", "Viitenumero: <NUMBER_1>"],
+    ["订单号：6200000000001234", "订单号：<NUMBER_1>"],
+    ["Deliver to: Example Street 1 B 2, 00000 Town\nLamp 20.00", "Deliver to: <ADDRESS_1>\nLamp 20.00"],
+    ["Ship to:\nRobin Example\nExample Street 1\n00000 Town\nOrder total: EUR 39.90", "Ship to:\n<ADDRESS_1>\n<ADDRESS_2>\n<ADDRESS_3>\nOrder total: EUR 39.90"],
+    ["Example Oy 1111111", "Example Oy <NUMBER_1>"],
+    ["Bus OYJ 1111111", "Bus OYJ <NUMBER_1>"],
+    ["Sent to Esimerkkikatu 12 B 34", "Sent to <ADDRESS_1>"],
+    ["Sent to 12 Baker Street", "Sent to <ADDRESS_1>"],
+    ["Hotel, Calle Mayor 5", "Hotel, <ADDRESS_1>"],
+    ["送到示例市样例区幸福路12号3单元501室", "<ADDRESS_1>"],
+  ])("%s", (text, masked) => {
+    const m = masker(names);
+    expect(m.mask(text)).toBe(masked);
+    expect(m.restore(masked)).toBe(text);
+  });
+
+  it.each([
+    "R-KIOSKI 123",
+    "PTL*CORNER FOODS 0042",
+    "2 x Oat milk 1 l   3.00  1.50  4.50",
+    "YHTEENSÄ 1 234,56 EUR",
+    "Total: 1500000 KRW",
+    "TOTAL 1500000.00",
+    "¥1500000",
+    "KRW 1500000",
+    "1 000 000 000",
+    "2026-11-02 12:45, 02.11.2026, 02-11-2026, 20261102",
+    "2026-11-02T12:45:00Z",
+    "card *1111",
+    "**** **** **** 1111",
+    "ALIPAY",
+    "MATTILA PIZZA",
+    "美团 南京西路12号店 拿铁咖啡 大杯",
+    "iPhone 16 Pro 256GB USB-C 20W",
+    "Cable 5 m, 10 pcs, 12345",
+    "Order type: delivery",
+    "Dear Customer, thank you",
+    "Account: Everyday",
+    "Hotel, 3-7 May, 2 guests",
+    "Bus 14:30 - 16:45 platform 12",
+    "0f8fad5b-d9cb-469f-a165-111111111111",
+  ])("leaves %s", (text) => expect(mask(text)).toBe(text));
+
+  it("gives one detail one placeholder, and puts it back wherever the answer has it", () => {
+    const m = masker(names);
+    expect(m.mask({ a: "robin@example.com", b: ["robin@example.com and liisa@example.com"] })).toEqual({ a: "<EMAIL_1>", b: ["<EMAIL_1> and <EMAIL_2>"] });
+    expect(m.restore({ "<EMAIL_2>": 1, x: ["to EMAIL_1", "<EMAIL_9>"] })).toEqual({ "liisa@example.com": 1, x: ["to robin@example.com", "<EMAIL_9>"] });
+  });
+
+  it("stays quick on text made to slow it down", () => {
+    const start = Date.now();
+    for (const c of ["a", "1 ", "市", "路", "Rue a ", "Order ", "a@", "0-", "address\nx\n"]) mask(c.repeat(20_000 / c.length));
+    expect(Date.now() - start).toBeLessThan(3000);
+  });
+
+  it("doesn't take a relation for a name", () => {
+    expect(masker(namesOf([{ name: "Me", relation: "me", aliases: [] }])).mask("Give me a payment")).toBe("Give me a payment");
+  });
+});
+
+describe("what OpenAI gets", () => {
+  it("the Decisions API gets placeholders, and its answer reads as if it had the names", async () => {
+    let sent = "";
+    const f = (async (_: string, init: any) => {
+      sent = init.body;
+      return Response.json({ answers: [{ name: "r1", choice: JSON.parse(sent).questions[0].choices[0].value }] });
+    }) as unknown as typeof fetch;
+    const body = { model: "m", input: "Pick one.", questions: [{ type: "choice", name: "r1", instructions: "Bank text: MATTI 4111111111111111", choices: [{ value: "Gifts for Matti", description: "x" }] }] };
+    const { data } = await askChoices({ apiKey: "k", fetch: f, names: async () => names }, body);
+    expect(sent).not.toMatch(/matti|4111/i);
+    expect(sent).toContain("copy the placeholder exactly");
+    expect(data.answers[0]).toEqual({ name: "r1", choice: "Gifts for Matti" });
+  });
+
+  it("the pipeline's model step hides the people you told tally about", async () => {
+    const store = neonStore(await testDb(), { fetch: (async () => new Response("{}", { status: 500 })) as any });
+    await store.people.create({ name: "Liisa", relation: "friend", aliases: ["LIISA ESIMERKKI"] });
+    await store.import([row("c", "2026-10-02", -4, "Cafe Corner", { category: "Restaurants" }), row("k", "2026-11-03", -30, "FLOWERS 24", { category: null, needsReview: true, item: "Roses for Liisa Esimerkki" })]);
+    let sent = "";
+    const f = (async (_: string, init: any) => {
+      sent = init.body;
+      const p = JSON.parse(JSON.parse(sent).messages[1].content).payments[0];
+      return chatReply(JSON.stringify({ answers: [{ id: p.id, kind: "Spend", category: "Restaurants", confidence: 0.5, reason: p.item }] }));
+    }) as unknown as typeof fetch;
+    await runStep(dbStore(store.db), "model", { ask: aiAsker({ apiKey: "k", model: "m", fetch: f }), today: "2026-11-30" });
+    expect(sent).toContain("FLOWERS 24");
+    expect(sent).not.toMatch(/liisa|esimerkki/i);
+    expect(Object.values(await store.decisions.suggestions())[0]).toMatchObject({ reason: "Roses for Liisa Esimerkki" });
+  });
+
+  it("a receipt's text goes out without them, and what is saved has them", async () => {
+    const store = neonStore(await testDb(), { fetch: (async () => new Response("{}", { status: 500 })) as any });
+    await store.people.create({ name: "Liisa", relation: "friend", aliases: [] });
+    let sent = "";
+    const f = (async (_: string, init: any) => {
+      sent = init.body;
+      const ref = /Booking reference: (\S+)/.exec(JSON.parse(sent).messages[1].content[0]?.text ?? JSON.parse(sent).messages[1].content)![1];
+      return chatReply(JSON.stringify({ kind: "booking", summary: `Hotel for <PERSON_1>, ref ${ref}`, incoming: false, store: "Hotel Example", date: "2026-11-02", currency: "EUR", total: 90, reference: ref, dueDate: null, items: [{ item: "Hotel", original: "Hotel", price: 90, discount: false, subCategory: "Travel" }] }));
+    }) as unknown as typeof fetch;
+    const res = await store.autoReceipt({ apiKey: "k", fetch: f }, "Hotel Example\nHi Liisa,\nBooking reference: AB12CD\n2026-11-02\nTotal 90.00 EUR");
+    expect(sent).not.toMatch(/liisa|AB12CD/i);
+    expect(res.status).toBe("waiting");
+    expect(JSON.stringify(await store.receipts.waiting())).toContain("Hotel for Liisa, ref AB12CD");
+  });
+});
