@@ -9,9 +9,11 @@ import { decisions, judge, thingUpdate, thingsOf, type Decision, type Ledger } f
 
 const RECURRING_STATUS = ["suggested", "active", "dismissed"] as const;
 
-/** Monthly payments are merchant things with a `recurring` part (found again after every import; steps/recurring.ts). */
+/** Payments that come back are merchant things with a `recurring` part (found again after every import; steps/recurring.ts). */
 export interface Recurring {
   id: string;
+  /** How often it comes. */
+  every: "month" | "year";
   merchant: string;
   name: string;
   amount: number;
@@ -38,7 +40,7 @@ export function decisionOps(io: Ledger, listRules: () => Promise<MerchantRule[]>
       .filter((t) => t.data.recurring)
       .map((t) => {
         const r = t.data.recurring;
-        return { id: t.id, merchant: t.key!, name: t.name, amount: Number(r.amount), amountSeen: r.amountSeen == null ? null : Number(r.amountSeen), category: r.category ?? null, lastDate: r.lastDate ?? null, nextDate: r.nextDate ?? null, hits: r.hits ?? 0, status: r.status ?? "suggested" };
+        return { id: t.id, every: r.every ?? "month", merchant: t.key!, name: t.name, amount: Number(r.amount), amountSeen: r.amountSeen == null ? null : Number(r.amountSeen), category: r.category ?? null, lastDate: r.lastDate ?? null, nextDate: r.nextDate ?? null, hits: r.hits ?? 0, status: r.status ?? "suggested" };
       })
       .sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status) || b.amount - a.amount);
   }

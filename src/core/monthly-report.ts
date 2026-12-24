@@ -5,8 +5,8 @@
  * Every number is your net cost: bank amount × your share, minus what was paid back to you.
  */
 import { about, DEFAULT_CURRENCY, formatMoney } from "./currency";
-import { dayOf, r2 } from "./util";
-import { bankText, buildReport, isExpense, merchantKey, myAmount, NO_TAGS, type CategoryTags, type MonthReport, type ReportKnow, type Txn } from "./report";
+import { addDays, dayOf, r2 } from "./util";
+import { bankText, buildReport, isExpense, merchantKey, myAmount, NO_TAGS, type CategoryTags, type MonthReport, type ReportKnow, type Txn, YEAR_AND_A_MONTH } from "./report";
 import type { Subscription } from "./subscriptions";
 
 const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
@@ -58,7 +58,7 @@ export function forecastMonth(rows: Txn[], months: MonthReport[], subs: Subscrip
   const chargedThisMonth = (s: Subscription) => s.charges.some((c) => c.date.startsWith(month));
   const fixedLeftItems = live
     .filter((s) => s.nextDate && s.nextDate.startsWith(month) && !chargedThisMonth(s))
-    .map((s) => ({ name: s.name, date: s.nextDate!, amount: s.monthly }));
+    .map((s) => ({ name: s.name, date: s.nextDate!, amount: s.charge }));
   const fixedLeft = fixedLeftItems.reduce((t, x) => t + x.amount, 0);
 
   const prev = usualMonths(months, month);
@@ -133,7 +133,7 @@ export interface MonthlyReport {
     monthly: number;
     yearly: number;
     count: number;
-    started: { name: string; date: string; amount: number }[];
+    started: { name: string; date: string; amount: number; /** Missing in a report saved before yearly ones were found. */ every?: "month" | "year" }[];
     priceChanges: { name: string; date: string; from: number; to: number }[];
     stopped: { name: string; lastDate: string; amount: number }[];
   };
@@ -217,12 +217,15 @@ export function buildMonthlyReport({ month, rows, subscriptions, netWorth, today
 
   const live = subscriptions.filter((s) => !s.quiet);
   const charged = subscriptions.reduce((t, s) => t + s.charges.filter((c) => c.date.startsWith(month)).reduce((a, c) => a + c.mine, 0), 0);
-  const started = subscriptions.filter((s) => s.firstDate?.startsWith(month)).map((s) => ({ name: s.name, date: s.firstDate!, amount: s.monthly }));
+  const started = subscriptions.filter((s) => s.firstDate?.startsWith(month)).map((s) => ({ name: s.name, date: s.firstDate!, amount: s.charge, every: s.every }));
   const priceChanges = subscriptions.flatMap((s) => s.priceChanges.filter((p) => p.date.startsWith(month)).map((p) => ({ name: s.name, ...p })));
   const before = addMonths(month, -2);
+  // A yearly one is told in the month it goes quiet; a monthly one when its last charge was in the two months before.
+  const justStopped = (s: Subscription, last: string) =>
+    s.every === "year" ? addDays(last, YEAR_AND_A_MONTH + 1).startsWith(month) : last.slice(0, 7) >= before && last.slice(0, 7) < month;
   const stopped = subscriptions
-    .filter((s) => s.quiet && s.lastDate && s.lastDate.slice(0, 7) >= before && s.lastDate.slice(0, 7) < month)
-    .map((s) => ({ name: s.name, lastDate: s.lastDate!, amount: s.monthly }));
+    .filter((s) => s.quiet && s.lastDate && justStopped(s, s.lastDate))
+    .map((s) => ({ name: s.name, lastDate: s.lastDate!, amount: s.charge }));
 
   const totals = {
     income: m.income,
@@ -242,7 +245,7 @@ export function buildMonthlyReport({ month, rows, subscriptions, netWorth, today
   const subs = {
     charged: r2(charged),
     monthly: r2(live.reduce((t, s) => t + s.monthly, 0)),
-    yearly: r2(live.reduce((t, s) => t + s.monthly, 0) * 12),
+    yearly: r2(live.reduce((t, s) => t + s.yearly, 0)),
     count: live.length,
     started,
     priceChanges,
@@ -298,7 +301,7 @@ function story(
   if (moved && moved.change != null)
     out.push(`${moved.category} was ${eur(moved.change)} ${moved.change > 0 ? "above" : "below"} usual (${eur(moved.amount)} against ${eur(moved.usual ?? 0)}).`);
   for (const p of subs.priceChanges) out.push(`${p.name} changed its price from ${price(p.from)} to ${price(p.to)}.`);
-  for (const s of subs.started) out.push(`New monthly payment: ${s.name}, ${price(s.amount)}.`);
+  for (const s of subs.started) out.push(`New ${s.every}ly payment: ${s.name}, ${price(s.amount)}.`);
   for (const s of subs.stopped) out.push(`${s.name} didn't charge this month (last on ${s.lastDate}).`);
   if (apart && apart.total > 0) out.push(`${apart.label}: ${eur(apart.total)}.`);
   if (nw) out.push(`Net worth ${nw.change >= 0 ? "grew" : "fell"} by ${eur(nw.change)} to ${eur(nw.end)}${nw.checks != null && Math.abs(nw.checks) >= 1 ? `; ${nw.checks < 0 ? "−" : ""}${eur(nw.checks)} of that came from balance checks, not payments` : ""}.`);

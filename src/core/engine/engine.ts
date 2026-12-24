@@ -12,7 +12,7 @@ import { bankText, type Txn } from "../report";
 import { z } from "zod";
 import { askObject } from "../ai";
 import type { Kind } from "../types";
-import { type Asker, type HistoryGuess, type ModelAnswer } from "../steps/model";
+import { type Asked, type Asker, type HistoryGuess, type ModelAnswer } from "../steps/model";
 
 export interface AiOptions {
   apiKey?: string;
@@ -35,7 +35,7 @@ export const NOT_A_PURCHASE = "Not a purchase";
 const DECISIONS_CONTEXT = `Bank payments of one person. Bank text is often not in English and may carry card processor prefixes (PTL*, SumUp *, Zettle_*) and reference codes. Each question is about one payment: pick the spending category it belongs to. Pick "${NOT_A_PURCHASE}" only for money moved between own accounts, savings or payments to a person.`;
 
 /** One question per payment for the Decisions API: a choice over the ledger's categories. */
-export function decisionsRequest(model: string, rows: Txn[], categories: string[], examples: Record<string, string[]>, history: Map<string, HistoryGuess>) {
+export function decisionsRequest(model: string, rows: Asked[], categories: string[], examples: Record<string, string[]>, history: Map<string, HistoryGuess>) {
   const choices = [
     ...categories.map((c) => ({ value: c, description: examples[c]?.length ? `e.g. ${examples[c].slice(0, 6).join(", ")}` : c })),
     { value: NOT_A_PURCHASE, description: "Transfer between own accounts, saving or investing, or money paid to a person" },
@@ -51,6 +51,7 @@ export function decisionsRequest(model: string, rows: Txn[], categories: string[
         instructions: [
           `Bank text: ${bankText(r)}`,
           bought(r) ? `Its receipt says: ${bought(r)} (this decides over the shop's name)` : "",
+          r.item ? `What was bought, in the shop's words: ${r.item}` : "",
           `Amount: ${r.amountHome} in the person's home currency${paidIn(r)}`,
           `Account: ${r.account}`,
           `Date: ${r.date}`,
@@ -85,7 +86,7 @@ export function readChoice(a: any): { value: string; p: number; next?: { value: 
 }
 
 /** Files payments with the OpenAI Decisions API (one choice question each, up to 400 a request). */
-export async function askDecisions(ai: AiOptions, rows: Txn[], categories: string[], examples: Record<string, string[]>, history: Map<string, HistoryGuess>): Promise<ModelAnswer[]> {
+export async function askDecisions(ai: AiOptions, rows: Asked[], categories: string[], examples: Record<string, string[]>, history: Map<string, HistoryGuess>): Promise<ModelAnswer[]> {
   if (!ai.apiKey || !ai.decisionsModel || !rows.length || !categories.length) return [];
   const out: ModelAnswer[] = [];
   for (let i = 0; i < rows.length; i += 400) {
@@ -125,7 +126,7 @@ export function aiAsker(ai: AiOptions): Asker | undefined {
 const MODEL_KINDS: Kind[] = ["Spend", "Move", "Earn"];
 
 const SYSTEM = `You file bank payments for one person (bank text is often not in English).
-When a payment has a receipt, what was bought decides, not the shop's name.
+When a payment has a receipt or an item (what was bought, in the shop's words), that decides, not the shop's name.
 For each payment pick its kind and its category from the lists given. Kind is Spend for buying something (almost always, for card payments to a shop or service), Earn for income, Move for money between the person's own accounts or savings.
 confidence is the probability (0 to 1) that the person would agree with your kind and category. Give 0.9 or more only when you recognise the merchant and it clearly fits one category; give less when the name is unclear, generic, a person, or could fit two categories.
 reason: one short English sentence a person can check, e.g. "Lidl is a grocery chain."`;
@@ -135,7 +136,7 @@ const ANSWER_SCHEMA = z.object({
 });
 
 /** Asks the model about payments it hasn't seen, with the category list and examples from your ledger. */
-export async function askModel(ai: AiOptions, rows: Txn[], categories: string[], examples: Record<string, string[]>, history: Map<string, HistoryGuess>): Promise<ModelAnswer[]> {
+export async function askModel(ai: AiOptions, rows: Asked[], categories: string[], examples: Record<string, string[]>, history: Map<string, HistoryGuess>): Promise<ModelAnswer[]> {
   if (!ai.apiKey || !rows.length) return [];
   const payload = {
     categories: categories.map((c) => ({ category: c, examples: (examples[c] ?? []).slice(0, 6) })),
@@ -143,6 +144,7 @@ export async function askModel(ai: AiOptions, rows: Txn[], categories: string[],
       id: r.id,
       bankText: bankText(r),
       receipt: bought(r),
+      item: r.item ?? null,
       amountHome: r.amountHome,
       paid: r.origAmount != null && r.origCurrency ? `${r.origAmount} ${r.origCurrency}` : null,
       account: r.account,

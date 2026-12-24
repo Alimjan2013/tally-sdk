@@ -59,8 +59,11 @@ export interface ModelAnswer {
   reason: string;
 }
 
+/** A payment to ask about, with what was bought when its file said so. */
+export type Asked = Txn & { item?: string };
+
 /** Asks a model about payments: `history` says how earlier rows from the same merchant were filed. */
-export type Asker = (rows: Txn[], categories: string[], examples: Record<string, string[]>, history: Map<string, HistoryGuess>) => Promise<{ answers: ModelAnswer[]; error?: string }>;
+export type Asker = (rows: Asked[], categories: string[], examples: Record<string, string[]>, history: Map<string, HistoryGuess>) => Promise<{ answers: ModelAnswer[]; error?: string }>;
 
 /** A sure answer about an open row: one decision that files it and takes it out of the Inbox. */
 const apply = (l: Loaded, t: Txn, v: { kind: Kind; category: string | null; to: string | null }, step: "history" | "model", confidence: number, reason: string, batch: string): Change[] => {
@@ -104,7 +107,9 @@ export async function modelStep(l: Loaded, ctx: Pick<StepContext, "id" | "today"
 
   const history = new Map<string, HistoryGuess>();
   const toModel: Txn[] = [];
-  /** One question per merchant: the first of its rows is asked about, and these take the same answer. */
+  const items = new Map(l.core.facts.flatMap((f) => (f.data.item ? [[f.id, String(f.data.item)]] : [])));
+  /** One question per merchant and thing bought there: the first of its rows is asked about, and these take the same answer. */
+  const question = (t: Txn) => `${merchantKey(bankText(t))}|${items.get(t.id) ?? ""}`;
   const alike = new Map<string, Txn[]>();
   const guesses = new Map<string, HistoryGuess | null>();
   for (const t of shop) {
@@ -124,11 +129,11 @@ export async function modelStep(l: Loaded, ctx: Pick<StepContext, "id" | "today"
     // Rows the model already answered (applied or suggested) aren't asked again, unless a receipt came since.
     if (lastAsked.has(t.id) && !newReceipt(t)) continue;
     // What a receipt says was bought is about that row alone.
-    const same = key && !receiptOf.has(t.id) ? alike.get(key) : undefined;
+    const same = key && !receiptOf.has(t.id) ? alike.get(question(t)) : undefined;
     if (same) same.push(t);
     else if (toModel.length < 200) {
       toModel.push(t);
-      if (key && !receiptOf.has(t.id)) alike.set(key, [t]);
+      if (key && !receiptOf.has(t.id)) alike.set(question(t), [t]);
     }
   }
 
@@ -144,11 +149,11 @@ export async function modelStep(l: Loaded, ctx: Pick<StepContext, "id" | "today"
     try {
       for (let i = 0; i < toModel.length; i += 30) {
         const batch = toModel.slice(i, i + 30);
-        const { answers, error } = await ctx.ask(batch, categories, examples, history);
+        const { answers, error } = await ctx.ask(batch.map((t) => ({ ...t, item: items.get(t.id) })), categories, examples, history);
         if (error) out.modelError = error;
         for (const a of answers) {
           const asked = batch.find((x) => x.id === a.id)!;
-          const group = alike.get(merchantKey(bankText(asked)));
+          const group = alike.get(question(asked));
           for (const t of group?.[0] === asked ? group : [asked]) {
             if (a.confidence >= threshold && (a.category || a.kind !== "Spend")) {
               changes.push(apply(l, t, { kind: a.kind, category: a.category, to: null }, "model", a.confidence, a.reason, ctx.id()));

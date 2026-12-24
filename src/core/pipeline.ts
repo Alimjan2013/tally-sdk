@@ -4,7 +4,7 @@
  *
  *   value      EUR values for lines in another currency, from your conversions into it, or that day's rate (core/fx.ts)
  *   rules      your row rules, then your merchant rules, for bank lines nobody has decided yet
- *   transfers  the two sides of a move between your accounts; savings and settlements with no other side
+ *   transfers  money that came back whole; the two sides of a move between your accounts; savings and settlements with no other side
  *   receipts   waiting receipts, invoices and bookings onto their bank line
  *   groups     shared events: claims onto bank rows, your part of the event on your rows (core/steps/groups.ts)
  *   settle     money in that pays back someone who owes you
@@ -23,6 +23,7 @@ import { receiptsStep } from "./steps/receipts";
 import { settleStep } from "./debts";
 import { valueStep } from "./fx";
 import { transfersStep } from "./match";
+import { cameBack } from "./steps/came-back";
 import { modelStep, type Asker } from "./steps/model";
 import { recurringStep } from "./steps/recurring";
 import { doubles } from "./steps/doubles";
@@ -64,7 +65,11 @@ export const PIPELINE = {
     const r = rulesStep({ ...l.core, facts: l.core.facts.filter((f) => !gone.has(f.id)), things: (await now.load()).things }, ctx);
     return { ...r, changes: [...(rules.length ? [rules] : []), ...twice, ...r.changes] };
   },
-  transfers: transfersStep,
+  transfers(l, ctx) {
+    const back = cameBack(l, ctx);
+    const r = transfersStep(l, ctx);
+    return { summary: { ...r.summary, cameBack: back.length }, changes: [...back, ...r.changes] };
+  },
   receipts: receiptsStep,
   groups: async (l, ctx) => {
     const io = ctx.groups;

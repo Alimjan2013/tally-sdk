@@ -75,7 +75,7 @@ export async function makeMonthlyReport(store: NeonStore, month: string, now = n
     store.recurring.list(),
     worthForMonth(store, month, today, f).catch(() => null),
   ]);
-  const subRows = await store.rows.list({ from: daysBefore(end, 400), to: end });
+  const subRows = await store.rows.list({ to: end });
   const subs = summarizeSubscriptions(recurring, subRows, end, undefined, know.tags);
   return buildMonthlyReport({ month, rows, subscriptions: subs.items, netWorth, today, know });
 }

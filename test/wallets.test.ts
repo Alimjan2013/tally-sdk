@@ -79,6 +79,13 @@ describe("the bills themselves", () => {
     expect(parseWechat(wechat([W.shop, w("5001", "信用卡还款", "招商银行", "/"), w("5002", "分付还款", "微信分付", "/")])).map((r) => r.amount)).toEqual([-156]);
   });
 
+  it("keep what was bought, without its numbers, and never a message between people", () => {
+    const items = (rows: RawRow[]) => rows.map((r) => r.item);
+    expect(items(parseAlipay(alipay([A.meal, A.meal.replace("牛肉面", "订单：P2026010599999;台灯").replace("22001", "22101"), A.fromMe.replace("收入", "支出")])))).toEqual(["牛肉面", "订单：;台灯", undefined]);
+    const w = (id: string, type: string, what: string) => `2026-01-12 18:00:00,${type},某人,${what},支出,¥10.00,零钱,支付成功,${id},/,/`;
+    expect(items(parseWechat(wechat([W.shop, w("5101", "转账", "转账备注:生日快乐"), w("5102", "扫二维码付款", "收款方备注:二维码收款"), w("5103", "商户消费", "/")])))).toEqual(["买菜", undefined, undefined, undefined]);
+  });
+
   it("are told apart, and say the days they cover", () => {
     const [a, w] = [alipay([A.meal]), wechat([W.shop])];
     expect([isAlipay(a), isWechat(a), isAlipay(w), isWechat(w)]).toEqual([true, false, false, true]);
@@ -175,6 +182,33 @@ describe("bringing the account in", () => {
     expect(back["2026-01"]).toEqual(before["2026-01"]);
     expect(back["2026-02"]).toEqual(before["2026-02"]);
     expect(await planned()).toBeTruthy();
+  });
+
+  it("money that came back whole is no question and no spending; one that fits two people still is", async () => {
+    const w = (day: string, type: string, who: string, what: string, way: string, amount: string, id: string, paid = "零钱") => `2026-02-${day} 18:00:00,${type},${who},${what},${way},¥${amount},${paid},支付成功,${id},/,/`;
+    const note = "转账备注:微信转账";
+    await fresh().tell({ categories: ["Gifts"] });
+    await send(wechat([
+      w("01", "转账", "朋友甲", note, "支出", "100.00", "7001"), w("02", "退款", "/", note, "收入", "100.00", "7002"),
+      // The same sum on the same day, told apart by what paid it.
+      w("05", "转账", "朋友甲", note, "支出", "50.00", "7003"), w("05", "转账", "朋友乙", note, "支出", "50.00", "7004", "某银行储蓄卡(1111)"), w("06", "退款", "/", note, "收入", "50.00", "7005"),
+      // Nothing tells these two apart.
+      w("08", "转账", "朋友甲", note, "支出", "60.00", "7006"), w("08", "转账", "朋友乙", note, "支出", "60.00", "7007"), w("09", "退款", "/", note, "收入", "60.00", "7008"),
+      // Weeks later it is another transfer's.
+      w("10", "转账", "朋友甲", note, "支出", "70.00", "7009"), w("20", "退款", "/", note, "收入", "70.00", "7010"),
+      w("11", "微信红包", "朋友乙", "/", "支出", "20.00", "7011"), w("12", "退款", "/", "微信红包-退款", "收入", "20.00", "7012"),
+      w("13", "商户消费", "会议中心", "/", "支出", "300.00", "7013"), w("17", "退款", "会议中心", "/", "收入", "300.00", "7014"),
+      w("14", "商户消费", "超市", "/", "支出", "90.00", "7015"), w("17", "退款", "超市", "/", "收入", "30.00", "7016"),
+    ], "2026-02-01"), "wechat");
+    await say({ "red-packet-out": "Gifts" });
+    expect((await post("/accounts/start", { account: "China" })).status).toBe(200);
+    await post("/import/finish", { from: "2026-01-01" });
+    const rows = (await fresh().rows.list({ from: "2026-02-01", to: "2026-02-28" })).filter((r) => r.account === "China");
+    const moved = rows.filter((r) => r.kind === "Move");
+    expect(moved.map((r) => r.origAmount).sort((a, b) => a! - b!)).toEqual([-300, -100, -50, -20, 20, 50, 100, 300]);
+    expect(moved.every((r) => !r.needsReview && !r.category && r.to === "China")).toBe(true);
+    expect(moved.find((r) => r.origAmount === -50)!.name).toBe("朋友甲");
+    expect(rows.filter((r) => r.kind !== "Move" && r.needsReview).map((r) => r.origAmount).sort((a, b) => a! - b!)).toEqual([-90, -70, -60, -60, -50]);
   });
 
   it("the same bill twice, or one that overlaps it, adds nothing twice", async () => {
