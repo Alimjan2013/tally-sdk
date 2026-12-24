@@ -11,7 +11,7 @@ vi.mock("../src/core/receipts", async (orig) => ({ ...(await orig<any>()), readR
 import api from "../src/worker/api";
 import { shareRoutes } from "../src/worker/routes/share";
 
-const env = { DATABASE_URL: "postgres://x", API_TOKEN: "t", OPENAI_API_KEY: "k" } as any;
+const env = { DATABASE_URL: "postgres://x", API_TOKEN: "t", AI_API_KEY: "k" } as any;
 const owner = (method = "GET", body?: unknown) => ({ method, headers: { Authorization: "Bearer t", "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70, 0, 1]);
 const scan = (token: string, files: Uint8Array[] = [JPEG], e = env) => {
@@ -61,7 +61,7 @@ describe("receipt scans from a share link", () => {
   it("stops at the owner's daily cap across links, and without an API key there is no scanning", async () => {
     const t = await link();
     expect((await scan(t, [JPEG], { ...env, SHARE_SCANS_PER_DAY: "3" })).status).toBe(429);
-    expect((await scan(t, [JPEG], { ...env, OPENAI_API_KEY: undefined })).status).toBe(503);
+    expect((await scan(t, [JPEG], { ...env, AI_API_KEY: undefined })).status).toBe(503);
     // A link is no way round the owner's AI allowance: every scan above counted, and this one is over it.
     const [{ n }] = await h.db.query("select n from ai_calls");
     expect(n).toBeGreaterThan(0);

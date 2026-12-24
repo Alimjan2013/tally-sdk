@@ -11,6 +11,7 @@
  * - The page is meant to live on its own host (the app keeps its API token in localStorage on its own
  *   origin): list that origin in SHARE_ORIGINS for CORS.
  */
+import { aiKey } from "../../core/ai";
 import { Hono, type Context } from "hono";
 import {
   addCost, addMember, addPayment, asGuest, deleteCost, deletePayment, GroupError, loadGroup, renameMember, resolveShare, shareScansLeft, updateCost, useShareScan,
@@ -157,7 +158,7 @@ const notBankRow = (g: Group, id: string) => {
 
 /** GET /share -> the page: event, people, costs, payments, balances, a way to settle, recent changes. */
 shareRoutes.get("/", async (c) => {
-  const [g, scansLeft] = await Promise.all([loadGroup(c.var.db, c.var.event.eventId), c.env.OPENAI_API_KEY && c.var.event.canEdit ? shareScansLeft(rootDb(c.env), c.var.token) : Promise.resolve(0)]);
+  const [g, scansLeft] = await Promise.all([loadGroup(c.var.db, c.var.event.eventId), aiKey(c.env) && c.var.event.canEdit ? shareScansLeft(rootDb(c.env), c.var.token) : Promise.resolve(0)]);
   return c.json({ ...guestView(c.var.event, g), scansLeft });
 });
 
@@ -179,7 +180,7 @@ function sniff(b: Uint8Array): ImageType | null {
  * link's weekly allowance and the owner's daily one, even when the photo turns out not to be a receipt.
  */
 shareRoutes.post("/scan", async (c) => {
-  if (!c.env.OPENAI_API_KEY) return c.json({ error: "Receipt scanning isn't set up here." }, 503);
+  if (!aiKey(c.env)) return c.json({ error: "Receipt scanning isn't set up here." }, 503);
   const form = await c.req.formData().catch(() => null);
   if (!form) return c.json({ error: "Send the photos as a form." }, 400);
   const photos: Photo[] = [];

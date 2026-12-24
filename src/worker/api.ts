@@ -49,7 +49,7 @@ api.use("*", async (c, next) => {
   const isDemo = c.req.query("demo") === "1";
   c.set("demo", isDemo);
   if (isDemo) {
-    // The demo user: made-up rows in the same database, and none of the real secrets (no bank, no OpenAI).
+    // The demo user: made-up rows in the same database, and none of the real secrets (no bank, no AI model).
     if (!usesStore(c.env)) return c.json({ error: "No database is set up (DATABASE_URL)." }, 503);
     await ensureDemo(c.env);
     c.env = forUser({ DATABASE_URL: c.env.DATABASE_URL } as typeof c.env, DEMO_ID);

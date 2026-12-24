@@ -100,7 +100,7 @@ describe("personal details in text", () => {
   });
 });
 
-describe("what OpenAI gets", () => {
+describe("what the AI model gets", () => {
   it("the Decisions API gets placeholders, and its answer reads as if it had the names", async () => {
     let sent = "";
     const f = (async (_: string, init: any) => {

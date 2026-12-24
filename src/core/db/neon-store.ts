@@ -2,8 +2,9 @@
  * The Worker's tally: `createTally` on one user's Postgres (through `dbStore`, so every module in a request
  * shares one read of the core), plus what only the Worker has: the database handle and AI receipt reading.
  */
+import type { AiOptions } from "../ai";
 import { namesOf } from "../mask";
-import { autoReceiptWith, type AutoOptions, type AutoResult, type OpenAIOptions, type ReceiptInput } from "../receipts";
+import { autoReceiptWith, type AutoOptions, type AutoResult, type ReceiptInput } from "../receipts";
 import { createTally } from "../tally";
 import type { Db } from "./client";
 import { dbStore } from "./core";
@@ -24,7 +25,7 @@ export function neonStore(db: Db, opts: NeonStoreOptions = {}) {
     fetch: opts.fetch,
     /** True when `id` looks like a row id (uuid). */
     isId: (id: string) => UUID.test(id),
-    autoReceipt: (ai: OpenAIOptions, input: ReceiptInput, o?: AutoOptions): Promise<AutoResult> => autoReceiptWith(store, { names: async () => namesOf(await store.people.list()), ...ai }, input, o),
+    autoReceipt: (ai: AiOptions, input: ReceiptInput, o?: AutoOptions): Promise<AutoResult> => autoReceiptWith(store, { names: async () => namesOf(await store.people.list()), ...ai }, input, o),
   };
   return store;
 }

@@ -1,3 +1,4 @@
+import { aiKey } from "../../core/ai";
 import { Hono } from "hono";
 import { dbStore } from "../../core/db/core";
 import { runStep } from "../../core/pipeline";
@@ -73,8 +74,8 @@ receiptsRoutes.post("/receipts/read", async (c) => {
   if (!photos.length) return c.json({ error: "empty image" }, 400);
   const today = await st(c).today();
 
-  // The demo has no OpenAI key: it reads a made-up receipt.
-  if (!c.env.OPENAI_API_KEY && !c.get("demo")) return c.json({ error: "Receipt reading is not set up: the worker needs the OPENAI_API_KEY secret." }, 503);
+  // The demo has no AI model: it reads a made-up receipt.
+  if (!aiKey(c.env) && !c.get("demo")) return c.json({ error: "Receipt reading is not set up: the worker needs the AI_API_KEY secret." }, 503);
 
   const read = c.get("demo") ? demoReceipt(today) : await readReceipt(aiFor(c.env), photos);
   // Keep the photos (only of something that is a receipt); the key goes back with the items on save.
@@ -145,7 +146,7 @@ receiptsRoutes.post("/receipts/auto", async (c) => {
   if (sharedRaw != null && sharedRaw !== "" && sharedBy === undefined) return fail("SharedBy must be a whole number from 1 to 20.");
 
   // Shortcuts' "Get Contents of URL" stops on any error code, so a problem is a 200 with status "error" too.
-  if (!c.env.OPENAI_API_KEY) return fail("Receipt reading is not set up: the worker needs the OPENAI_API_KEY secret.");
+  if (!aiKey(c.env)) return fail("Receipt reading is not set up: the worker needs the AI_API_KEY secret.");
   const kept: Photo[] = Array.isArray(input) ? input : typeof input === "string" ? [] : [{ data: input, type: type as ImageType }];
   const fileKey = await trySaveFiles(c.env.BACKUPS, kept, c.env.TALLY_USER_ID!);
   let res;
@@ -230,5 +231,5 @@ route(
   (c, { ids }) => st(c).receipts.restore(ids),
 );
 
-/** GET /api/receipts/status -> whether receipt reading is set up (OPENAI_API_KEY present). */
-receiptsRoutes.get("/receipts/status", (c) => c.json({ ready: c.get("demo") || !!c.env.OPENAI_API_KEY }));
+/** GET /api/receipts/status -> whether receipt reading is set up (AI_API_KEY present). */
+receiptsRoutes.get("/receipts/status", (c) => c.json({ ready: c.get("demo") || !!aiKey(c.env) }));
