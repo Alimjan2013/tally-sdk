@@ -1,5 +1,11 @@
 # @is-ali/tally-sdk
 
+## 0.4.0
+
+### Minor Changes
+
+- Names, phone numbers, addresses, emails and long numbers are masked in text sent to OpenAI, then put back. ([#9](https://github.com/Alimjan2013/tally-sdk/pull/9))
+
 ## 0.3.0
 
 ### Minor Changes
