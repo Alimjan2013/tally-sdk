@@ -33,7 +33,6 @@ import { createPerson, listPeople, loadJoint, updatePerson, type Person, type Pe
 import { createTrip, deleteTrip, listTrips, tagRows, updateTrip, type TripInput } from "./trips";
 import { balances, type Debt } from "./debts";
 import { summarizeSubscriptions } from "./subscriptions";
-import { daysBefore } from "./util";
 import type { Asker } from "./steps/model";
 import type { Change, NewThing, Store } from "./store";
 
@@ -260,7 +259,7 @@ export function createTally(o: TallyOptions) {
       tag: (tripId: string | null, ids: string[]) => tagRows(io, tripId, ids),
       split: debt.splitTrip,
     },
-    /** Payments that come back every month. */
+    /** Payments that come back every month, or once a year (`every`). */
     recurring: {
       list: decision.listRecurring,
       set: decision.setRecurring,
@@ -268,8 +267,7 @@ export function createTally(o: TallyOptions) {
       async summary(day?: string) {
         const today = day ?? (await ctx()).today;
         const l = await io.load();
-        const from = daysBefore(today, 400);
-        return summarizeSubscriptions(await decision.listRecurring(), l.rows.filter((r) => r.date >= from && r.date <= today), today, undefined, categoryTags(l.things));
+        return summarizeSubscriptions(await decision.listRecurring(), l.rows.filter((r) => r.date <= today), today, undefined, categoryTags(l.things));
       },
     },
     /** What tally decided on its own (recent, with undo) and what it suggests for rows still open. */

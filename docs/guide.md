@@ -129,6 +129,8 @@ Balances, net worth and receipt prices use that day's ECB rate (frankfurter.dev)
 
 See [`examples/subscriptions.ts`](../examples/subscriptions.ts). `run()` finds payments to one merchant about a month apart, at least 3 months running, at about the same amount. `recurring.list()` gives each with its `nextDate` and `status`: `"suggested"` until you mark it `"active"` (a price change is then flagged) or `"dismissed"`.
 
+Payments that come once a year (a domain, an insurance) are found too, from the second one on, when they are about a year apart and everything paid to that merchant is. `every` is `"month"` or `"year"`. In `recurring.summary()`, `charge` is what the next one costs you and `monthly` is that spread over the year, so the totals count both kinds. This needs more than a year of history.
+
 Rent counts too. A category you mark `everyday` (groceries, say) never does.
 
 ## Split a cost and settle up

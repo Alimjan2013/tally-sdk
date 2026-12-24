@@ -162,4 +162,68 @@ describe("subscriptions", () => {
     expect(summary).toMatchObject({ monthlyTotal: 13, yearlyTotal: 156, priceChanges: [{ from: 10, to: 13, date: "2026-12-05" }] });
     await expect(tally.recurring.set(found!.id, { status: "gone" as "active" })).rejects.toThrow(/status/);
   });
+
+  describe("once a year", () => {
+    const paid = (date: string, amount = 60, name = "Domain Registry") => ({ ...line, importId: `y${name}${date}`, date, name, amount: -amount });
+    const found = async (...lines: ReturnType<typeof paid>[]) => {
+      const tally = await start();
+      await tally.import(lines);
+      await tally.run();
+      return { tally, list: await tally.recurring.list() };
+    };
+
+    it("is found from the second payment, and costs a twelfth of it a month", async () => {
+      const { tally, list } = await found(paid("2025-12-10"), paid("2026-12-11"));
+      expect(list).toMatchObject([{ name: "Domain Registry", every: "year", amount: 60, nextDate: "2027-12-11" }]);
+      const summary = await tally.recurring.summary();
+      expect(summary).toMatchObject({ monthlyTotal: 5, yearlyTotal: 60, upcoming: [], items: [{ every: "year", charge: 60, monthly: 5, yearly: 60, quiet: false }] });
+    });
+
+    it("the coming one is expected at its full price", async () => {
+      const { tally } = await found(paid("2024-01-10"), paid("2025-01-10"), paid("2026-01-10"), paid("2026-12-20", 5, "Cafe"));
+      expect((await tally.recurring.summary()).upcoming).toMatchObject([{ date: "2027-01-10", amount: 60 }]);
+    });
+
+    it("one with a new price stays", async () => {
+      const { tally, list } = await found(paid("2024-12-10"), paid("2025-12-10"), paid("2026-12-10", 75));
+      expect(list).toMatchObject([{ every: "year", amount: 75 }]);
+      expect(await tally.recurring.summary()).toMatchObject({ yearlyTotal: 75, priceChanges: [{ from: 60, to: 75 }] });
+    });
+
+    it("is quiet once it is a month late, and gone from the totals", async () => {
+      const { tally } = await found(paid("2024-10-10"), paid("2025-10-10"));
+      const [it] = await tally.recurring.list();
+      expect(it).toMatchObject({ every: "year" });
+      await tally.import([paid("2026-12-20", 5, "Cafe")]);
+      expect(await tally.recurring.summary()).toMatchObject({ yearlyTotal: 0, upcoming: [], quiet: [{ name: "Domain Registry", nextDate: null }] });
+    });
+
+    it("a small extra bought there doesn't take its place or end it", async () => {
+      const { tally } = await found(paid("2024-06-10"), paid("2025-06-10"));
+      await tally.import([paid("2025-09-01", 8)]);
+      await tally.run();
+      expect(await tally.recurring.summary()).toMatchObject({ items: [{ charge: 60, lastDate: "2025-06-10", quiet: true, priceChanges: [] }] });
+      await tally.import([paid("2026-06-11", 66)]);
+      await tally.run();
+      expect(await tally.recurring.summary()).toMatchObject({ items: [{ charge: 66, nextDate: "2027-06-11", quiet: false }] });
+      expect(await tally.recurring.list()).toMatchObject([{ amount: 66, nextDate: "2027-06-11" }]);
+    });
+
+    it("a monthly payment to a shop that also took a big one twice stays monthly", async () => {
+      const months = Array.from({ length: 11 }, (_, i) => `2026-${String(i + 1).padStart(2, "0")}-05`);
+      const { tally, list } = await found(paid("2025-11-20"), ...months.map((d) => paid(d, 10)));
+      expect(list).toMatchObject([{ every: "month", amount: 10 }]);
+      await tally.import([paid("2026-11-20")]);
+      await tally.run();
+      await tally.import([paid("2026-12-05", 10)]);
+      await tally.run();
+      expect(await tally.recurring.list()).toMatchObject([{ every: "month", amount: 10 }]);
+    });
+
+    it("a shop you also pay in between, or a visit at another price, is no yearly payment", async () => {
+      expect((await found(paid("2025-12-10"), paid("2026-05-02"), paid("2026-12-10"))).list).toEqual([]);
+      expect((await found(paid("2025-12-10"), paid("2026-12-10", 73))).list).toEqual([]);
+      expect((await found(paid("2026-12-10"))).list).toEqual([]);
+    });
+  });
 });

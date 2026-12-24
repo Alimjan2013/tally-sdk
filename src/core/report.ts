@@ -376,10 +376,14 @@ const NOT_A_PERSON = /^(oy|oyj|ab|ry|ky|tmi|ltd|inc|gmbh|as|aps|cafe|kahvila|rav
  */
 export function mainPayments<T extends { date: string }>(list: T[], amountOf: (t: T) => number, price = Math.max(0, ...list.map(amountOf))): T[] {
   if (list.length <= new Set(list.map((t) => monthOf(t.date))).size + 1) return list;
-  return list.filter((t) => amountOf(t) >= price / 2);
+  return atLeastHalf(list, amountOf, price);
 }
 
+/** Those of at least half of `price`, the highest one if left out. */
+export const atLeastHalf = <T>(list: T[], amountOf: (t: T) => number, price = Math.max(0, ...list.map(amountOf))): T[] => list.filter((t) => amountOf(t) >= price / 2);
+
 export interface RecurringFound {
+  every: "month" | "year";
   merchant: string;
   name: string;
   /** The bank's own text on the last payment. */
@@ -431,6 +435,64 @@ function newPrice(amounts: number[], known: boolean) {
  * Everyday and kept-apart categories (CategoryTags) are skipped, and so are rows that aren't your money (share 0).
  */
 export function findRecurring(rows: Txn[], today: string, tags: CategoryTags = NO_TAGS, known: ReadonlySet<string> = new Set()): RecurringFound[] {
+  const out: RecurringFound[] = [];
+  for (const [merchant, paid] of costsByMerchant(rows, tags)) {
+    const list = mainPayments(paid, (r) => Math.abs(r.amountHome!));
+    const months = new Set(list.map((r) => monthOf(r.date)));
+    if (months.size < 3 || list.length > months.size + 1) continue;
+    const g = median(gapsOf(list));
+    if (g < 25 || g > 35) continue;
+    const amounts = list.map((r) => Math.abs(r.amountHome!));
+    if (!steady(amounts.slice(-4)) && !newPrice(amounts, known.has(merchant))) continue;
+    if (daysBetween(list.at(-1)!.date, today) > 45) continue;
+    out.push(foundOf(merchant, list, "month"));
+  }
+  return out.sort((a, b) => b.amount - a.amount);
+}
+
+/** How late a yearly payment may be before it counts as stopped, in days since the last one. */
+export const YEAR_AND_A_MONTH = 395;
+
+/**
+ * Payments that come once a year: a domain, an insurance, a yearly plan. Everything paid to that merchant must be
+ * about a year apart (350 to 380 days). Seen only twice, the amounts have to be within 10%: a second visit to a
+ * hotel a year later is no subscription. From the third on, or when it was found before, a price may change up to double or half.
+ */
+export function findYearly(rows: Txn[], today: string, tags: CategoryTags = NO_TAGS, known: ReadonlySet<string> = new Set()): RecurringFound[] {
+  const out: RecurringFound[] = [];
+  for (const [merchant, paid] of costsByMerchant(rows, tags)) {
+    // Once found, a small extra bought there in between doesn't end it.
+    const list = known.has(merchant) ? atLeastHalf(paid, (r) => Math.abs(r.amountHome!)) : paid;
+    if (list.length < 2 || gapsOf(list).some((g) => g < 350 || g > 380)) continue;
+    const amounts = list.map((r) => Math.abs(r.amountHome!));
+    const alike = list.length > 2 || known.has(merchant) ? amounts.every((a, i) => !i || (a < amounts[i - 1]! * 2 && a > amounts[i - 1]! / 2)) : Math.abs(amounts[1]! - amounts[0]!) <= amounts[0]! * 0.1;
+    if (!alike || daysBetween(list.at(-1)!.date, today) > YEAR_AND_A_MONTH) continue;
+    out.push(foundOf(merchant, list, "year"));
+  }
+  return out.sort((a, b) => b.amount - a.amount);
+}
+
+const gapsOf = (list: Txn[]) => list.slice(1).map((r, i) => daysBetween(list[i]!.date, r.date));
+
+function foundOf(merchant: string, list: Txn[], every: RecurringFound["every"]): RecurringFound {
+  const last = list.at(-1)!;
+  return {
+    every,
+    merchant,
+    name: merchant.replace(/\b\w/g, (c) => c.toUpperCase()),
+    lastName: last.name,
+    amount: Math.abs(last.amountHome!),
+    category: last.category,
+    account: last.account,
+    firstDate: list[0]!.date,
+    lastDate: last.date,
+    nextDate: addMonth(last.date, every === "year" ? 12 : 1),
+    hits: list.length,
+  };
+}
+
+/** What you paid each merchant, oldest first, without the categories that are never a subscription and rows that aren't your money. */
+function costsByMerchant(rows: Txn[], tags: CategoryTags): Map<string, Txn[]> {
   const skip = new Set([...tags.everyday, ...tags.apart]);
   const keyed: [string, Txn][] = [];
   for (const r of rows) {
@@ -442,32 +504,8 @@ export function findRecurring(rows: Txn[], today: string, tags: CategoryTags = N
   const head = merchantGroups(keyed.map(([k]) => k));
   const groups = new Map<string, Txn[]>();
   for (const [k, r] of keyed) (groups.get(head.get(k)!) ?? groups.set(head.get(k)!, []).get(head.get(k)!)!).push(r);
-  const out: RecurringFound[] = [];
-  for (const [merchant, paid] of groups) {
-    const list = mainPayments(paid, (r) => Math.abs(r.amountHome!));
-    list.sort((a, b) => a.date.localeCompare(b.date));
-    const months = new Set(list.map((r) => monthOf(r.date)));
-    if (months.size < 3 || list.length > months.size + 1) continue;
-    const g = median(list.slice(1).map((r, i) => daysBetween(list[i].date, r.date)));
-    if (g < 25 || g > 35) continue;
-    const amounts = list.map((r) => Math.abs(r.amountHome!));
-    if (!steady(amounts.slice(-4)) && !newPrice(amounts, known.has(merchant))) continue;
-    const last = list[list.length - 1];
-    if (daysBetween(last.date, today) > 45) continue;
-    out.push({
-      merchant,
-      name: merchant.replace(/\b\w/g, (c) => c.toUpperCase()),
-      lastName: last.name,
-      amount: Math.abs(last.amountHome!),
-      category: last.category,
-      account: last.account,
-      firstDate: list[0].date,
-      lastDate: last.date,
-      nextDate: addMonth(last.date),
-      hits: list.length,
-    });
-  }
-  return out.sort((a, b) => b.amount - a.amount);
+  for (const list of groups.values()) list.sort((a, b) => a.date.localeCompare(b.date));
+  return groups;
 }
 
 /** Monthly report for every month in the rows, oldest first. */
