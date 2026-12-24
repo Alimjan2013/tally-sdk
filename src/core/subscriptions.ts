@@ -6,12 +6,14 @@
  * counts half). Prices (what the shop charged) are kept apart so a price rise shows even
  * when your share changed.
  */
-import { DAY, addMonth, daysBetween, r2 } from "./util";
-import { bankText, mainPayments, merchantKey, myAmount, NO_TAGS, sameMerchantKey, type CategoryTags, type Txn } from "./report";
+import { DAY, addMonth, daysBefore, daysBetween, r2 } from "./util";
+import { bankText, mainPayments, merchantKey, myAmount, NO_TAGS, sameMerchantKey, YEAR_AND_A_MONTH, type CategoryTags, type Txn } from "./report";
 
 /** A row of the recurring table (tally.recurring.list). */
 export interface RecurringLike {
   id: string;
+  /** Left out: every month. */
+  every?: "month" | "year";
   merchant: string;
   name: string;
   amount: number;
@@ -45,9 +47,12 @@ export interface Subscription {
   name: string;
   category: string | null;
   status: "suggested" | "active";
-  /** Your monthly cost now (the last charge, your share). */
+  every: "month" | "year";
+  /** Your share of the last charge. */
+  charge: number;
+  /** What it costs you a month: the charge, or a twelfth of a yearly one. */
   monthly: number;
-  /** monthly × 12. */
+  /** What it costs you a year. */
   yearly: number;
   /** What you paid in the last 12 months (your share). */
   last12: number;
@@ -62,7 +67,7 @@ export interface Subscription {
   nextDate: string | null;
   charges: Charge[];
   priceChanges: PriceChange[];
-  /** No charge for over 45 days: maybe cancelled, or paid some other way now. */
+  /** No charge for over 45 days (395 for a yearly one): maybe cancelled, or paid some other way now. */
   quiet: boolean;
   daysSinceLast: number | null;
 }
@@ -91,7 +96,9 @@ export interface SubscriptionSummary {
 }
 
 export const QUIET_DAYS = 45;
-
+const quietAfter = { month: QUIET_DAYS, year: YEAR_AND_A_MONTH };
+/** How far back a payment's charges are read, in days: 13 months, or the last three of a yearly one. */
+export const SEEN_DAYS = { month: 400, year: 1200 };
 
 /** A price differs when it moved more than 10 cents and 2%. */
 export const priceMoved = (a: number, b: number) => Math.abs(a - b) > Math.max(0.1, Math.abs(a) * 0.02);
@@ -123,14 +130,18 @@ export function priceChangesOf(charges: Charge[]): PriceChange[] {
 }
 
 /** First expected charge on or after `today`, stepping monthly from the last one. */
-export function nextChargeFrom(last: string, today: string) {
-  let d = addMonth(last);
-  // A charge a few days late is still due, not skipped: keep it until a week has passed.
-  while (daysBetween(d, today) > 7) d = addMonth(d);
+export function nextChargeFrom(last: string, today: string, every: "month" | "year" = "month") {
+  const [months, late] = every === "year" ? [12, 30] : [1, 7];
+  let d = addMonth(last, months);
+  // A charge a few days late is still due, not skipped: keep it until a week has passed (a month, for a yearly one).
+  while (daysBetween(d, today) > late) d = addMonth(d, months);
   return d;
 }
 
-export function buildSubscription(r: RecurringLike, rows: Txn[], today: string, tags: CategoryTags = NO_TAGS): Subscription | null {
+export function buildSubscription(r: RecurringLike, all: Txn[], today: string, tags: CategoryTags = NO_TAGS): Subscription | null {
+  const every = r.every ?? "month";
+  const from = daysBefore(today, SEEN_DAYS[every]);
+  const rows = all.filter((t) => t.date >= from);
   // A category kept apart has its own place in every report; it is not a subscription.
   if (r.status === "dismissed" || (r.category && tags.apart.includes(r.category))) return null;
   const charges = chargesOf(rows, r.merchant, r.amount);
@@ -138,9 +149,10 @@ export function buildSubscription(r: RecurringLike, rows: Txn[], today: string, 
   const lastDate = last?.date ?? r.lastDate;
   const price = last?.price ?? r.amount;
   const share = last && last.price > 0 ? r2(last.mine / last.price) : 1;
-  const monthly = last?.mine ?? r.amount;
+  const charge = last?.mine ?? r.amount;
+  const monthly = every === "year" ? charge / 12 : charge;
   const daysSinceLast = lastDate ? daysBetween(lastDate, today) : null;
-  const quiet = daysSinceLast != null && daysSinceLast > QUIET_DAYS;
+  const quiet = daysSinceLast != null && daysSinceLast > quietAfter[every];
   const yearAgo = addMonth(today, -12);
   return {
     id: r.id,
@@ -149,15 +161,17 @@ export function buildSubscription(r: RecurringLike, rows: Txn[], today: string, 
     // As its rows are filed now, so a renamed or changed category shows at once.
     category: (last && rows.find((t) => t.id === last.id)?.category) || r.category,
     status: r.status,
+    every,
+    charge: r2(charge),
     monthly: r2(monthly),
-    yearly: r2(monthly * 12),
+    yearly: r2(every === "year" ? charge : monthly * 12),
     last12: r2(charges.filter((c) => c.date > yearAgo && c.date <= today).reduce((s, c) => s + c.mine, 0)),
     price,
     share,
     account: last?.account ?? null,
     firstDate: charges[0]?.date ?? null,
     lastDate,
-    nextDate: quiet || !lastDate ? null : nextChargeFrom(lastDate, today),
+    nextDate: quiet || !lastDate ? null : nextChargeFrom(lastDate, today, every),
     charges,
     priceChanges: priceChangesOf(charges),
     quiet,
@@ -175,7 +189,7 @@ function joined(recurring: RecurringLike[], rows: Txn[]): { list: RecurringLike[
   const into = new Map<string, string>();
   const list: RecurringLike[] = [];
   for (const r of order) {
-    const same = list.find((x) => sameMerchantKey(x.merchant, r.merchant) && Math.abs(x.amount - r.amount) <= Math.max(x.amount, r.amount) * 0.25);
+    const same = list.find((x) => (x.every ?? "month") === (r.every ?? "month") && sameMerchantKey(x.merchant, r.merchant) && Math.abs(x.amount - r.amount) <= Math.max(x.amount, r.amount) * 0.25);
     if (same) into.set(r.merchant, same.merchant);
     else list.push(r);
   }
@@ -193,19 +207,19 @@ export function summarizeSubscriptions(recurring: RecurringLike[], rows: Txn[], 
   const horizon = new Date(Date.parse(today) + days * DAY).toISOString().slice(0, 10);
   const upcoming: UpcomingCharge[] = [];
   for (const s of live) {
-    for (let d = s.nextDate; d && d <= horizon; d = addMonth(d)) upcoming.push({ date: d, id: s.id, name: s.name, amount: s.monthly, status: s.status });
+    for (let d = s.nextDate; d && d <= horizon; d = addMonth(d, s.every === "year" ? 12 : 1)) upcoming.push({ date: d, id: s.id, name: s.name, amount: s.charge, status: s.status });
   }
   upcoming.sort((a, b) => a.date.localeCompare(b.date) || b.amount - a.amount);
   const yearAgo = addMonth(today, -12);
   const priceChanges = items
     .flatMap((s) => s.priceChanges.filter((p) => p.date > yearAgo).map((p) => ({ ...p, id: s.id, name: s.name })))
     .sort((a, b) => b.date.localeCompare(a.date));
-  const sum = (list: Subscription[]) => r2(list.reduce((t, s) => t + s.monthly, 0));
+  const sum = (list: Subscription[], by: "monthly" | "yearly" = "monthly") => r2(list.reduce((t, s) => t + s[by], 0));
   return {
     asOf: today,
     items,
     monthlyTotal: sum(live),
-    yearlyTotal: r2(sum(live) * 12),
+    yearlyTotal: sum(live, "yearly"),
     confirmedMonthly: sum(live.filter((s) => s.status === "active")),
     upcoming,
     quiet: items.filter((s) => s.quiet),
