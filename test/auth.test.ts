@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TOKEN_COOKIE, clearTokenSessionCookie, crossOriginWrite, hasTokenSession, proxyAuth, sameSecret, tokenSession, tokenSessionCookie, whoIsCalling } from "../src/auth";
+import { AuthUnavailable, TOKEN_COOKIE, clearTokenSessionCookie, crossOriginWrite, hasTokenSession, proxyAuth, sameSecret, tokenSession, tokenSessionCookie, whoIsCalling } from "../src/auth";
 import { PGlite } from "@electric-sql/pglite";
 import { createTally } from "../src/index";
 import { openPostgres, pgliteDb, userForLogin } from "../src/postgres";
@@ -25,6 +25,13 @@ describe("who is calling", () => {
     const who = await whoIsCalling(env, req({ cookie: "neon-auth.session_token=s1" }), session("Robin@Example.com"));
     expect(who).toEqual({ by: "session", user: { id: "u1", email: "robin@example.com", emailVerified: false, name: "Robin" } });
     expect(await whoIsCalling(env, req({ cookie: "neon-auth.session_token=s2" }), session(null))).toBeNull();
+  });
+
+  it("doesn't take an answer that failed for a no, nor keeps it", async () => {
+    const cookie = { cookie: "neon-auth.session_token=s3" };
+    for (const status of [503, 429]) await expect(whoIsCalling(env, req(cookie), (async () => new Response("busy", { status })) as typeof fetch)).rejects.toBeInstanceOf(AuthUnavailable);
+    await expect(whoIsCalling(env, req(cookie), (async () => { throw new TypeError("no network"); }) as typeof fetch)).rejects.toMatchObject({ status: 503 });
+    expect(await whoIsCalling(env, req(cookie), session("robin@example.com"))).toMatchObject({ by: "session" });
   });
 
   it("compares secrets fully", async () => {

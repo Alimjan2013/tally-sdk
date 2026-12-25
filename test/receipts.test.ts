@@ -88,6 +88,8 @@ describe("validateSave", () => {
 
   it("rejects bad input", () => {
     expect(validateSave({ ...ok, date: "10.11.2026" })).toMatch(/date/);
+    // A due date that is no day would stop the whole Inbox later on.
+    for (const dueDate of ["2026-13-01", "2026-02-30"]) expect(validateSave({ ...ok, dueDate })).toMatchObject({ dueDate: undefined });
     expect(validateSave({ ...ok, ledgerRow: "x; drop" })).toMatch(/ledgerRow/);
     expect(validateSave({ ...ok, items: [] })).toMatch(/items/);
     expect(validateSave({ ...ok, items: [{ item: "Milk", price: "1,20" }] })).toMatch(/price/);

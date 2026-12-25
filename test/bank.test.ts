@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { generateKeyPairSync, createVerify } from "node:crypto";
 import { ebJwt, pickBalance, toRawRow, type EbClient, type EbTransaction } from "../src/core/bank/enable-banking";
 import { acc } from "../src/core/accounts";
-import { defaultsFor, listConnections, readState, saveSession, setAccountTargets, signState, syncBanks } from "../src/core/bank/sync";
+import { checkConnections, listAlerts, saveFound } from "../src/core/alerts";
+import { defaultsFor, listConnections, readState, removeConnection, saveSession, setAccountTargets, signState, syncBanks } from "../src/core/bank/sync";
 import { withoutCsvDuplicates } from "../src/core/dedupe";
 import { classify } from "./helpers/classify";
 import { load, write } from "../src/core/db/core";
@@ -270,5 +271,49 @@ describe("syncBanks", () => {
     const r = await syncBanks({ db, eb, importRows: async () => ({}), saveBalances: async () => [] });
     expect(r.connections[0]).toMatchObject({ ok: false });
     expect((await listConnections(db))[0].status).toBe("expired");
+  });
+
+  it("connecting a bank again takes the place of a connection whose consent ended; an unlinked one is gone", async () => {
+    const db = await testDb();
+    const connect = (n: number) => saveSession(db, { session_id: `s${n}`, aspsp: { name: "Northbank", country: "SE" }, accounts: [{ uid: `u${n}`, account_id: { iban: "XX001" }, name: "Current", currency: "EUR" }] }, null);
+    await connect(1);
+    await setAccountTargets(db, "u1", "Northbank", "Northbank");
+    const { EbError } = await import("../src/core/bank/enable-banking");
+    const eb = { balances: async () => { throw new EbError("expired", 401); }, transactions: async () => [] } as unknown as EbClient;
+    await syncBanks({ db, eb, importRows: async () => ({}), saveBalances: async () => [] });
+    const notices = async () => (await listAlerts(db)).map((a) => a.kind);
+    await saveFound(db, ["job_failed"], checkConnections(await listConnections(db), new Date("2026-11-30T04:00:00Z")));
+    expect(await notices()).toEqual(["job_failed"]);
+    await connect(2);
+    expect(await notices()).toEqual([]);
+    const [now, ...more] = await listConnections(db);
+    expect(more).toEqual([]);
+    expect(now).toMatchObject({ status: "active", accounts: [{ uid: "u2", ledgerAccount: "Northbank" }] });
+    await removeConnection(db, null, now!.id);
+    expect(await listConnections(db)).toEqual([]);
+  });
+
+  it("saves no balance made of several bank accounts while one of them fails", async () => {
+    const db = await testDb();
+    const accounts = [{ uid: "d1", currency: "EUR" }, { uid: "d2", currency: "EUR" }];
+    await saveSession(db, { session_id: "s", aspsp: { name: "Harbour Bank", country: "SE" }, accounts }, null);
+    await saveSession(db, { session_id: "n", aspsp: { name: "Northbank", country: "SE" }, accounts: [{ uid: "u1", currency: "EUR" }] }, null);
+    const { EbError } = await import("../src/core/bank/enable-banking");
+    const sync = async (down: number | null) => {
+      const saved: any[] = [];
+      const eb = {
+        balances: async (uid: string) => {
+          if (down && uid === "d2") throw new EbError("no", down);
+          return [{ balance_type: "CLBD", balance_amount: { amount: "100", currency: "EUR" } }];
+        },
+        transactions: async () => [],
+      } as unknown as EbClient;
+      await syncBanks({ db, eb, importRows: async () => ({}), saveBalances: async (b: any[]) => (saved.push(...b), b), today: "2026-11-30" });
+      return saved.map((b) => [b.account, b.balance]);
+    };
+    expect(await sync(null)).toEqual([["Harbour", 200], ["Northbank", 100]]);
+    expect(await sync(500)).toEqual([["Northbank", 100]]);
+    expect(await sync(401)).toEqual([["Northbank", 100]]);
+    expect(await sync(null)).toEqual([["Northbank", 100]]); // its consent ended: still not the whole
   });
 });

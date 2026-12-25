@@ -61,8 +61,8 @@ export async function checksNow(env: IngestEnv, now = new Date()) {
   const db = dbFor(env);
   const store = neonStore(db);
   const today = dayOf(now, (await store.know()).timeZone);
-  const [{ snaps, rows }, conns] = await Promise.all([store.balances.summary(today), listConnections(db)]);
-  const balances = checkBalances(snaps, rows, today, await store.accounts.list());
+  const [{ snaps, rows, summary }, conns] = await Promise.all([store.balances.summary(today), listConnections(db)]);
+  const balances = checkBalances(snaps, rows, today, await store.accounts.list(), summary.rates);
   const banks = checkConnections(conns, now);
   // Lines tally isn't given: bank accounts left out, money converted into a currency it has no lines in.
   const missing = [...checkBankAccounts(conns), ...checkConversions((await load(db)).core.facts, today, homeCurrency((await load(db)).core.things))];

@@ -18,7 +18,7 @@ const okWeight = (w: unknown) => typeof w === "number" && Number.isFinite(w) && 
 function splitInput(body: any): SplitInput | string {
   const people = body?.people;
   const myWeight = body?.myWeight ?? 1;
-  if (!Array.isArray(people) || people.length > 30 || !people.every((m: any) => typeof m?.personId === "string" && UUID_RE.test(m.personId) && okWeight(m.weight ?? 1)) || !okWeight(myWeight))
+  if (!Array.isArray(people) || people.length > 30 || !people.every((m: any) => typeof m?.personId === "string" && UUID_RE.test(m.personId) && okWeight(m.weight ?? 1)) || !(okWeight(myWeight) || myWeight === 0)) // 0: they owe all of it
     return "send {people: [{personId, weight}], myWeight}";
   if (new Set(people.map((m: any) => m.personId)).size !== people.length) return "a person is listed twice";
   return { people: people.map((m: any) => ({ personId: m.personId, weight: m.weight ?? 1 })), myWeight };

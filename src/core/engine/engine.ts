@@ -85,7 +85,7 @@ export function readChoice(a: any): { value: string; p: number; next?: { value: 
   return { value: String(chosen), p: Math.max(0, Math.min(1, own)), next: ranked.find((x) => x.value !== chosen) };
 }
 
-/** Files payments with the Decisions API (one choice question each, up to 400 a request). */
+/** Files payments with the Decisions API (one choice question each, up to 400 a request). A row it gave no readable answer about is left out. */
 export async function askDecisions(ai: AskerOptions, rows: Asked[], categories: string[], examples: Record<string, string[]>, history: Map<string, HistoryGuess>): Promise<ModelAnswer[]> {
   if (!ai.apiKey || !ai.decisionsModel || !rows.length || !categories.length) return [];
   const out: ModelAnswer[] = [];
@@ -99,8 +99,9 @@ export async function askDecisions(ai: AskerOptions, rows: Asked[], categories: 
       if (!c) continue;
       const pct = (p: number) => `${Math.round(p * 100)}%`;
       const reason = `${c.value} ${pct(c.p)}${c.next ? `, next ${c.next.value} ${pct(c.next.p)}` : ""}`;
-      // "Not a purchase" stays a question for you (transfer, saving or a person): no recommendation.
       if (categories.includes(c.value)) out.push({ id: r.id, kind: "Spend", category: c.value, confidence: c.p, reason });
+      // It stays a question for you (transfer, saving or a person): no recommendation.
+      else if (c.value === NOT_A_PURCHASE) out.push({ id: r.id, kind: null, category: null, confidence: c.p, reason });
     }
   }
   return out;

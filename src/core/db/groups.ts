@@ -345,7 +345,7 @@ export async function removeMember(owner: Db, eventId: string, id: string): Prom
   await owner.transaction([{ text: "delete from group_members where event_id = $1 and id = $2", params: [eventId, id] }, log(eventId, null, "member.remove", { id, name: m.name })]);
 }
 
-/** Say which of the owner's bank rows a cost or payment is (null: none). The bank's amount wins. */
+/** Say which of the owner's bank rows a cost or payment is (null: none). The bank's amount wins; without the row, the amount written down is back. */
 export async function linkRow(owner: Db, eventId: string, part: "cost" | "payment", id: string, fact: { id: string; cents: number } | null): Promise<void> {
   const table = part === "cost" ? "group_costs" : "group_payments";
   if (fact) {
@@ -355,12 +355,20 @@ export async function linkRow(owner: Db, eventId: string, part: "cost" | "paymen
     ]);
     if (taken.some((r) => r.length)) throw new GroupError("That bank row is already part of a shared event.");
   }
+  const [cur] = await owner.query(
+    `select fact_id, cents, (select data ->> 'was' from group_log g where g.event_id = $1 and action = $3 and data ->> 'id' = $2 order by at desc, id desc limit 1) as was
+     from ${table} where event_id = $1 and id::text = $2 and deleted_at is null`,
+    [eventId, id, `${part}.bank`],
+  );
+  if (!cur) throw new GroupError(`no such ${part}`);
+  // The amount before any bank row, also when one row takes another's place. (A cost made from a row has none.)
+  const was = cur.fact_id ? (cur.was == null ? null : Number(cur.was)) : Number(cur.cents);
   const r = await owner.query(
     `update ${table} set fact_id = $3, cents = coalesce($4, cents)${part === "cost" ? ", updated_at = now()" : ""} where event_id = $1 and id = $2 and deleted_at is null returning id`,
-    [eventId, id, fact?.id ?? null, fact?.cents ?? null],
+    [eventId, id, fact?.id ?? null, fact?.cents ?? was],
   );
   if (!r.length) throw new GroupError(`no such ${part}`);
-  const l = log(eventId, null, fact ? `${part}.bank` : `${part}.unbank`, { id });
+  const l = log(eventId, null, fact ? `${part}.bank` : `${part}.unbank`, { id, ...(fact && was != null ? { was } : {}) });
   await owner.query(l.text, l.params);
 }
 

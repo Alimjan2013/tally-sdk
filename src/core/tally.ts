@@ -11,7 +11,7 @@
  */
 import { accountData, accountWith, type AccountInput } from "./accounts";
 import { accountsFrom } from "./know";
-import { accountFor, answerChanges, billQuestions, coveredChanges, openAccount, previewStart, startChanges, stopChanges } from "./start-account";
+import { accountFor, answerChanges, billQuestions, coveredChanges, openAccount, openedRules, previewStart, startChanges, stopChanges } from "./start-account";
 import { CURRENCY_CODE, homeCurrency } from "./currency";
 import { isTimeZone } from "./time-zone";
 import type { Core, Maker } from "./project";
@@ -66,9 +66,11 @@ function tellingChanges(t: Telling, { things, facts }: Core): Change[] {
   const put = (thing: NewThing): Change => ({ op: "putThing", thing });
   const lists = { row: t.rules, category: t.categoryRules, savings: t.savingsRules };
   const keep = new Set([...(t.rules ?? []).map((r) => r.id), ...(t.categoryRules ?? []).map((r) => `category:${r.pattern}`), ...(t.savingsRules ?? []).map((r) => `savings:${r.pattern}`)]);
-  // A rule of a list given now, but not in it any more, is archived (kept for its history, deciding nothing).
+  // A rule of a list given now, but not in it any more, is archived (kept for its history, deciding nothing). What an
+  // account brought with it was never in your list.
+  const opened = openedRules(things);
   const dropped: Change[] = things
-    .filter((x) => x.type === "rule" && !x.archived && lists[x.data.list as keyof typeof lists] && !keep.has(x.key ?? ""))
+    .filter((x) => x.type === "rule" && !x.archived && lists[x.data.list as keyof typeof lists] && !keep.has(x.key ?? "") && !opened.has(x.key ?? ""))
     .map((x) => ({ op: "setThing", id: x.id, set: { archived: true } }));
   for (const r of t.rules ?? []) checkRule(r);
   for (const r of t.categoryRules ?? []) checkPattern(r.pattern, `Category rule for ${r.category}`);

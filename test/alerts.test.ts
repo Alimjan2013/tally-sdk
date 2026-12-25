@@ -11,50 +11,62 @@ const snap = (id: string, account: string, date: string, balance: number, source
 const row = (date: string, amount: number, account = "Everyday", name = "Shop"): BalanceRow => ({ date, account, name, amount, currency: "EUR", fee: 0, importId: `${account}|${date}|${amount}`, kind: "Spend", bankNotes: "", amountHome: amount });
 
 const TODAY = "2026-11-30";
+const EUR = { EUR: 1 };
 const fresh = (acc: string) => snap(`f-${acc}`, acc, "2026-11-29", 100, "Manual");
 // Every other account has a recent balance, so only what a test sets up is found.
 const others = (except: string) =>
   ["Business", "Everyday", "Rainy Day", "Index Funds", "Our Home", "Travel Money", "Rainy Day", "Index Funds"].filter((a) => a !== except).map(fresh);
 
 describe("checkBalances", () => {
+  it("counts money moved into an account in another currency, and allows for the day's rate", () => {
+    const defs = [...ACC, { ...ACC.find((a) => a.name === "Everyday")!, name: "Kronor", currency: "SEK" }];
+    const moved = { ...row("2026-11-15", -100, "Everyday", "To Kronor"), kind: "Move" as const, to: "Kronor" };
+    const saved = (balance: number) => [...others("Everyday"), fresh("Everyday"), snap("a", "Kronor", "2026-11-10", 500), snap("b", "Kronor", "2026-11-20", balance)];
+    const rates = { EUR: 1, SEK: 11 };
+    const gaps = (balance: number) => checkBalances(saved(balance), [moved], TODAY, defs, rates).filter((f) => f.subject === "Kronor");
+    expect(gaps(1600)).toEqual([]);
+    expect(gaps(1580)).toEqual([]); // the bank's rate that day was a little lower
+    expect(gaps(500)).toMatchObject([{ kind: "balance_gap", detail: { expected: 1600, gap: -1100 } }]);
+  });
+
   it("finds a statement balance that doesn't match the one before plus the rows between", () => {
     const snaps = [...others("Everyday"), snap("a", "Everyday", "2026-11-20", 500), snap("b", "Everyday", "2026-11-25", 430)];
     const rows = [row("2026-11-21", -40), row("2026-11-24", -20)];
-    const found = checkBalances(snaps, rows, TODAY, ACC);
+    const found = checkBalances(snaps, rows, TODAY, ACC, EUR);
     expect(found).toEqual([
       { kind: "balance_gap", subject: "Everyday", ref: "b", detail: { date: "2026-11-25", from: "2026-11-20", fromBalance: 500, rows: 2, expected: 440, reported: 430, gap: -10, currency: "EUR" } },
     ]);
     expect(describeAlert(found[0]).title).toBe("Everyday is off by −€10.00");
     // The missing row arrives: the gap is gone.
-    expect(checkBalances(snaps, [...rows, row("2026-11-23", -10)], TODAY, ACC)).toEqual([]);
+    expect(checkBalances(snaps, [...rows, row("2026-11-23", -10)], TODAY, ACC, EUR)).toEqual([]);
   });
 
   it("ignores a balance read early in the day when the next statement balance adds up", () => {
     // Read at midday: the evening transfer wasn't booked yet. The next day's balance includes it.
     const snaps = [...others("Everyday"), snap("a", "Everyday", "2026-11-20", 500), snap("b", "Everyday", "2026-11-25", 500), snap("c", "Everyday", "2026-11-26", 400)];
     const rows = [row("2026-11-25", -100)];
-    expect(checkBalances(snaps, rows, TODAY, ACC)).toEqual([]);
+    expect(checkBalances(snaps, rows, TODAY, ACC, EUR)).toEqual([]);
     // Without a later balance that settles it, it is still a gap.
-    expect(checkBalances(snaps.filter((s) => s.id !== "c"), rows, TODAY, ACC).map((f) => f.ref)).toEqual(["b"]);
+    expect(checkBalances(snaps.filter((s) => s.id !== "c"), rows, TODAY, ACC, EUR).map((f) => f.ref)).toEqual(["b"]);
     // And the balance after the early one isn't blamed for it.
-    expect(checkBalances(snaps.filter((s) => s.id !== "b"), rows, TODAY, ACC)).toEqual([]);
+    expect(checkBalances(snaps.filter((s) => s.id !== "b"), rows, TODAY, ACC, EUR)).toEqual([]);
   });
 
   it("waits two days before checking a balance, and ignores cents", () => {
     const snaps = [...others("Everyday"), snap("a", "Everyday", "2026-11-20", 500), snap("b", "Everyday", "2026-11-29", 430)];
-    expect(checkBalances(snaps, [], TODAY, ACC)).toEqual([]);
+    expect(checkBalances(snaps, [], TODAY, ACC, EUR)).toEqual([]);
     const s2 = [...others("Everyday"), snap("a", "Everyday", "2026-11-20", 500), snap("b", "Everyday", "2026-11-25", 499.5)];
-    expect(checkBalances(s2, [], TODAY, ACC)).toEqual([]);
+    expect(checkBalances(s2, [], TODAY, ACC, EUR)).toEqual([]);
   });
 
   it("gives savings and investment accounts room for interest and markets", () => {
     const snaps = [...others("Rainy Day"), snap("a", "Rainy Day", "2026-11-01", 5000), snap("b", "Rainy Day", "2026-11-25", 5020)];
-    expect(checkBalances(snaps, [], TODAY, ACC)).toEqual([]);
+    expect(checkBalances(snaps, [], TODAY, ACC, EUR)).toEqual([]);
   });
 
   it("finds a cash account below zero and accounts with no balance for weeks", () => {
     const snaps = [...others("Business").filter((s) => s.account !== "Index Funds"), snap("s", "Business", "2026-11-28", 30, "Manual"), snap("n", "Index Funds", "2026-10-01", 2700, "Manual")];
-    const found = checkBalances(snaps, [row("2026-11-29", -50, "Business")], TODAY, ACC);
+    const found = checkBalances(snaps, [row("2026-11-29", -50, "Business")], TODAY, ACC, EUR);
     expect(found.map((f) => [f.kind, f.subject, f.ref])).toEqual([
       ["balance_negative", "Business", "s"],
       ["balance_stale", "Index Funds", "n"],
@@ -126,7 +138,6 @@ describe("checkConnections", () => {
       [
         { id: "1", bank: "Business", status: "active", validUntil: "2026-12-04T00:00:00Z", lastError: null, lastSyncAt: null },
         { id: "2", bank: "Harbour Bank", status: "expired", validUntil: "2026-11-01T00:00:00Z", lastError: "401", lastSyncAt: null },
-        { id: "3", bank: "Old", status: "revoked", validUntil: null, lastError: "x", lastSyncAt: null },
         { id: "4", bank: "Everyday", status: "active", validUntil: "2027-05-01T00:00:00Z", lastError: null, lastSyncAt: null },
       ],
       now,

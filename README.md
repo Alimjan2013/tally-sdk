@@ -20,7 +20,7 @@ Not on npm yet: pin a [release](https://github.com/Alimjan2013/tally-sdk/release
 
 ```jsonc
 // package.json
-"dependencies": { "@is-ali/tally-sdk": "github:Alimjan2013/tally-sdk#v0.1.0" }
+"dependencies": { "@is-ali/tally-sdk": "github:Alimjan2013/tally-sdk#vX.Y.Z" } // the newest release's tag
 ```
 
 It ships TypeScript source, so it needs something that reads TypeScript: Bun, Vite, Wrangler, tsx, or [Next.js with one setting](docs/guide.md#nextjs).

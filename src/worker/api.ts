@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { authEnabled, proxyAuth, tokenSession, whoIsCalling, type Who } from "../auth";
+import { AuthUnavailable, authEnabled, proxyAuth, tokenSession, whoIsCalling, type Who } from "../auth";
 import type { StoreEnv } from "../core/store-env";
 import { HTTPException } from "hono/http-exception";
 import { forUser, rootDb, storeFor, usesStore } from "../core/store-env";
@@ -97,7 +97,7 @@ api.route("/", settingsRoutes);
 api.onError((err, c) => {
   if (err instanceof HTTPException) return err.res ? err.getResponse() : c.json({ error: err.message }, err.status);
   console.error(err);
-  return c.json({ error: err.message }, 500);
+  return c.json({ error: err.message }, err instanceof AuthUnavailable ? err.status : 500);
 });
 
 export default api;

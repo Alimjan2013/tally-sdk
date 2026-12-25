@@ -50,6 +50,7 @@ export function receiptOps(io: Ledger, f: typeof fetch | undefined, { getTxn }: 
 
   async function saveReceipt(req: SaveRequest) {
     if (!isDay(req.date)) throw new Error(`date "${req.date}" is not a YYYY-MM-DD date`);
+    if (req.dueDate != null && !isDay(req.dueDate)) throw new Error(`dueDate "${req.dueDate}" is not a YYYY-MM-DD date`);
     const bad = req.items.find((i) => !Number.isFinite(i.price));
     if (bad) throw new Error(`The price of "${bad.item}" is not a number.`);
     if (req.total != null && !Number.isFinite(req.total)) throw new Error("total is not a number");

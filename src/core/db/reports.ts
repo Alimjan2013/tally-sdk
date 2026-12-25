@@ -4,7 +4,7 @@
 import { dayOf, daysBefore } from "../util";
 import { fetchRates } from "../balances";
 import { buildMonthlyReport, monthEnd, addMonths, type MonthlyReport } from "../monthly-report";
-import { recordFromSummary, worthOn, worthSeries, type RecordedDay } from "../networth";
+import { recordFromSummary, worthSeries, type RecordedDay } from "../networth";
 import { summarizeSubscriptions } from "../subscriptions";
 import type { NeonStore } from "./neon-store";
 
@@ -39,11 +39,10 @@ async function worthForMonth(store: NeonStore, month: string, today: string, f?:
   const end = monthEnd(month) < today ? monthEnd(month) : today;
   const [{ snaps, rows }, recorded, defs, know] = await Promise.all([store.balances.history(start), recordedDays(store, start, end), store.accounts.list(), store.know()]);
   const rates = await fetchRates(know.currency, defs, f);
-  const at = (d: string) => recorded.find((r) => r.date === d)?.total ?? worthOn(snaps, rows, rates.rates, d, defs).total;
   if (!snaps.length) return null;
   // The same days as the net worth curve, so both explain the change the same way.
-  const flow = worthSeries(snaps, rows, rates.rates, `${month}-01`, end, defs, recorded).reduce((s, p) => s + p.flow, 0);
-  return { start: at(start), end: at(end), flow };
+  const [first, ...days] = worthSeries(snaps, rows, rates.rates, start, end, defs, recorded);
+  return { start: first!.total, end: days.at(-1)!.total, flow: days.reduce((s, p) => s + p.flow, 0) };
 }
 
 /** Works out the report for `month` (not saved). */

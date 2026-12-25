@@ -4,7 +4,8 @@ import type { BalanceRow, Snapshot } from "../src/core/balances";
 import { neonStore } from "../src/core/db/neon-store";
 import { loadWorth, makeMonthlyReport, monthlyReportCron, recordNetWorth } from "../src/core/db/reports";
 import { buildMonthlyReport, forecastMonth, monthEnd, usualMonths, reportCsv } from "../src/core/monthly-report";
-import { balanceOn, worthOn, worthSeries } from "../src/core/networth";
+import { summarize } from "../src/core/balances";
+import { worthSeries } from "../src/core/networth";
 import { buildReport, type Txn } from "../src/core/report";
 import { addDays, addMonth } from "../src/core/util";
 import { nextChargeFrom, summarizeSubscriptions, type RecurringLike } from "../src/core/subscriptions";
@@ -88,10 +89,9 @@ describe("net worth", () => {
   const rows = [row("2026-11-05", -100), row("2026-11-12", -50), row("2026-11-03", -200, "Our Home")];
 
   it("goes forward from a check and back before the first one", () => {
-    expect(balanceOn(snaps, rows, "Business", "2026-11-12", ACC)).toBe(950);
-    expect(balanceOn(snaps, rows, "Business", "2026-11-04", ACC)).toBe(1100);
-    expect(balanceOn(snaps, rows, "Business", "2026-11-05", ACC)).toBe(1000);
-    expect(balanceOn(snaps, rows, "Index Funds", "2026-11-05", ACC)).toBeNull();
+    const business = snaps.filter((s) => s.account === "Business");
+    const on = (d: string) => worthSeries(business, rows, { EUR: 1 }, d, d, ACC)[0]!.total;
+    expect([on("2026-11-12"), on("2026-11-04"), on("2026-11-05")]).toEqual([950, 1100, 1000]);
   });
 
   it("adds your share per day and prefers recorded days", () => {
@@ -222,13 +222,25 @@ describe("on Neon (PGlite)", () => {
     expect(r.totals.income).toBe(2500);
     expect(r.netWorth).toEqual({ start: 511.99, end: 3000, change: 2488.01, flow: 2488.01, checks: 0 });
   });
+
+  it("counts money moved into a fund in another currency in the report's net worth", async () => {
+    const store = neonStore(await testDb());
+    const rates = (async () => Response.json({ rates: { USD: 2 }, date: "2026-11-30" })) as unknown as typeof fetch;
+    await store.accounts.save({ name: "Dollar Fund", currency: "USD", balance: true });
+    for (const [account, balance] of [["Business", 500], ["Dollar Fund", 100]] as const) await store.balances.addSnapshot({ account, balance, date: "2026-11-01", expected: null, gap: null });
+    await store.import([lrow("m", "2026-11-05", -40, "To the fund", { kind: "Move", to: "Dollar Fund", account: "Business" })]);
+    const { netWorth } = await makeMonthlyReport(store, "2026-11", new Date("2026-12-02T12:00:00Z"), rates);
+    expect(netWorth).toEqual({ start: 550, end: 550, change: 0, flow: 0, checks: 0 });
+  });
 });
 
-describe("net worth series matches day-by-day math", () => {
-  it("agrees with worthOn on every day", async () => {
+describe("net worth series matches the Accounts page's math", () => {
+  it("agrees with the summary on every day since each account's first check", async () => {
     const snaps = demoSnapshots();
     const rows: BalanceRow[] = demoTxns().map((t) => ({ date: t.date, account: t.account, name: t.name, amount: t.amountHome ?? 0, currency: "EUR", fee: 0, importId: t.id, kind: t.kind, bankNotes: t.notes, amountHome: t.amountHome }));
-    const pts = worthSeries(snaps, rows, { EUR: 1 }, "2026-06-01", "2026-11-30", ACC);
-    for (const p of pts) expect(p.total).toBeCloseTo(worthOn(snaps, rows, { EUR: 1 }, p.date, ACC).total, 2);
+    const first = [...new Set(snaps.map((s) => s.account))].map((a) => snaps.filter((s) => s.account === a).map((s) => s.date).sort()[0]!).sort().at(-1)!;
+    const pts = worthSeries(snaps, rows, { EUR: 1 }, first, "2026-11-30", ACC);
+    expect(pts.length).toBeGreaterThan(5);
+    for (const p of pts) expect(p.total).toBeCloseTo(summarize(snaps.filter((s) => s.date <= p.date), rows, { EUR: 1 }, null, p.date, ACC).netWorthHome, 2);
   });
 });

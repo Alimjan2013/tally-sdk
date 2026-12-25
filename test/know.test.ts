@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createTally, memoryStore } from "../src/index";
 import { write } from "../src/core/db/core";
 import { neonStore } from "../src/core/db/neon-store";
 import { addUser } from "../src/core/users";
@@ -108,5 +109,20 @@ describe("Settings › Rules", () => {
     // At the top already: moving up keeps it there.
     expect(await store.rules.setItem(after[0].id, { move: "up" })).toMatchObject({ order: 0 });
     expect(await store.rules.setItem(crypto.randomUUID(), { on: false })).toBeNull();
+  });
+});
+
+describe("telling tally your rules again", () => {
+  it("replaces your list, and leaves the rules and answers of an account a bill brought", async () => {
+    const tally = createTally({ store: memoryStore(), today: () => "2026-11-30" });
+    const mine = (id: string) => ({ id, when: { direction: "out" as const }, then: { kind: "Spend" as const } });
+    await tally.accounts.open("Wallet", "CNY");
+    await tally.accounts.answer("Wallet", { "red-packet-out": "Gifts" });
+    await tally.tell({ accounts: [{ name: "Main" }], rules: [mine("first"), mine("second")] });
+    const on = async () => (await tally.rules.items()).filter((r) => r.on).map((r) => r.id);
+    const before = await on();
+    await tally.tell({ rules: [mine("first")] });
+    expect(before.length - (await on()).length).toBe(1);
+    expect(before.length).toBeGreaterThan(10);
   });
 });

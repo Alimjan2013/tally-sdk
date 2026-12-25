@@ -25,9 +25,9 @@ route(balancesRoutes, "post", "/balances", { body: (b) => b ?? {} }, async (c, b
   // Someone further east can already be in tomorrow.
   const input = validateCalibrate({ ...body, date: body?.date ?? today }, addDays(today, 1), defs);
   if (typeof input === "string") throw new HTTPException(400, { message: input });
-  const { snaps, rows } = await st(c).balances.summary(today);
-  const exp = expectedAt(snaps, rows, input.account, input.date, defs);
-  const snap = makeSnapshot(snaps, rows, input, "Manual", defs);
+  const { snaps, rows, summary } = await st(c).balances.summary(today);
+  const exp = expectedAt(snaps, rows, input.account, input.date, defs, summary.rates);
+  const snap = makeSnapshot(snaps, rows, input, "Manual", defs, summary.rates);
   const result = { expected: snap.expected, gap: snap.gap, rowsSinceLast: exp?.count ?? 0, lastSnapshot: exp?.base ?? null };
   if (c.req.query("dryRun")) return { ...result, saved: false };
   return { ...result, saved: true, snapshot: await st(c).balances.addSnapshot(snap) };
