@@ -46,6 +46,9 @@ export function balanceOps(io: Ledger, o: { fetch?: typeof fetch; today: () => P
       }) as BalanceRow[];
   }
 
+  /** Today's rates, for money moved into an account in another currency. */
+  const ratesFor = async (defs: AccountDef[]) => (await fetchRates(homeCurrency((await io.load()).things), defs, o.fetch)).rates;
+
   const snapData = (s: { expected: number | null; gap: number | null; note?: string }) =>
     Object.fromEntries(Object.entries({ expected: s.expected, gap: s.gap, note: s.note || null }).filter(([, v]) => v != null));
 
@@ -81,7 +84,7 @@ export function balanceOps(io: Ledger, o: { fetch?: typeof fetch; today: () => P
       const worked = async () => {
         const snaps = await listSnapshots();
         const from = oldestBase(snaps, date);
-        return makeSnapshot(snaps, from ? await listBalanceRows(from) : [], { account: r.account, date, balance: r.balance, note: "" }, "Manual", defs);
+        return makeSnapshot(snaps, from ? await listBalanceRows(from) : [], { account: r.account, date, balance: r.balance, note: "" }, "Manual", defs, await ratesFor(defs));
       };
       const base = r.expected === undefined || r.gap === undefined ? await worked() : { currency: def?.currency ?? "EUR", source: "Manual" as const, expected: null, gap: null };
       return createSnapshot({ note: "", ...base, ...Object.fromEntries(Object.entries(r).filter(([, v]) => v !== undefined)), account: r.account, date, balance: r.balance });
@@ -99,10 +102,11 @@ export function balanceOps(io: Ledger, o: { fetch?: typeof fetch; today: () => P
       const from = oldestBase(snaps, found.map((x) => x.date).sort().at(-1));
       const rows = from ? await listBalanceRows(from) : [];
       const defs = await listAccounts();
+      const rates = await ratesFor(defs);
       const out: (Omit<Snapshot, "id" | "created"> & { saved: boolean })[] = [];
       for (const x of found) {
         const dup = snaps.find((s) => s.account === x.account && s.date === x.date && s.source === "Statement");
-        const snap = makeSnapshot(dup ? snaps.filter((s) => s !== dup) : snaps, rows, { ...x, note: "Closing balance from the imported statement" }, "Statement", defs);
+        const snap = makeSnapshot(dup ? snaps.filter((s) => s !== dup) : snaps, rows, { ...x, note: "Closing balance from the imported statement" }, "Statement", defs, rates);
         // Same day again: a different number is the later (fuller) one, e.g. the bank's end of day after a midday balance.
         const changedBalance = !!dup && Math.abs(dup.balance - x.balance) >= 0.005;
         if (!dryRun && !dup) snaps.push(await createSnapshot(snap));

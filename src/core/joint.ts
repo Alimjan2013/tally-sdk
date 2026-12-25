@@ -13,6 +13,7 @@ import { about, homeCurrency } from "./currency";
 import { accountsFrom } from "./know";
 import { isJoint, shareOf } from "./accounts";
 import { debtJudgment, entriesOn } from "./debts";
+import { undoOf, without } from "./undo";
 import { personIn } from "./names";
 import type { Person } from "./people";
 import { bankText, isExpense, isTransfer, type Txn } from "./report";
@@ -128,10 +129,13 @@ export function jointOps(io: Ledger, today: () => Promise<string>) {
     /**
      * Whose cost a joint payment was. "shared": both of yours, as usual. When the other one of you had put the money
      * in, that is money lent: it goes on your partner's balance. One decision: `undo(batch)` takes it back.
+     * Answering again takes the earlier answer back first, with the loan it made.
      */
     async answer(id: string, whose: Whose): Promise<{ batch: string }> {
       if (!WHOSE.includes(whose)) throw new Error("whose must be shared, me or partner.");
-      const l = await io.load();
+      const now = await io.load();
+      const earlier = now.current("fact", id, "whose")?.batch;
+      const l = earlier ? without(now, [earlier]) : now;
       const t = l.rows.find((r) => r.id === id);
       const accounts = accountsFrom(l.things);
       if (!t || !isJoint(t.account, accounts) || !isExpense(t) || !t.amountHome) throw new Error("That is not a payment from a joint account.");
@@ -140,7 +144,7 @@ export function jointOps(io: Ledger, today: () => Promise<string>) {
       const batch = crypto.randomUUID();
       const o = { batch, confidence: 1, reason: "You said whose cost it was" };
       const share = whose === "me" ? 1 : whose === "partner" ? 0 : shareOf(t.account, accounts);
-      const changes: Change[] = [judge({ id, field: "whose", value: whose, by: "you", ...o }), ...setRow(l, t, { share }, "you", o)];
+      const changes: Change[] = [...(earlier ? undoOf(now, [earlier]) : []), judge({ id, field: "whose", value: whose, by: "you", ...o }), ...setRow(l, t, { share }, "you", o)];
       if (q && whose !== "shared" && whose !== q.by) {
         const partner = l.people.find((p) => p.relation === "partner" && !p.archived);
         if (!partner) throw new Error("Add your partner under people first, so what is owed has a name.");

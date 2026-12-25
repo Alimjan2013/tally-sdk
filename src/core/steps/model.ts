@@ -54,7 +54,8 @@ export const historyConfidence = (h: HistoryGuess) => (h.agree < 1 ? h.agree * 0
 
 export interface ModelAnswer {
   id: string;
-  kind: Kind;
+  /** Null: asked and answered, with nothing to recommend. It isn't asked again. */
+  kind: Kind | null;
   category: string | null;
   confidence: number;
   reason: string;
@@ -156,7 +157,8 @@ export async function modelStep(l: Loaded, ctx: Pick<StepContext, "id" | "today"
           const asked = batch.find((x) => x.id === a.id)!;
           const group = alike.get(question(asked));
           for (const t of group?.[0] === asked ? group : [asked]) {
-            if (a.confidence >= AUTO_APPLY && (a.category || a.kind !== "Spend")) {
+            if (!a.kind) changes.push(judgeFields({ id: t.id, by: "model", batch: ctx.id(), confidence: a.confidence, reason: a.reason, proposed: true }, { category: null }));
+            else if (a.confidence >= AUTO_APPLY && (a.category || a.kind !== "Spend")) {
               changes.push(apply(l, t, { kind: a.kind, category: a.category, to: null }, "model", a.confidence, a.reason, ctx.id()));
               out.byModel++;
             } else {

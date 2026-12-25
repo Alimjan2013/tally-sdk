@@ -57,6 +57,9 @@ export function tolerance(account: BalanceKey, reported: number, defs: AccountDe
   return src === "deposits" ? Math.max(25, Math.abs(reported) * 0.02) : 1;
 }
 
+/** How far the rate on the day of a move can be from today's. */
+const RATE_DRIFT = 0.03;
+
 const ordered = (snaps: Snapshot[]) => [...snaps].sort((a, b) => a.date.localeCompare(b.date) || a.created.localeCompare(b.created));
 
 /**
@@ -64,18 +67,19 @@ const ordered = (snaps: Snapshot[]) => [...snaps].sort((a, b) => a.date.localeCo
  * Each statement balance (from the bank or an imported CSV) is checked against the balance before it
  * plus the rows in between.
  */
-export function checkBalances(snapsIn: Snapshot[], rows: BalanceRow[], today: string, defs: AccountDef[]): Found[] {
+export function checkBalances(snapsIn: Snapshot[], rows: BalanceRow[], today: string, defs: AccountDef[], rates: Record<string, number>): Found[] {
   const out: Found[] = [];
   // Accounts that hold only cash can't go below zero.
   const cash = cashNames(defs);
   for (const a of toBalanceAccounts(defs)) {
     const snaps = ordered(snapsIn.filter((s) => s.account === a.key));
-    const moves = rows.flatMap((r) => movements(r, defs).filter((m) => m.account === a.key).map((m) => ({ date: r.date, amount: m.amount })));
+    const moves = rows.flatMap((r) => movements(r, defs, rates).filter((m) => m.account === a.key).map((m) => ({ ...m, date: r.date })));
     const between = (from: string, to: string) => {
       let sum = 0;
       let n = 0;
-      for (const m of moves) if (m.date > from && m.date <= to) (sum += m.amount), n++;
-      return { sum: r2(sum), n };
+      let off = 0;
+      for (const m of moves) if (m.date > from && m.date <= to) (sum += m.amount), n++, (off += m.converted ? Math.abs(m.amount) * RATE_DRIFT : 0);
+      return { sum: r2(sum), n, off };
     };
     // Gaps
     for (let i = 1; i < snaps.length; i++) {
@@ -85,12 +89,15 @@ export function checkBalances(snapsIn: Snapshot[], rows: BalanceRow[], today: st
       const mv = between(prev.date, s.date);
       const expected = r2(prev.balance + mv.sum);
       const gap = r2(s.balance - expected);
-      if (Math.abs(gap) < tolerance(a.key, s.balance, defs)) continue;
+      if (Math.abs(gap) < tolerance(a.key, s.balance, defs) + mv.off) continue;
       // A balance read part-way through a day can miss rows that were booked later that day (transfers
       // still on their way, card payments pending). Then the balance after it looks off too, when
       // measured from the early one. So a gap is not real if this balance adds up from an earlier balance,
       // or if a later balance adds up from the same starting point: the rows were fine, a balance was just early.
-      const adds = (from: Snapshot, to: Snapshot) => Math.abs(r2(to.balance - r2(from.balance + between(from.date, to.date).sum))) < tolerance(a.key, to.balance, defs);
+      const adds = (from: Snapshot, to: Snapshot) => {
+        const m = between(from.date, to.date);
+        return Math.abs(r2(to.balance - r2(from.balance + m.sum))) < tolerance(a.key, to.balance, defs) + m.off;
+      };
       const settled = snaps.slice(0, i - 1).some((p) => adds(p, s)) || snaps.slice(i + 1).some((t) => t.source === "Statement" && adds(prev, t));
       if (settled) continue;
       out.push({
@@ -126,7 +133,6 @@ export interface ConnectionState {
 export function checkConnections(conns: ConnectionState[], now: Date): Found[] {
   const out: Found[] = [];
   for (const c of conns) {
-    if (c.status === "revoked" || c.status === "replaced") continue;
     if (c.lastError || c.status === "expired")
       out.push({ kind: "job_failed", subject: `Bank sync · ${c.bank}`, ref: c.id, detail: { error: c.lastError ?? "The consent ended.", expired: c.status === "expired", lastSyncAt: c.lastSyncAt } });
     if (c.status === "active" && c.validUntil) {

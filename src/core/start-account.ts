@@ -152,6 +152,13 @@ function accountRules(name: string) {
   ];
 }
 
+/** Rules that belong to an account `openAccount` made: those it came with, and your answers about its lines. */
+export function openedRules(things: Thing[]): Set<string> {
+  const names = things.filter((t) => t.type === "account" && t.data.counts_from !== undefined).map((t) => t.name);
+  const own = new Set(names.flatMap((name) => accountRules(name).map((r) => r.key)));
+  return new Set(things.flatMap(({ type, key }) => (type === "rule" && key && (own.has(key) || (isChoice(key) && names.some((n) => key.startsWith(`${n}:`)))) ? [key] : [])));
+}
+
 /** One thing to say about a waiting account's lines before it counts. */
 export interface BillQuestion {
   /** The bill's own word for the type, or "red-packet-out" / "red-packet-in". */

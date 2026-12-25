@@ -43,6 +43,20 @@ describe("a joint payment one of you put back", () => {
     expect([await spent(), await tally.joint.questions()]).toEqual([50, []]);
   });
 
+  it("can be answered again: the earlier answer and its loan go", async () => {
+    const { tally, spent, owes } = await household(...iPutIn("04", 390), ["Joint", "05", "Electronics", -390]);
+    const [q] = await tally.joint.questions();
+    await tally.joint.answer(q!.id, "partner");
+    expect([await spent(), await owes()]).toEqual([0, 390]);
+    await tally.joint.answer(q!.id, "shared");
+    expect([await spent(), await owes()]).toEqual([195, 0]);
+    const { batch } = await tally.joint.answer(q!.id, "partner");
+    await tally.joint.answer(q!.id, "partner");
+    expect([await spent(), await owes()]).toEqual([0, 390]);
+    await expect(tally.undo(batch)).resolves.not.toThrow();
+    expect(await owes()).toBe(390);
+  });
+
   it("costs you nothing when your partner put it in for themselves", async () => {
     const { tally, spent, owes } = await household(["Joint", "04", "From Liisa Laine", 36.5], ["Joint", "05", "Bus ticket", -36.5]);
     const [q] = await tally.joint.questions();

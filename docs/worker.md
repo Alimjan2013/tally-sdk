@@ -9,7 +9,7 @@ import { createWorker } from "@is-ali/tally-sdk/worker";
 import { mirrorToNotion } from "@is-ali/tally-sdk/plugins/notion-mirror"; // optional
 
 export default createWorker({
-  crons: { bankSync: "0 4,16 * * *", notionMirror: "0 2 * * 1" }, // match wrangler.toml; any other cron = monthly report + backup
+  crons: { bankSync: "0 4,16 * * *", notionMirror: "0 2 * * 1", monthly: "0 3 1 * *" }, // the same as in wrangler.toml; any other cron does nothing
   mirror: mirrorToNotion,
   routes: (app) => app.get("/privacy", (c) => c.html("...")),    // your own pages
 });

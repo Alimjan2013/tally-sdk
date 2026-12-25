@@ -155,8 +155,8 @@ describe("balances", () => {
   const base: BalanceRow = { date: "2026-12-01", account: "Bank", name: "To savings", amount: -100, currency: "EUR", fee: 0, importId: "1", kind: "Move", to: "Dollars", amountHome: -100 };
   const accounts = [acc({ name: "Bank", ledger: true, balance: true }), acc({ name: "Dollars", balance: true, currency: "USD" })];
   it("a move into an account in another currency is worth that day's rate there, or waits for your next balance", () => {
-    expect(movements(base, accounts, { EUR: 1, USD: 1.2 })).toContainEqual({ account: "Dollars", amount: 120 });
-    expect(movements(base, accounts).map((m) => m.account)).toEqual(["Bank"]);
+    expect(movements(base, accounts, { EUR: 1, USD: 1.2 })).toContainEqual({ account: "Dollars", amount: 120, converted: true });
+    expect(movements(base, accounts, { EUR: 1 }).map((m) => m.account)).toEqual(["Bank"]);
   });
   it("don't change when you write your own note on a row", async () => {
     const { tally, row } = await setup(memoryStore(), { ledger: true, balance: true });

@@ -55,14 +55,21 @@ export interface BalanceRow {
 }
 
 
+/** What a row did to a balance. `converted`: at today's exchange rate, so the bank's own amount can differ a little. */
+export interface Movement {
+  account: BalanceKey;
+  amount: number;
+  converted?: true;
+}
+
 /**
  * How one ledger row moves the balance accounts. A row can touch two accounts: its own account (when
  * that account's balance follows its rows) and the account a Move went to. `rates` (units per 1 of your home
  * currency) turn a move into an account in another currency into that currency; without a rate it is left out
  * until the next balance you give, rather than added as if it were the same money.
  */
-export function movements(r: BalanceRow, accounts: AccountDef[], rates: Record<string, number> = {}): { account: BalanceKey; amount: number }[] {
-  const out: { account: BalanceKey; amount: number }[] = [];
+export function movements(r: BalanceRow, accounts: AccountDef[], rates: Record<string, number>): Movement[] {
+  const out: Movement[] = [];
   const own = accounts.find((a) => a.name === r.account);
   // Only rows in the account's own currency, never another product of the statement (a pocket, a fund),
   // and never a fee line split from a conversion (it is already inside the conversion's amount).
@@ -78,8 +85,9 @@ export function movements(r: BalanceRow, accounts: AccountDef[], rates: Record<s
     const into = accounts.find((a) => a.name === key)?.currency;
     // Which way it went is the bank's sign, whatever a rule made of the row; what it is worth is in your currency.
     const home = Math.sign(r.amount) * Math.abs(r.amountHome ?? r.amount);
-    const moved = into === r.currency ? r.amount : !into || into === (r.home ?? own?.currency) ? home : rates[into] ? r2(home * rates[into]) : null;
-    if (key && moved !== null) out.push({ account: key, amount: -moved });
+    const converted = !!into && into !== r.currency && into !== (r.home ?? own?.currency);
+    const moved = into === r.currency ? r.amount : !converted ? home : rates[into] ? r2(home * rates[into]) : null;
+    if (key && moved !== null) out.push({ account: key, amount: -moved, ...(converted ? { converted: true as const } : {}) });
   }
   return out;
 }
@@ -95,7 +103,7 @@ export function baseSnapshot(snaps: Snapshot[], account: BalanceKey, date = "999
 }
 
 /** What tally expects the balance to be at the end of `date`, from the last snapshot and the rows after it. */
-export function expectedAt(snaps: Snapshot[], rows: BalanceRow[], account: BalanceKey, date: string, defs: AccountDef[], rates?: Record<string, number>) {
+export function expectedAt(snaps: Snapshot[], rows: BalanceRow[], account: BalanceKey, date: string, defs: AccountDef[], rates: Record<string, number>) {
   const base = baseSnapshot(snaps, account, date);
   if (!base) return null;
   let change = 0;
@@ -239,8 +247,9 @@ export function makeSnapshot(
   input: { account: BalanceKey; date: string; balance: number; note: string },
   source: Snapshot["source"],
   defs: AccountDef[],
+  rates: Record<string, number>,
 ): Omit<Snapshot, "id" | "created"> {
-  const exp = expectedAt(snaps, rows, input.account, input.date, defs);
+  const exp = expectedAt(snaps, rows, input.account, input.date, defs, rates);
   return {
     account: input.account,
     date: input.date,

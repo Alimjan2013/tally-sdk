@@ -255,4 +255,19 @@ describe("Decisions API", () => {
     expect(r2).toMatchObject({ suggested: 1 });
     expect(r2.modelError).toMatch(/decisions 404/);
   });
+
+  it("takes \"Not a purchase\" for an answer: nothing suggested, and nobody asked again", async () => {
+    const store = neonStore(await testDb(), { fetch: (async () => new Response("{}", { status: 500 })) as any });
+    await store.import([row("c0", "2026-10-02", -4, "Cafe Corner", { category: "Restaurants" }), row("k", "2026-11-03", -3, "SAVINGS BOX", { category: null, needsReview: true })]);
+    const asked: string[] = [];
+    const f = (async (url: string, init: any) => {
+      asked.push(url.split("/").at(-1)!);
+      return Response.json({ answers: JSON.parse(init.body).questions.map((q: any) => ({ type: "choice", name: q.name, choice: "Not a purchase", probabilities: { "Not a purchase": 0.97 } })) });
+    }) as unknown as typeof fetch;
+    const run = () => runStep(dbStore(store.db), "model", { ask: aiAsker({ apiKey: "k", decisionsModel: "d", fetch: f }), today: "2026-11-30" });
+    expect(await run()).toMatchObject({ open: 1, byModel: 0, suggested: 0 });
+    expect(await run()).toMatchObject({ open: 1, byModel: 0, suggested: 0 });
+    expect(asked).toEqual(["decisions"]);
+    expect(await store.decisions.suggestions()).toEqual({});
+  });
 });

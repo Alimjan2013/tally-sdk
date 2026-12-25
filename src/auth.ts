@@ -62,12 +62,20 @@ export async function sameSecret(a: string, b: string): Promise<boolean> {
 const SESSION_TTL = 60_000;
 const cache = new Map<string, { at: number; user: SessionUser | null }>();
 
-/** The signed-in user for this cookie, asked from Neon Auth (cached for a minute per Worker). */
+/** Neon Auth didn't say who this is: busy, down or out of reach. Answer 503, not 401: the person may well be signed in. */
+export class AuthUnavailable extends Error {
+  readonly status = 503;
+}
+
+/** The signed-in user for this cookie, asked from Neon Auth (cached for a minute per Worker). Throws `AuthUnavailable` without an answer. */
 export async function sessionUser(env: AuthEnv, cookie: string | null, f: typeof fetch = fetch): Promise<SessionUser | null> {
   if (!env.NEON_AUTH_URL || !cookie || !/session/i.test(cookie)) return null;
   const hit = cache.get(cookie);
   if (hit && Date.now() - hit.at < SESSION_TTL) return hit.user;
-  const res = await f(`${env.NEON_AUTH_URL.replace(/\/$/, "")}/get-session`, { headers: { cookie } });
+  const res = await f(`${env.NEON_AUTH_URL.replace(/\/$/, "")}/get-session`, { headers: { cookie } }).catch((e) => {
+    throw new AuthUnavailable(`Sign-in can't be reached: ${(e as Error).message}`);
+  });
+  if (res.status >= 500 || res.status === 429 || res.status === 408) throw new AuthUnavailable(`Sign-in can't be checked now (${res.status}). Try again in a moment.`);
   const body: any = res.ok ? await res.json().catch(() => null) : null;
   const u = body?.user;
   const user: SessionUser | null = u?.id && u.email ? { id: String(u.id), email: String(u.email).toLowerCase(), emailVerified: u.emailVerified === true, name: u.name ?? undefined } : null;
@@ -154,7 +162,7 @@ export async function tokenSession(env: AuthEnv, req: Request): Promise<Response
   return Response.json({ ok: true }, { headers: { "Set-Cookie": await tokenSessionCookie({ API_TOKEN: env.API_TOKEN }), "Cache-Control": "no-store" } });
 }
 
-/** Who is calling: the API token (header or token session), a signed-in account, or nobody. */
+/** Who is calling: the API token (header or token session), a signed-in account, or nobody. Throws `AuthUnavailable` when that can't be checked now. */
 export async function whoIsCalling(env: AuthEnv, req: Caller, f?: typeof fetch): Promise<Who> {
   const h = req.headers.get("Authorization") ?? "";
   const token = h.startsWith("Bearer ") ? h.slice(7).trim() : "";

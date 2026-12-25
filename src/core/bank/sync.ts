@@ -94,9 +94,9 @@ export async function saveSession(db: Db, s: EbSession, validUntil: string | nul
      on conflict (session_id) do update set status = 'active', last_error = null returning id::text`,
     [s.aspsp.name, s.aspsp.country, s.session_id, s.access?.valid_until ?? validUntil],
   );
-  // An older session for the same bank is replaced: its account uids stop working.
+  // An older session for the same bank is replaced, one whose consent ended too: its account uids stop working.
   const old = await db.query<{ id: string; session_id: string }>(
-    "select id::text, session_id from bank_connections where aspsp_name = $1 and aspsp_country = $2 and id <> $3 and status = 'active'",
+    "select id::text, session_id from bank_connections where aspsp_name = $1 and aspsp_country = $2 and id <> $3 and status in ('active', 'expired')",
     [s.aspsp.name, s.aspsp.country, c.id],
   );
   const defs = await accountsOf(db);
@@ -118,17 +118,15 @@ export async function saveSession(db: Db, s: EbSession, validUntil: string | nul
       [a.uid, c.id, iban, accountLabel(a), a.currency ?? null, prev ? prev.ledger_account : d.ledger, prev ? prev.balance_account : d.balance, prev?.synced_from ?? null, prev?.synced_until ?? null],
     );
   }
-  for (const o of old) {
-    await db.query("update bank_connections set status = 'replaced' where id = $1", [o.id]);
-    await db.query("delete from bank_accounts where connection_id = $1", [o.id]);
-  }
+  for (const o of old) await endConnection(db, o.id, "replaced");
   return { id: c.id, replaced: old.map((o) => o.session_id) };
 }
 
+/** The connections you have: not those replaced by a newer one, or unlinked. */
 export async function listConnections(db: Db): Promise<BankConnectionRow[]> {
   const cs = await db.query<any>(
     `select id::text, aspsp_name, aspsp_country, session_id, valid_until::text, status, last_sync_at::text, last_error
-     from bank_connections where status <> 'replaced' order by created_at`,
+     from bank_connections where status not in ('replaced', 'revoked') order by created_at`,
   );
   const as = await db.query<any>(
     `select uid, connection_id::text, iban, name, currency, ledger_account, balance_account, synced_from::text, synced_until::text,
@@ -176,8 +174,14 @@ export async function removeConnection(db: Db, eb: EbClient | null, id: string) 
   const [c] = await db.query<{ session_id: string }>("select session_id from bank_connections where id::text = $1", [id]);
   if (!c) throw new Error("no such bank connection");
   if (eb) await eb.deleteSession(c.session_id).catch(() => {});
-  await db.query("update bank_connections set status = 'revoked' where id::text = $1", [id]);
+  await endConnection(db, id, "revoked");
+}
+
+/** A connection that no longer syncs: its accounts go, and so do its notices in the Inbox. */
+async function endConnection(db: Db, id: string, status: "replaced" | "revoked") {
+  await db.query("update bank_connections set status = $2 where id::text = $1", [id, status]);
   await db.query("delete from bank_accounts where connection_id::text = $1", [id]);
+  await db.query("update alerts set status = 'resolved', resolved_at = now() where status = 'open' and kind in ('job_failed', 'bank_expiring') and split_part(ref, '|', 1) = $1", [id]);
 }
 
 // ---------- sync ----------
@@ -200,13 +204,18 @@ export interface SyncResult {
 
 /** Fetches new transactions and balances from every active connection. */
 export async function syncBanks({ db, eb, importRows, saveBalances, today = new Date().toISOString().slice(0, 10) }: SyncDeps): Promise<SyncResult> {
-  const conns = (await listConnections(db)).filter((c) => c.status === "active");
+  const all = await listConnections(db);
+  const conns = all.filter((c) => c.status === "active");
   const defs = await accountsOf(db);
   const currencyOf = (key: BalanceKey) => defs.find((d) => d.name === key)?.currency ?? "EUR";
   const rows: RawRow[] = [];
   /** How far each account is synced once its rows are saved. */
   const reached: { uid: string; from: string }[] = [];
   const balanceSums = new Map<BalanceKey, { amount: number; currency: string; date: string }>();
+  /** Balances with a part missing today: the sum of the other bank accounts isn't the whole, so nothing is saved. */
+  const partial = new Set<BalanceKey>();
+  const lacks = (accounts: BankAccountRow[]) => accounts.forEach((a) => a.balanceAccount && partial.add(a.balanceAccount));
+  for (const c of all) if (c.status !== "active" && !conns.some((o) => o.bank === c.bank)) lacks(c.accounts);
   const yesterday = addDays(today, -1);
   const report: SyncResult["connections"] = [];
   for (const c of conns) {
@@ -228,6 +237,7 @@ export async function syncBanks({ db, eb, importRows, saveBalances, today = new 
             await db.query("update bank_accounts set balance = $2, balance_at = now() where uid = $1", [a.uid, b.amount]);
             if (b.currency !== currencyOf(a.balanceAccount)) {
               // Skip only this balance: the account's rows and the bank's other accounts still sync.
+              partial.add(a.balanceAccount);
               entry.ok = false;
               entry.error = `${a.name ?? "An account"} is in ${b.currency}, ${a.balanceAccount} is kept in ${currencyOf(a.balanceAccount)}: set its balance to "Don't use balance".`;
             } else bal = b.date && b.date < today ? { amount: b.amount, date: b.date, fromToday: false } : { amount: b.amount, date: yesterday, fromToday: true };
@@ -279,6 +289,7 @@ export async function syncBanks({ db, eb, importRows, saveBalances, today = new 
       // A problem with one account (entry.error) is kept too, so the app shows it.
       await db.query("update bank_connections set last_sync_at = now(), last_error = $2 where id::text = $1", [c.id, entry.error ?? null]);
     } catch (e) {
+      lacks(c.accounts);
       entry.ok = false;
       entry.error = (e as Error).message;
       const expired = e instanceof EbError && (e.status === 401 || e.status === 403);
@@ -293,7 +304,7 @@ export async function syncBanks({ db, eb, importRows, saveBalances, today = new 
   // `unread` lines fail the same way every time, so they don't hold the dates back; ingestRows made an alert of each.
   for (const r of reached)
     await db.query("update bank_accounts set synced_from = coalesce(synced_from, $2::date), synced_until = $3 where uid = $1", [r.uid, r.from, today]);
-  const found: StatementBalance[] = [...balanceSums].map(([account, b]) => ({ account, date: b.date, balance: Math.round(b.amount * 100) / 100, currency: b.currency }));
+  const found: StatementBalance[] = [...balanceSums].filter(([account]) => !partial.has(account)).map(([account, b]) => ({ account, date: b.date, balance: Math.round(b.amount * 100) / 100, currency: b.currency }));
   const balances = found.length ? await saveBalances(found).catch((e) => ({ error: (e as Error).message })) : [];
   return { connections: report, imported, balances };
 }

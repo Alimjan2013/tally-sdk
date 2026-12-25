@@ -185,6 +185,23 @@ describe("shared events in the owner's ledger (groups step)", () => {
     expect((await row(hotel)).share).toBe(0.5);
   });
 
+  it("taking a bank row off a cost or payment brings back the amount written down", async () => {
+    const hotel = await bank(day(-9), -291.5, "Cabin Rentals");
+    const other = await bank(day(-8), -280, "Cabin Rentals");
+    const back = await bank(day(-1), 95, "Beatrice Stone");
+    const cost = await addCost(db, event, { title: "Cabin", cents: 30000, paidBy: me, split: equal(), date: day(-10) }, me);
+    const paid = await addPayment(db, event, { from: bea, to: me, cents: 10000 }, me);
+    await linkRow(db, event, "cost", cost, { id: hotel, cents: 29150 });
+    await linkRow(db, event, "cost", cost, { id: other, cents: 28000 });
+    await linkRow(db, event, "payment", paid, { id: back, cents: 9500 });
+    const now = async () => { const g = await loadGroup(db, event); return [g.costs[0]!, g.payments[0]!].map((x) => [x.cents, x.factId]); };
+    expect(await now()).toEqual([[28000, other], [9500, back]]);
+    await linkRow(db, event, "cost", cost, null);
+    await linkRow(db, event, "payment", paid, null);
+    expect(await run()).toMatchObject({ linked: 0 });
+    expect(await now()).toEqual([[30000, null], [10000, null]]);
+  });
+
   it("a friend saying you paid something waits for you to pick the row", async () => {
     const hotel = await bank(day(-9), -300, "Cabin Rentals");
     const cost = await addCost(db, event, { title: "Cabin", cents: 30000, paidBy: me, split: equal(), date: day(-10) }, bea);

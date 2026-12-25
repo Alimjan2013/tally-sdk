@@ -137,7 +137,7 @@ type ImagePart = { type: "image"; image: Uint8Array; mediaType: string };
  * 3 days in the future is a misread (usually the year) and is dropped.
  */
 export function tidy(r: Receipt, now = Date.now()): Receipt {
-  let date = r.date && /^\d{4}-\d{2}-\d{2}$/.test(r.date) && !Number.isNaN(Date.parse(r.date)) ? r.date : null;
+  let date = isDay(r.date) ? r.date : null;
   if (date && Date.parse(date) > now + 3 * 86_400_000) date = null;
   const sum = r.items.reduce((a, i) => a + i.price, 0);
   const flip = !!r.incoming && (r.total ?? sum) > 0;
@@ -149,7 +149,7 @@ export function tidy(r: Receipt, now = Date.now()): Receipt {
     incoming,
     summary: (r.summary ?? "").trim().slice(0, 300),
     reference: r.reference?.trim().slice(0, 80) || null,
-    dueDate: r.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(r.dueDate) ? r.dueDate : null,
+    dueDate: isDay(r.dueDate) ? r.dueDate : null,
     currency: (r.currency || "").toUpperCase().replace("$", "USD").replace("€", "EUR").slice(0, 3),
     total: r.total == null ? null : r2(sign * r.total),
     items: r.items.map((i) => ({ ...i, item: i.item.trim(), price: r2(sign * i.price), discount: i.discount || (i.price < 0 && /alennus|etu|kampanja|discount/i.test(i.original)) })),
@@ -291,7 +291,7 @@ export function validateSave(body: any): SaveRequest | string {
   const rowName = typeof body.rowName === "string" ? body.rowName.trim().slice(0, 200) : "";
   const docKind = (DOC_KINDS as readonly string[]).includes(body.docKind) ? (body.docKind as string) : undefined;
   const docRef = typeof body.docRef === "string" && body.docRef.trim() ? body.docRef.trim().slice(0, 80) : undefined;
-  const dueDate = typeof body.dueDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.dueDate) ? body.dueDate : undefined;
+  const dueDate = isDay(body.dueDate) ? body.dueDate : undefined;
   const fileKey = typeof body.fileKey === "string" && FILE_KEY.test(body.fileKey) ? body.fileKey : undefined;
   return { date: body.date, ledgerRow: body.ledgerRow ?? null, items, replace: !!body.replace, store: store || undefined, total, sharedBy, currency, eurTotal, note: note || undefined, rowName: rowName || undefined, renameForce: !!rowName, docKind, docRef, dueDate, fileKey };
 }

@@ -24,14 +24,22 @@ export function keepsDebts(l: Loaded, t: Txn, patch: Partial<Pick<Txn, "kind" | 
   );
 }
 
+const inBatches = (batches: readonly string[]) => (j: { batch?: string | null; undone: string | null }) => !!j.batch && batches.includes(j.batch) && !j.undone;
+
+/** The ledger as it would be with these decisions taken back. */
+export function without(l: Loaded, batches: readonly string[]): Loaded {
+  const goes = inBatches(batches);
+  return viewOf({ ...l.core, judgments: l.core.judgments.map((j) => (goes(j) ? { ...j, undone: j.created } : j)) });
+}
+
 /** The same for taking a decision back: a split made after it rests on the share and kind it gave the row. */
 export function undoKeepsDebts(l: Loaded, batches: readonly string[], fields: ("kind" | "to" | "share")[] = ["kind", "to", "share"]) {
-  const goes = (j: { batch?: string | null; undone: string | null }) => !!j.batch && batches.includes(j.batch) && !j.undone;
+  const goes = inBatches(batches);
   const about = new Set(l.core.judgments.filter((j) => goes(j) && j.subjectType === "fact" && (fields as string[]).includes(j.field)).map((j) => j.subjectId));
   // A split divides the bill by whose cost it was, so that answer can't go from under it.
   for (const j of l.core.judgments) if (goes(j) && j.field === "whose" && entriesOn(l, j.subjectId).length) keepsDebts(l, l.rows.find((r) => r.id === j.subjectId)!, { share: -1 });
   if (![...about].some((id) => entriesOn(l, id).length)) return;
-  const after = viewOf({ ...l.core, judgments: l.core.judgments.map((j) => (goes(j) ? { ...j, undone: j.created } : j)) });
+  const after = without(l, batches);
   for (const t of l.rows) {
     const then = about.has(t.id) ? after.rows.find((r) => r.id === t.id) : undefined;
     if (then) keepsDebts(after, t, Object.fromEntries(fields.map((f) => [f, then[f]])));
