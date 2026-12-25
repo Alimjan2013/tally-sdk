@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createTally } from "../src/index";
 import { postgresStore } from "../src/core/db/postgres-store";
 import { project, type Core } from "../src/core/project";
 import { memoryStore, type Change, type Store } from "../src/core/store";
@@ -68,4 +69,13 @@ describe("store contract: memory and Postgres agree", () => {
       expect(comparable(await s.load())).toEqual(comparable(before));
     }
   });
+});
+
+it("memoryStore: one write has one time, so lines saved together keep their order", async () => {
+  let tick = 0;
+  const store = memoryStore({}, { now: () => new Date(Date.UTC(2026, 0, 1) + tick++) });
+  const tally = createTally({ store });
+  await tally.tell({ accounts: [{ name: "Main" }] });
+  await tally.import(["a", "b", "c"].map((id) => ({ importId: id, account: "Main", date: "2026-11-05", name: id, amount: -1, currency: "", fee: 0, bankType: "" })));
+  expect((await tally.rows.list()).map((r) => r.name)).toEqual(["a", "b", "c"]);
 });
