@@ -1,5 +1,4 @@
 import { Hono } from "hono";
-import { HTTPException } from "hono/http-exception";
 import { balanceTargets } from "../../core/accounts";
 import { ebClient, ebReady } from "../../core/bank/enable-banking";
 import { accountsOf, ledgerTargetsFor, listConnections, removeConnection, setAccountTargets, signState } from "../../core/bank/sync";
@@ -10,14 +9,16 @@ import { route } from "../route";
 
 export const bankRoutes = new Hono<AppType>();
 
+const NO_TOKEN = "Connecting a bank needs the API_TOKEN secret: it signs the way back from the bank.";
+
 /** GET /api/bank -> is bank sync set up, connected banks and their accounts. */
 bankRoutes.get("/bank", async (c) => {
-  const ready = ebReady(c.env);
+  const missing = !ebReady(c.env) ? "Enable Banking isn't set up yet (EB_APP_ID and EB_PRIVATE_KEY secrets)." : !c.env.API_TOKEN ? NO_TOKEN : null;
   const db = st(c).db;
   const [connections, accounts] = await Promise.all([listConnections(db), accountsOf(db)]);
   return c.json({
-    ready,
-    reason: ready ? null : "Enable Banking isn't set up yet (EB_APP_ID and EB_PRIVATE_KEY secrets).",
+    ready: !missing,
+    reason: missing,
     connections: connections.map(({ sessionId, ...c }) => c),
     ledgerAccounts: ledgerTargetsFor(accounts),
     balanceAccounts: balanceTargets(accounts),
@@ -33,6 +34,7 @@ bankRoutes.get("/bank/banks", async (c) => {
 
 /** POST /api/bank/connect {bank, country} -> {url}: open it to sign in at your bank. */
 bankRoutes.post("/bank/connect", async (c) => {
+  if (!c.env.API_TOKEN) return c.json({ error: NO_TOKEN }, 503);
   const body: any = await c.req.json().catch(() => ({}));
   const name = String(body.bank ?? "").trim();
   const country = String(body.country ?? "FI").toUpperCase().slice(0, 2);
@@ -60,29 +62,6 @@ route(bankRoutes, "post", "/bank/sync", { ids: [] }, (c) => recordJob(st(c).db, 
 route(bankRoutes, "patch", "/bank/accounts/:uid", { ids: [], body: (b) => b ?? {} }, async (c, body) => {
   await setAccountTargets(st(c).db, c.req.param("uid") ?? "", body.ledgerAccount ?? null, body.balanceAccount ?? null);
   return { ok: true };
-});
-
-/** GET /api/bank/accounts/:uid/transactions?from=YYYY-MM-DD -> what the bank has for this account, nothing imported (to check before choosing where it goes). */
-route(bankRoutes, "get", "/bank/accounts/:uid/transactions", { ids: [] }, async (c) => {
-  const db = st(c).db;
-  const uid = c.req.param("uid") ?? "";
-  const [known] = await db.query("select uid from bank_accounts where uid = $1", [uid]);
-  if (!known) throw new HTTPException(404, { message: "No such bank account." });
-  const from = c.req.query("from") ?? new Date(Date.now() - 30 * 86400_000).toISOString().slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) throw new Error("from must be YYYY-MM-DD");
-  const txns = await ebClient(c.env).transactions(uid, from);
-  return {
-    transactions: txns.map((t) => ({
-      date: t.booking_date ?? t.value_date ?? t.transaction_date ?? null,
-      amount: (t.credit_debit_indicator === "DBIT" ? -1 : 1) * Math.abs(Number(t.transaction_amount.amount)),
-      currency: t.transaction_amount.currency,
-      status: t.status ?? null,
-      creditor: t.creditor?.name ?? null,
-      debtor: t.debtor?.name ?? null,
-      text: (t.remittance_information ?? []).join(" ") || null,
-      code: t.bank_transaction_code?.description ?? null,
-    })),
-  };
 });
 
 /** DELETE /api/bank/connections/:id -> stop reading this bank (also ends the consent at the bank). */

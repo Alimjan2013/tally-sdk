@@ -7,7 +7,7 @@
  * snapshot plus the ledger rows dated after it. When you calibrate, the gap between
  * what tally expected and the real number is saved with the snapshot.
  */
-import { r2, daysBetween } from "./util";
+import { r2, daysBetween, isDay } from "./util";
 import type { Kind } from "./types";
 
 import { isOtherRevolutProduct } from "./parsers/revolut";
@@ -198,7 +198,7 @@ export function validateCalibrate(body: any, today: string, defs: AccountDef[]):
   if (!keys.includes(body.account)) return `account must be one of ${keys.join(", ")}`;
   if (typeof body.balance !== "number" || !Number.isFinite(body.balance) || Math.abs(body.balance) > 1e9) return "balance must be a number";
   const date = body.date ?? today;
-  if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) return "date must be YYYY-MM-DD";
+  if (!isDay(date)) return "date must be a day that exists, as YYYY-MM-DD";
   if (date > today) return "date can't be in the future";
   const note = body.note ?? "";
   if (typeof note !== "string" || note.length > 500) return "note must be text (max 500 characters)";

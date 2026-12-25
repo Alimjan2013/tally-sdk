@@ -41,6 +41,7 @@ export async function syncNow(env: IngestEnv) {
     eb: ebClient(env),
     importRows: (rows) => importRaw(env, rows),
     saveBalances: (b) => storeFor(env).balances.fromStatement(b),
+    today: await storeFor(env).today(),
   });
 }
 

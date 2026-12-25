@@ -5,6 +5,7 @@
  */
 import { csvHeader, parseCsv, sniffDelimiter } from "../core/csv";
 import type { RawRow } from "../core/types";
+import { isDay } from "../core/util";
 
 export interface CsvColumns {
   /** The account these lines belong to (a name you told tally). */
@@ -59,7 +60,7 @@ function toDate(s: string | undefined, order: "ymd" | "dmy" | "mdy"): string | n
   const [y, m, d] = order === "ymd" ? [a, b, c] : order === "dmy" ? [c, b, a] : [c, a, b];
   const year = y.length === 2 ? `20${y}` : y;
   const iso = `${year.padStart(4, "0")}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`;
-  return /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(iso) ? iso : null;
+  return isDay(iso) ? iso : null;
 }
 
 const OPTIONS = new Set(["account", "date", "amount", "amountOut", "text", "notes", "currency", "currencyCode", "dateOrder", "decimal", "delimiter", "onUnread"]);

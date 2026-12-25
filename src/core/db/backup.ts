@@ -6,8 +6,8 @@ export interface BackupBucket {
   put(key: string, value: string, options?: { httpMetadata?: { contentType?: string } }): Promise<unknown>;
 }
 
-// The truth tables (caches like read_* and monthly_reports can be rebuilt, so they are left out).
-export const BACKUP_TABLES = ["users", "user_logins", "facts", "judgments", "things", "bank_connections", "bank_accounts", "alerts", "group_members", "group_costs", "group_payments", "group_log", "event_links", "share_scans"] as const;
+// The truth tables (caches like read_* and monthly_reports can be rebuilt, so they are left out). The net worth of past days can't be: it was worked out with that day's exchange rates.
+export const BACKUP_TABLES = ["users", "user_logins", "facts", "judgments", "things", "bank_connections", "bank_accounts", "alerts", "group_members", "group_costs", "group_payments", "group_log", "event_links", "share_scans", "net_worth_daily"] as const;
 
 const cell = (v: unknown): string => {
   if (v === null || v === undefined) return "";

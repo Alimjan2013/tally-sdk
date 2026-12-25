@@ -1,6 +1,7 @@
 import { isJoint, shareOf } from "./accounts";
 import { decide, type Decision, type Know } from "./rule-engine";
-import { isExpense, isPayback, isSaving } from "./report";
+import { isExpense, isPayback, isSaving, myPart } from "./report";
+import { r2 } from "./util";
 import { ruleFor, type MerchantRule } from "./merchant-rules";
 import type { Fact } from "./project";
 import type { LedgerRow, RawRow } from "./types";
@@ -79,13 +80,14 @@ export function decideBankRow(r: RawRow, know: Know, merchant: MerchantRule[] = 
 
 /** Totals that should match what you'd expect from a statement: your share only, transfers ignored. */
 export function summarize(rows: LedgerRow[]) {
-  const sum = (is: (r: LedgerRow) => boolean) =>
-    Math.round(rows.filter(is).reduce((s, r) => s + (r.amountHome ?? 0) * r.share, 0) * 100) / 100;
+  // Rounded row by row, as the report does.
+  const mine = (r: LedgerRow) => myPart(r.amountHome ?? 0, r.share);
+  const sum = (is: (r: LedgerRow) => boolean) => r2(rows.filter(is).reduce((s, r) => s + mine(r), 0));
   const byCategory: Record<string, number> = {};
   for (const r of rows)
     if (isExpense(r)) {
       const c = r.category ?? "Uncategorised";
-      byCategory[c] = Math.round(((byCategory[c] ?? 0) + (r.amountHome ?? 0) * r.share) * 100) / 100;
+      byCategory[c] = r2((byCategory[c] ?? 0) + mine(r));
     }
   return {
     rows: rows.length,

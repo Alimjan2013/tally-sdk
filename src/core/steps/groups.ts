@@ -19,8 +19,8 @@
  * Every judgment is by "group", with a `shared` judgment saying which event and which cost or payment the
  * row is. A field you changed by hand after that stays yours.
  */
-import { costParts, ownerRows, type GroupCost } from "../group-split";
-import type { Group, GroupCostRow, GroupMember, GroupPaymentRow } from "../db/groups";
+import { costParts, groupBalances, ownerRows, type GroupCost } from "../group-split";
+import type { Group, GroupMember, GroupPaymentRow } from "../db/groups";
 import { addDays, toCents as cents } from "../util";
 import { judge, undoJudgment, type Loaded } from "../view";
 import { setRow, swapEvent } from "../row-change";
@@ -44,8 +44,6 @@ export interface GroupStepResult {
   created: number;
   rows: number;
   released: number;
-  /** Rows that already carry a per-row split with people: they can't also be in a shared event. */
-  refused: string[];
 }
 
 /** The value of a row's `shared` judgment. */
@@ -57,7 +55,7 @@ export const inSharedEvent = (l: Loaded, txnId: string) => ["cost", "payment"].i
 const LOOK_BACK = 150;
 
 export function groupsStep(l: Loaded, groups: GroupState[], ctx: Pick<StepContext, "id" | "today">): { summary: GroupStepResult; links: GroupLink[]; created: NewGroupPayment[]; changes: Change[][] } {
-  const out: GroupStepResult = { linked: 0, created: 0, rows: 0, released: 0, refused: [] };
+  const out: GroupStepResult = { linked: 0, created: 0, rows: 0, released: 0 };
   const links: GroupLink[] = [];
   const created: NewGroupPayment[] = [];
   const changes: Change[][] = [];
@@ -160,16 +158,10 @@ export function groupsStep(l: Loaded, groups: GroupState[], ctx: Pick<StepContex
       ...created.filter((n) => n.eventId === g.eventId).map((n, i) => ({ id: `new-${i}`, from: n.from, to: n.to, cents: n.cents, factId: n.factId, at: "" }) as unknown as GroupPaymentRow),
     ];
     // A row with a per-row split stays out (its people are in the debts ledger already).
-    const refuse = (f: string | null) => {
-      if (f && inDebts.has(f)) {
-        out.refused.push(f);
-        return true;
-      }
-      return !f || !rowById.has(f);
-    };
-    const counted = costs.filter((c) => c.paidBy !== owner.id || (c.factId && !refuse(c.factId)));
+    const mine = (c: { factId: string | null }) => !!c.factId && rowById.has(c.factId) && !inDebts.has(c.factId);
+    const counted = costs.filter((c) => c.paidBy !== owner.id || mine(c));
     const share = counted.reduce((s, c) => s + (costParts(c as GroupCost)[owner.id] ?? 0), 0);
-    const paid = costs.filter((c) => c.paidBy === owner.id && c.factId && rowById.has(c.factId) && !inDebts.has(c.factId)).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+    const paid = costs.filter((c) => c.paidBy === owner.id && mine(c)).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
     const { rows, onSettleOut } = ownerRows(share, paid.map((c) => ({ id: c.factId!, cents: Math.abs(cents(rowById.get(c.factId!)!.amountHome!)) })));
     const mainCategory = paid.map((c) => rowById.get(c.factId!)!).sort((a, b) => a.amountHome! - b.amountHome!)[0]?.category ?? null;
     const events = (t: Txn) => swapEvent(l, l.current("fact", t.id, "events")?.value ?? [], (l.things.find((x) => x.id === g.eventId)?.data.kind as "trip" | "group") ?? "trip", g.eventId);
@@ -180,14 +172,14 @@ export function groupsStep(l: Loaded, groups: GroupState[], ctx: Pick<StepContex
     }
     // The owner's transfers out pay what is left of their share first (a cost); the rest is money lent.
     let left = onSettleOut;
-    for (const p of pays.filter((p) => p.factId && rowById.has(p.factId) && !inDebts.has(p.factId)).sort((a, b) => rowById.get(a.factId!)!.date.localeCompare(rowById.get(b.factId!)!.date))) {
+    for (const p of pays.filter(mine).sort((a, b) => rowById.get(a.factId!)!.date.localeCompare(rowById.get(b.factId!)!.date))) {
       const t = rowById.get(p.factId!)!;
       const ref: SharedRef = { event: g.eventId, part: "payment", id: p.id };
       if (p.from === owner.id && left > 0) {
         const total = Math.abs(cents(t.amountHome!));
-        const mine = Math.min(left, total);
-        left -= mine;
-        want.set(t.id, { ref, next: { kind: "Spend", to: null, category: t.category ?? mainCategory, share: mine / total, review: (t.category ?? mainCategory) ? null : true, events: events(t) } });
+        const part = Math.min(left, total);
+        left -= part;
+        want.set(t.id, { ref, next: { kind: "Spend", to: null, category: t.category ?? mainCategory, share: part / total, review: (t.category ?? mainCategory) ? null : true, events: events(t) } });
       } else if (p.from === owner.id || p.to === owner.id) {
         want.set(t.id, { ref, next: { kind: "Move", to: PERSON, category: null, share: 1, review: null, events: events(t) } });
       }
@@ -247,17 +239,7 @@ function named(l: Loaded, t: Txn, m: GroupMember | undefined): boolean {
 
 /** Each member's net in the event as the owner's bank sees it (claims the bank hasn't shown yet don't count). */
 function netsFor(g: GroupState, owner: string): Map<string, number> {
-  const net = new Map<string, number>(g.members.map((m) => [m.id, 0]));
-  const add = (id: string, c: number) => net.set(id, (net.get(id) ?? 0) + c);
-  for (const c of g.costs as GroupCostRow[]) {
-    if (c.paidBy === owner && !c.factId) continue;
-    add(c.paidBy, c.cents);
-    for (const [m, part] of Object.entries(costParts(c))) add(m, -part);
-  }
-  for (const p of g.payments) {
-    if ((p.from === owner || p.to === owner) && !p.factId) continue;
-    add(p.from, p.cents);
-    add(p.to, -p.cents);
-  }
-  return net;
+  const costs = g.costs.filter((c) => c.paidBy !== owner || c.factId);
+  const payments = g.payments.filter((p) => (p.from !== owner && p.to !== owner) || p.factId);
+  return new Map(groupBalances(g.members.map((m) => m.id), costs, payments).map((b) => [b.member, b.net]));
 }

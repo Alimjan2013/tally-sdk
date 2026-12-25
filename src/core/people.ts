@@ -2,7 +2,8 @@
  * People (you, partner, friends, family), the bank names that mean them, and who put money into the joint account.
  * What people owe you is its own ledger (debts.ts).
  */
-import { r2 } from "./util";
+import { addMonth, daysBefore, r2 } from "./util";
+import { todayOf } from "./time-zone";
 import { defineEntity, f } from "./entity";
 import { bankPeople, notAPerson, withPeople } from "./everyone";
 import { thingUpdate, type Ledger } from "./view";
@@ -62,8 +63,9 @@ export async function createPerson(io: Ledger, input: PersonInput): Promise<Pers
 export async function updatePerson(io: Ledger, id: string, input: PersonInput): Promise<Person> {
   const p = (await withPeople(io, [id])).people.find((x) => x.id === id);
   await nameIsFree(io, input.name, id);
-  // The names of someone merged into them stay with that one, for when they are split again.
-  const theirs = new Set(p?.also?.flatMap((x) => [x.name, ...x.aliases]));
+  // The names of someone merged into them stay with that one, for when they are split again. One both have stays with both.
+  const own = new Set<string>((await io.load()).things.find((t) => t.id === id)?.data.aliases);
+  const theirs = new Set(p?.also?.flatMap((x) => [x.name, ...x.aliases]).filter((a) => !own.has(a)));
   await person.update(io, id, input.aliases ? { ...input, aliases: input.aliases.filter((a) => !theirs.has(a)) } : input);
   return (await io.load()).people.find((x) => x.id === id)!;
 }
@@ -112,7 +114,6 @@ export interface JointMonth {
 }
 
 export interface JointSplit {
-  partnerId: string | null;
   months: JointMonth[];
   you: number;
   partner: number;
@@ -127,10 +128,9 @@ export interface JointSplit {
  * accounts within a day (each payment out counts once).
  */
 export function jointSplit(rows: Txn[], people: Person[], ownOut: OwnOutflow[], accounts: AccountDef[]): JointSplit {
-  const partners = people.filter((p) => p.relation === "partner");
   const by = topUpsBy(rows.filter((t) => isJoint(t.account, accounts) && (t.amountHome ?? 0) > 0 && isTransfer(t)), people, ownOut);
   const months = new Map<string, JointMonth>();
-  const out: JointSplit = { partnerId: partners[0]?.id ?? null, months: [], you: 0, partner: 0, unknown: 0, spent: 0, unknownRows: [] };
+  const out: JointSplit = { months: [], you: 0, partner: 0, unknown: 0, spent: 0, unknownRows: [] };
   for (const t of rows) {
     if (!isJoint(t.account, accounts) || t.amountHome == null) continue;
     const m = months.get(t.date.slice(0, 7)) ?? months.set(t.date.slice(0, 7), { month: t.date.slice(0, 7), you: 0, partner: 0, unknown: 0, spent: 0 }).get(t.date.slice(0, 7))!;
@@ -158,13 +158,10 @@ export function jointSplit(rows: Txn[], people: Person[], ownOut: OwnOutflow[], 
 }
 
 export async function loadJoint(io: Ledger, months = 12): Promise<JointSplit> {
-  const since = new Date();
-  since.setUTCMonth(since.getUTCMonth() - months + 1, 1);
-  const from = since.toISOString().slice(0, 10);
   const l = await io.load();
+  const from = `${addMonth(todayOf(l.things), 1 - months).slice(0, 7)}-01`;
   const accounts = accountsFrom(l.things);
   const joint = (a: string | null) => isJoint(a, accounts);
   const rows = l.rows.filter((t) => joint(t.account) && t.date >= from);
-  const dayBefore = new Date(Date.parse(`${from}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-  return jointSplit(rows, await listPeople(io), ownOutflows(l, dayBefore), accounts);
+  return jointSplit(rows, await listPeople(io), ownOutflows(l, daysBefore(from, 1)), accounts);
 }

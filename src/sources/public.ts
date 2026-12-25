@@ -10,5 +10,5 @@ export { parseAlipay, parseWechat } from "../core/parsers/wallets";
 export { parseCmbCard } from "../core/parsers/cmb-card";
 export { parseCmb, pdfWords, type PdfWord } from "../core/parsers/cmb";
 export { parseWise } from "../core/parsers/wise";
-export type { Source, SourceCapabilities } from "../spec/source";
+export type { Source } from "../spec/source";
 export type { RawRow } from "../core/types";

@@ -32,7 +32,7 @@ await tally.import(csv(file("everyday.csv"), { account: "Everyday", date: "Booki
 await tally.import(csv(file("savings.csv"), { account: "Savings", date: "Date", amount: "Amount", text: "Description" }));
 
 const run = await tally.run();
-console.log(`own transfers paired: ${run.transfers.linkedPairs}`);
+console.log(`own transfers paired: ${run.transfers?.linkedPairs ?? 0}`);
 
 const oct = (await tally.report("2026-10"))!;
 console.log(`October: income ${oct.income}, spending ${oct.spending}, saved ${oct.saved}`);

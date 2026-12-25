@@ -48,6 +48,13 @@ describe("one list of people", () => {
     expect((await named("Sam Example")).aliases).toEqual(["Sam Example", "S. Example"]);
   });
 
+  it("a name both had stays with the one they were merged into", async () => {
+    const { tally } = await start();
+    const [robin, sam] = [await tally.people.create({ name: "Bob", aliases: ["Robin"] } as any), await tally.people.create({ name: "Sam", aliases: ["Sam Example", "Robin"] } as any)];
+    await tally.people.merge(robin.id, sam.id);
+    expect((await tally.people.update(sam.id, { aliases: ["Sam Example", "Robin"] })).aliases).toEqual(["Sam Example", "Robin", "Bob"]);
+  });
+
   it("keeps a partner when they are merged, and refuses the same person twice", async () => {
     const { tally, named } = await start();
     const [liisa, robin] = [await named("Liisa"), await named("Robin")];

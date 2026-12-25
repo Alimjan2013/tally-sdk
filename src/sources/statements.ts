@@ -57,26 +57,23 @@ function wiseBalance(text: string): StatementBalance[] {
   return [{ account: "Wise", date: wiseTime(last["Date Time"]).slice(0, 10), balance: Number(last["Running Balance"].replace(/,/g, "")), currency: "EUR" }];
 }
 
-const revolutCaps = { statement: true, closingBalance: true, multiCurrency: true, fees: true, pockets: true };
-
-const wallet = { specificationVersion: "v1" as const, account: WALLET_ACCOUNT, currency: WALLET_CURRENCY, doPeriod: walletPeriod, capabilities: { statement: true, closingBalance: false, multiCurrency: false, fees: false, pockets: false } };
+const wallet = { account: WALLET_ACCOUNT, currency: WALLET_CURRENCY, doPeriod: walletPeriod };
 
 export const STATEMENT_SOURCES: Source[] = [
   {
-    specificationVersion: "v1", id: "revolut", label: "Revolut", account: "Revolut", capabilities: revolutCaps,
+    id: "revolut", label: "Revolut", account: "Revolut",
     doDetect: (fileName, text, know) => isRevolut(text) && !isJointRevolut(fileName, text, know),
     doParse: (text) => parseRevolut(text, "Revolut"),
     doBalances: (text) => revolutBalance("Revolut", text),
   },
   {
-    specificationVersion: "v1", id: "revolut-joint", label: "Revolut Joint", account: "Revolut Joint", capabilities: { ...revolutCaps, pockets: false },
+    id: "revolut-joint", label: "Revolut Joint", account: "Revolut Joint",
     doDetect: (fileName, text, know) => isRevolut(text) && isJointRevolut(fileName, text, know),
     doParse: (text) => parseRevolut(text, "Revolut Joint"),
     doBalances: (text) => revolutBalance("Revolut Joint", text),
   },
   {
-    specificationVersion: "v1", id: "wise", label: "Wise", account: "Wise",
-    capabilities: { statement: true, closingBalance: true, multiCurrency: true, fees: true, pockets: false },
+    id: "wise", label: "Wise", account: "Wise",
     doDetect: (_f, text) => /TransferWise ID/i.test(header(text)),
     doParse: parseWise,
     doBalances: wiseBalance,
@@ -87,8 +84,7 @@ export const STATEMENT_SOURCES: Source[] = [
     },
   },
   {
-    specificationVersion: "v1", id: "spankki", label: "S-Pankki", account: "S-Pankki",
-    capabilities: { statement: true, closingBalance: false, multiCurrency: false, fees: false, pockets: false },
+    id: "spankki", label: "S-Pankki", account: "S-Pankki",
     doDetect: (_f, text) => {
       // Its own words only (or the scan format's amount_eur): "Date, Amount" is any bank's file. The reader takes commas.
       const cols = header(text).toLowerCase();

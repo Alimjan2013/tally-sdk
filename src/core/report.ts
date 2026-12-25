@@ -108,8 +108,12 @@ export function myAmount(t: Txn): number {
   if (t.amountHome === null || t.kind === null) return 0;
   if (t.kind === "Move" && !isSaving(t)) return 0;
   if (isWaiting(t)) return 0;
-  const whole = toCents(t.amountHome);
-  return fromCents(Math.sign(whole) * halfEven(Math.abs(whole) * t.share));
+  return myPart(t.amountHome, t.share);
+}
+/** Your share of an amount, to the cent. */
+export function myPart(amount: number, share: number): number {
+  const whole = toCents(amount);
+  return fromCents(Math.sign(whole) * halfEven(Math.abs(whole) * share));
 }
 
 /**
@@ -162,19 +166,8 @@ export interface MonthReport {
   needsReview: number;
 }
 
-export interface RecurringCost {
-  merchant: string;
-  category: string | null;
-  /** Average of your share per month it appeared in. */
-  monthly: number;
-  months: number;
-  lastDate: string;
-  account: Account | null;
-}
-
 export interface Report {
   months: MonthReport[];
-  recurring: RecurringCost[];
   categories: string[];
   /** The categories kept apart (CategoryTags.apart): what MonthReport.apart adds up. */
   apart: string[];
@@ -319,7 +312,7 @@ export function merchantKey(name: string) {
   return main
     .split(/\s+/)
     .filter((w) => !/\d/.test(w)) // reference codes like P2A9C1
-    .map((w) => w.replace(/[^a-z\u00c0-\u024f\u4e00-\u9fff]+/g, ""))
+    .map((w) => w.replace(/[^\p{L}\p{M}]+/gu, ""))
     .filter((w) => w.length > 1 && !["oy", "ab", "ltd", "inc", "oyj"].includes(w))
     .join(" ");
 }
@@ -514,5 +507,5 @@ export function buildReport(rows: Txn[], know: ReportKnow = {}): Report {
   }
   const months = [...byMonth.keys()].sort().map((m) => monthReport(m, byMonth.get(m)!, parts, apartCats, accounts));
   const categories = [...new Set(rows.map((r) => r.category).filter((c): c is string => !!c))].sort();
-  return { months, recurring: findRecurring(rows, rows.reduce((d, r) => (r.date > d ? r.date : d), ""), tags).map((f) => ({ merchant: f.lastName, category: f.category, monthly: f.amount, months: f.hits, lastDate: f.lastDate, account: f.account })), categories, apart: tags.apart };
+  return { months, categories, apart: tags.apart };
 }

@@ -17,8 +17,8 @@ const file = (...lines: string[]) => csv(["Date,Text,Amount", ...lines].join("\n
 const spendRule = { id: "spend", when: { direction: "out" as const }, then: { kind: "Spend" as const, category: "Food" } };
 
 async function setup(store: Store = memoryStore(), account: Record<string, unknown> = {}) {
-  const tally = createTally({ store, now: () => new Date("2026-12-10T12:00:00Z") } as any);
-  await tally.tell({ accounts: [{ name: "Card", ...account }, { name: "Savings", type: "savings" } as any], categories: ["Food"], rules: [spendRule], people: [{ name: "Matti Korhonen", aliases: ["MATTI KORHONEN"] }, { name: "Liisa Laine" }] } as any);
+  const tally = createTally({ store, today: () => "2026-12-10" });
+  await tally.tell({ accounts: [{ name: "Card", ...account }, { name: "Savings", kind: "savings" }], categories: ["Food"], rules: [spendRule], people: [{ name: "Matti Korhonen", relation: "friend", aliases: ["MATTI KORHONEN"] }, { name: "Liisa Laine", relation: "friend", aliases: [] }] });
   const people = (await tally.people.list()) as { id: string; name: string }[];
   const id = (n: string) => people.find((p) => p.name.startsWith(n))!.id;
   const row = async (name: string) => (await tally.rows.list()).find((r) => r.name === name)!;

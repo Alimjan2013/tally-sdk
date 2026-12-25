@@ -139,7 +139,8 @@ export function decisionOps(io: Ledger, listRules: () => Promise<MerchantRule[]>
         out[d.txnId] = {
           kind: d.result.kind, category: d.result.category ?? null, confidence: d.confidence, reason: d.reason, step: d.step,
           // Who this money in could be from: take it with debts.assign(row, person).
-          ...(d.result.person ? { to: d.result.to, person: d.result.person, personName: l.people.find((p) => p.id === d.result.person)?.name ?? null } : {}),
+          ...(d.result.to ? { to: d.result.to } : {}),
+          ...(d.result.person ? { person: d.result.person, personName: l.people.find((p) => p.id === d.result.person)?.name ?? null } : {}),
         };
     return out;
   }

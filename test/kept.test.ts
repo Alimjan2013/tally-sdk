@@ -122,7 +122,7 @@ describe("filing on its own", () => {
       asked.push(...payments);
       return chatReply(JSON.stringify({ answers: payments.map((p: any) => ({ id: p.id, kind: "Spend", category: p.receipt ? "Shopping" : category, confidence: 0.95, reason: "x" })) }));
     }) as unknown as typeof fetch;
-    const today = new Date().toISOString().slice(0, 10);
+    const today = "2026-12-10";
     const run = () => runStep(dbStore(store.db), "model", { ask: aiAsker({ apiKey: "k", model: "m", fetch: f }), today });
     // The categories the model may pick from are the ones already in use.
     await store.import(["Groceries", "Shopping", "Household"].map((c, i) => line(`seed${i}`, "2026-08-01", -1, `Seed ${"ABC"[i]}`, { category: c })));

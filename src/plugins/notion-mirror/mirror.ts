@@ -10,7 +10,8 @@
  * Writes stop at `maxWrites` (Worker subrequest limit); the next run carries on.
  */
 import type { Db } from "../../core/db/client";
-import type { Change } from "../../core/store";
+import { Changed, type Change, type Version } from "../../core/store";
+import type { Core } from "../../core/project";
 import { load, write as writeCore, type Loaded } from "../../core/db/core";
 
 const API = "https://api.notion.com/v1";
@@ -39,7 +40,7 @@ type Val = string | number | boolean | null;
 interface Field {
   /** Value as Notion shows it now. */
   read: (page: any) => Val;
-  /** Value Neon has. */
+  /** Value Neon has, as Notion can hold it: else it would differ again on every run. */
   want: (row: any) => Val;
   /** Notion properties that set it. */
   write: (v: Val, row: any) => Record<string, unknown>;
@@ -63,17 +64,20 @@ interface Table {
 // ---------- Notion values ----------
 
 const plain = (rt: any[] | undefined) => (rt ?? []).map((x: any) => x.plain_text ?? x.text?.content ?? "").join("");
-const rich = (s: Val) => (s ? [{ type: "text", text: { content: String(s).slice(0, 2000) } }] : []);
+const rich = (s: Val) => (s ? [{ type: "text", text: { content: String(s) } }] : []);
 const numOf = (p: any) => (typeof p?.number === "number" ? p.number : null);
 const num = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number(v));
-const str = (v: unknown) => (v === null || v === undefined ? "" : String(v));
+/** Text, cut to the 2,000 characters Notion takes. */
+const str = (v: unknown) => (v === null || v === undefined ? "" : String(v).slice(0, 2000));
+/** The name of an option: Notion allows no comma in one. */
+const option = (v: unknown) => (v ? String(v).replace(/,/g, " ") : null);
 const day = (v: unknown) => (v ? (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10) : null);
 
-const title = (prop: string, want: (r: any) => Val, fallback = ""): Field => ({
+const title = (prop: string, want: (r: any) => Val): Field => ({
   props: [prop],
   read: (pg) => plain(pg.properties[prop]?.title),
   want,
-  write: (v) => ({ [prop]: { title: rich(v || fallback) } }),
+  write: (v) => ({ [prop]: { title: rich(v) } }),
 });
 const text = (prop: string, col: string): Field => ({
   props: [prop],
@@ -90,8 +94,8 @@ const number = (prop: string, col: string, dflt: number | null = null): Field =>
 const select = (prop: string, col: string): Field => ({
   props: [prop],
   read: (pg) => pg.properties[prop]?.select?.name ?? null,
-  want: (r) => r[col] ?? null,
-  write: (v) => ({ [prop]: { select: v ? { name: String(v).replace(/,/g, " ") } : null } }),
+  want: (r) => option(r[col]),
+  write: (v) => ({ [prop]: { select: v ? { name: v } : null } }),
 });
 const check = (prop: string, col: string): Field => ({
   props: [prop],
@@ -123,20 +127,15 @@ const same = (a: Val, b: Val) => {
 
 // ---------- Tables ----------
 
-/** Amount as the page shows it; older hand-entered pages only have a positive Price. */
-function pageAmount(pg: any): number | null {
-  const p = pg.properties;
-  const amount = p["Amount (EUR)"]?.number;
-  if (typeof amount === "number") return amount;
-  const price = p["Price"]?.number;
-  if (typeof price !== "number") return null;
-  const kind = p["Kind"]?.select?.name;
-  return kind === "Earn" || kind === "Income" || kind === "Reimbursement" ? price : -price;
-}
 const pageKind = (pg: any) => pg.properties["Kind"]?.select?.name ?? (pg.properties["Is Internal Transfer"]?.checkbox ? "Move" : null);
 const pageShare = (pg: any) => (typeof pg.properties["Share"]?.number === "number" ? pg.properties["Share"].number : 1);
 
-function tables(env: MirrorEnv): Table[] {
+/**
+ * `changedData`: where a row's Notion page id is kept, in its fact's or thing's data (a mirror detail, not a
+ * judgment). The changed data is kept here since the core was read, so the next id saved on the same fact or thing
+ * keeps this one. The loaded core itself is never changed: it can be shared with other requests (core/db/core.ts).
+ */
+function tables(env: MirrorEnv, changedData: Map<string, Record<string, any>>): Table[] {
   const txnFields: Field[] = [
     title("Name", (r) => str(r.name)),
     text("Bank text", "bank_text"),
@@ -144,7 +143,7 @@ function tables(env: MirrorEnv): Table[] {
     select("Account", "account"),
     {
       props: ["Amount (EUR)", "Price"],
-      read: pageAmount,
+      read: (pg) => numOf(pg.properties["Amount (EUR)"]),
       want: (r) => num(r.amount_eur),
       write: (v) => ({ "Amount (EUR)": { number: v }, Price: { number: v === null ? null : Math.abs(Number(v)) } }),
     },
@@ -161,8 +160,8 @@ function tables(env: MirrorEnv): Table[] {
     {
       props: ["Category"],
       read: (pg) => pg.properties["Category"]?.multi_select?.[0]?.name ?? null,
-      want: (r) => r.category ?? null,
-      write: (v) => ({ Category: { multi_select: v ? [{ name: String(v).replace(/,/g, " ") }] : [] } }),
+      want: (r) => option(r.category),
+      write: (v) => ({ Category: { multi_select: v ? [{ name: v }] : [] } }),
     },
     {
       props: ["Share"],
@@ -178,21 +177,12 @@ function tables(env: MirrorEnv): Table[] {
   ];
 
   const itemFields: Field[] = [
-    title("Item", (r) => str(r.item), "(item)"),
+    title("Item", (r) => str(r.item) || "(item)"),
     date("Date", "date"),
     number("Price (EUR)", "price_eur", 0),
     check("Discount", "discount"),
     select("Sub-category", "sub_category"),
-    {
-      props: ["Receipt ID"],
-      // Items copied from Notion without an id got a made-up one; read them back the same way.
-      read: (pg) => {
-        const row = pg.properties["Ledger row"]?.relation?.[0]?.id;
-        return plain(pg.properties["Receipt ID"]?.rich_text) || (row ? `notion-${row}` : `notion-${pg.id}`);
-      },
-      want: (r) => str(r.receipt_id),
-      write: (v) => ({ "Receipt ID": { rich_text: rich(v) } }),
-    },
+    text("Receipt ID", "receipt_id"),
     text("Store", "store"),
     number("Receipt total", "receipt_total"),
     number("Shared by", "shared_by"),
@@ -214,10 +204,6 @@ function tables(env: MirrorEnv): Table[] {
     text("Note", "note"),
   ];
 
-  // Where a row's Notion page id is kept: in its fact's or thing's data (a mirror detail, not a judgment).
-  // The changed data is kept here for this run, so the next id saved on the same fact or thing keeps this one.
-  // The loaded core itself is never changed: it can be shared with other requests (core/db/core.ts).
-  const changedData = new Map<string, Record<string, any>>();
   const dataOf = (id: string, data: Record<string, any>) => changedData.get(id) ?? structuredClone(data);
   const onFact = (l: Loaded, id: string, put: (data: Record<string, any>) => void): Change => {
     const data = dataOf(id, l.core.facts.find((f) => f.id === id)!.data);
@@ -277,7 +263,7 @@ function tables(env: MirrorEnv): Table[] {
           })),
         );
       },
-      saveId: (l, row, id) => onFact(l, row.doc, (d) => (d.items[row.line].notionId = id)),
+      saveId: (l, row, id) => onFact(l, row.doc, (d) => (d.items.find((i: { id: string }) => i.id === row.id).notionId = id)),
       fields: itemFields,
       gone: (r) => !!r.removed_at,
     },
@@ -361,14 +347,17 @@ export async function mirrorToNotion(env: MirrorEnv, db: Db, opts: MirrorOptions
   };
 
   const result: Partial<Record<Table["key"], TableResult>> = {};
-  for (const t of tables(env)) {
+  const changedData = new Map<string, Record<string, any>>();
+  for (const t of tables(env, changedData)) {
     if (!t.databaseId) continue;
     const r: TableResult = { pages: 0, rows: 0, created: 0, updated: 0, archived: 0, unchanged: 0, left: 0, examples: [], errors: [] };
     result[t.key] = r;
     const note = (s: string) => r.examples.length < 15 && r.examples.push(s);
     try {
       const [schema, pages] = await Promise.all([call(`/databases/${t.databaseId}`, "GET"), allPages(t.databaseId)]);
-      const l = await load(db);
+      let l = await load(db);
+      let seen: Core | Version = l.core;
+      changedData.clear();
       const rows = t.rows(l);
       r.pages = pages.length;
       r.rows = rows.length;
@@ -394,7 +383,17 @@ export async function mirrorToNotion(env: MirrorEnv, db: Db, opts: MirrorOptions
         // Counts against the limit too: each Neon query is a Worker subrequest.
         if (dryRun || !t.saveId) return;
         writes++;
-        await writeCore(db, [t.saveId(l, row, id)]);
+        // Someone can change the ledger while pages are made: then the id goes into the data as it is now.
+        for (let tries = 0; ; tries++)
+          try {
+            seen = (await writeCore(db, [t.saveId(l, row, id)], seen)) as Version;
+            return;
+          } catch (e) {
+            if (!(e instanceof Changed) || tries === 3) throw e;
+            l = await load(db);
+            seen = l.core;
+            changedData.clear();
+          }
       };
       // Rows pointing at a page that is gone (deleted in Notion) are made again.
       for (const row of rows) if (row.notion_id && !byId.has(String(row.notion_id).replace(/-/g, "")) && !t.gone?.(row)) {

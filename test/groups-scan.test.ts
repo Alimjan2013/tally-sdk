@@ -69,6 +69,16 @@ describe("receipt scans from a share link", () => {
     expect((await h.db.query("select n from ai_calls"))[0].n).toBe(n);
   });
 
+  it("says so when the reader fails, and what is left", async () => {
+    const t = await link({ scansPerWeek: 2 });
+    const { read } = h;
+    h.read = null;
+    const r = await scan(t);
+    h.read = read;
+    expect(r.status).toBe(502);
+    expect(await r.json()).toEqual({ error: "The receipt couldn't be read now. Type the amounts instead.", scansLeft: 1 });
+  });
+
   it("a receipt in another currency can't be split item by item", async () => {
     const t = await link();
     h.read = { ...h.read, currency: "USD" };

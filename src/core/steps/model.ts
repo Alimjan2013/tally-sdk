@@ -39,14 +39,14 @@ export function historyFor(rows: Txn[], row: Txn): HistoryGuess | null {
   let total = 0;
   for (const r of rows) {
     if (r.id === row.id || r.needsReview || !r.kind || !r.account || !sameMerchantKey(merchantKey(bankText(r)), key)) continue;
-    const k = `${r.kind}|${r.category ?? ""}|${r.to ?? ""}`;
+    const k = JSON.stringify([r.kind, r.category, r.to]);
     seen.set(k, (seen.get(k) ?? 0) + 1);
     total++;
   }
   const best = [...seen].sort((a, b) => b[1] - a[1])[0];
   if (!best) return null;
-  const [kind, category, to] = best[0].split("|");
-  return { kind: kind as Kind, category: category || null, ...(to ? { to } : {}), count: best[1], agree: best[1] / total };
+  const [kind, category, to] = JSON.parse(best[0]) as [Kind, string | null, string | null];
+  return { kind, category: category || null, ...(to ? { to } : {}), count: best[1], agree: best[1] / total };
 }
 
 /** Earlier rows decide on their own when there are at least 3 and all agree. */
@@ -154,7 +154,8 @@ export async function modelStep(l: Loaded, ctx: Pick<StepContext, "id" | "today"
         const { answers, error } = await ctx.ask(batch.map((t) => ({ ...t, item: items.get(t.id) })), categories, examples, history, names);
         if (error) out.modelError = error;
         for (const a of answers) {
-          const asked = batch.find((x) => x.id === a.id)!;
+          const asked = batch.find((x) => x.id === a.id);
+          if (!asked) continue; // an answer to nothing we asked
           const group = alike.get(question(asked));
           for (const t of group?.[0] === asked ? group : [asked]) {
             if (!a.kind) changes.push(judgeFields({ id: t.id, by: "model", batch: ctx.id(), confidence: a.confidence, reason: a.reason, proposed: true }, { category: null }));

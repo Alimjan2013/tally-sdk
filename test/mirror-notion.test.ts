@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { neonStore } from "../src/core/db/neon-store";
 import { mirrorToNotion } from "../src/plugins/notion-mirror/mirror";
+import { OWNER_ID } from "../src/core/db/client";
 import { testDb } from "./helpers/pglite";
 
 const t = (s: string) => [{ plain_text: s, text: { content: s } }];
@@ -72,9 +73,9 @@ describe("mirror Neon to Notion", () => {
       Name: { title: t("Greengrocer") }, Date: { date: { start: "2026-11-01" } }, Account: { select: { name: "Business" } }, "Amount (EUR)": { number: -20 },
       Kind: { select: { name: "Spend" } }, Share: { number: 0.333333 }, "Original Amount": { number: -20 }, "Original Currency": { select: { name: "EUR" } }, "Import ID": { rich_text: t("s|1") }, Category: { multi_select: [{ name: "Groceries" }] }, Notes: { rich_text: [] },
     });
-    notion.add(L, "p-old", { Name: { title: t("Coffee") }, Date: { date: { start: "2025-07-01" } }, Price: { number: 3.5 }, Notes: { rich_text: [] } });
+    notion.add(L, "p-old", { Name: { title: t("Coffee") }, Date: { date: { start: "2025-07-01" } }, "Amount (EUR)": { number: -3.5 }, Notes: { rich_text: [] } });
     notion.add(L, "p-gone", { Name: { title: t("Deleted in tally") }, Date: { date: { start: "2026-10-01" } }, Price: { number: 1 } });
-    notion.add(R, "i-1", { Item: { title: t("Milk") }, Date: { date: { start: "2026-11-01" } }, "Price (EUR)": { number: 2 }, "Ledger row": { relation: [{ id: "p-1" }] }, "Sub-category": { select: { name: "Food" } } });
+    notion.add(R, "i-1", { Item: { title: t("Milk") }, Date: { date: { start: "2026-11-01" } }, "Price (EUR)": { number: 2 }, "Ledger row": { relation: [{ id: "p-1" }] }, "Receipt ID": { rich_text: t("notion-p-1") }, "Sub-category": { select: { name: "Food" } } });
     const env = { token: "x", ledger: L, groups: G, receipts: R, balances: B, fetch: notion.f };
     // Neon as it was after the one-time copy from Notion (p-gone was deleted in tally since).
     const store = neonStore(db);
@@ -91,7 +92,7 @@ describe("mirror Neon to Notion", () => {
     );
     await db.query("insert into judgments (subject_type, subject_id, field, value, by) values ('fact', $1, 'entry', to_jsonb($2::text), 'legacy')", [doc.id, p1Row.id]);
 
-    // Straight after the copy nothing differs (old Price-only rows and rounded shares included).
+    // Straight after the copy nothing differs (rounded shares included).
     const first = await mirrorToNotion(env, db, { delayMs: 0, dryRun: true });
     expect(first.tables.transactions).toMatchObject({ created: 0, updated: 0, archived: 1 });
     expect(first.tables.groups).toMatchObject({ updated: 0, unchanged: 1 });
@@ -152,6 +153,35 @@ describe("mirror Neon to Notion", () => {
     const two = await mirrorToNotion(env, db, { delayMs: 0, maxWrites: 6 });
     expect(two.done).toBe(true);
     expect(two.tables.transactions).toMatchObject({ created: 2, unchanged: 3 });
+  });
+
+  it("writes what Notion can't hold as it is (long text, a comma in an option) only once", async () => {
+    const db = (await testDb()).as(OWNER_ID);
+    const notion = fakeNotion();
+    await db.query(`insert into facts (type, source, external_id, date, currency, data) values ('document', 'photo', 'r-1', '2026-11-01', 'EUR', '{"items": [{"id": "it-1", "item": "", "price": 2, "subCategory": "Food, cold"}]}')`);
+    await db.query("insert into things (type, name, data) values ('event', 'Rome', jsonb_build_object('kind', 'group', 'notes', repeat('x', 2100)))");
+    const env = { token: "x", ledger: L, groups: G, receipts: R, fetch: notion.f };
+    const one = await mirrorToNotion(env, db, { delayMs: 0 });
+    expect([one.tables.groups!.created, one.tables.receiptItems!.created]).toEqual([1, 1]);
+    expect((await mirrorToNotion(env, db, { delayMs: 0 })).writes).toBe(0);
+  });
+
+  it("keeps what was changed in tally while a page was being made", async () => {
+    const db = (await testDb()).as(OWNER_ID);
+    const notion = fakeNotion();
+    await db.query(`insert into facts (type, source, external_id, date, currency, data) values ('document', 'photo', 'r-1', '2026-11-01', 'EUR', '{"items": [{"id": "it-1", "item": "Milk", "price": 3}, {"id": "it-2", "item": "Bread", "price": 4}]}')`);
+    let changed = false;
+    const f = (async (u: string, i: RequestInit) => {
+      if (String(u).endsWith("/pages") && !changed) {
+        changed = true;
+        await db.query(`update facts set data = jsonb_set(data, '{items,0,price}', '99'), updated_at = clock_timestamp() where external_id = 'r-1'`);
+      }
+      return notion.f(u, i);
+    }) as typeof fetch;
+    const res = await mirrorToNotion({ token: "x", ledger: L, receipts: R, fetch: f }, db, { delayMs: 0 });
+    expect(res.tables.receiptItems).toMatchObject({ created: 2, errors: [] });
+    const [doc] = await db.query("select data -> 'items' as items from facts where external_id = 'r-1'");
+    expect(doc.items).toMatchObject([{ price: 99, notionId: expect.any(String) }, { price: 4, notionId: expect.any(String) }]);
   });
 
   it("refuses to trash most of the database", async () => {

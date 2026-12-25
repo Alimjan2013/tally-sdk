@@ -58,6 +58,16 @@ describe("what a category is to you", () => {
 });
 
 describe("renaming a category", () => {
+  it("also renames what money with a person was for", async () => {
+    const store = memoryStore();
+    const tally = createTally({ store, today: () => "2026-12-10" });
+    await tally.tell({ accounts: [{ name: "Main" }], categories: ["Gifts"], rules: [{ id: "robin", when: { name: "robin" }, then: { kind: "Move", to: "person" } }] });
+    const { id } = await tally.rows.add({ account: "Main", date: "2026-12-01", name: "Robin", amount: -50 });
+    await tally.places.answer([id], { as: "spent", category: "Gifts" });
+    await tally.categories.rename("Gifts", "Presents");
+    expect((await store.load()).judgments.filter((j) => j.field === "place").at(-1)!.value).toMatchObject({ category: "Presents" });
+  });
+
   it("moves rows, rules and role to the new name; merging keeps the target's role; undo puts rows back", async () => {
     const db = await testDb({ empty: true });
     const store = neonStore(db);

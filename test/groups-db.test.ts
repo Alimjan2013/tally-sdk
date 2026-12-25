@@ -105,6 +105,7 @@ describe("a shared event's costs", () => {
     const stranger = (await loadGroup(db, other)).members[1].id;
     await expect(addCost(db, event, { title: "X", cents: 100, paidBy: robin, split: { by: "amounts", amounts: { [robin]: 50 } } }, null)).rejects.toThrow(GroupError);
     await expect(addCost(db, event, { title: "X", cents: 100, paidBy: robin, split: { by: "weights", weights: { [stranger]: 1 } } }, null)).rejects.toThrow(/member/);
+    await expect(addCost(db, event, { title: "X", cents: 100, date: "2026-02-31", paidBy: robin, split: { by: "weights", weights: { [p2]: 1 } } }, null)).rejects.toThrow(/a day that exists/);
     await expect(addCost(db, event, { title: "", cents: 100, paidBy: robin, split: { by: "weights", weights: { [p2]: 1 } } }, null)).rejects.toThrow(/title/);
   });
 
@@ -114,8 +115,12 @@ describe("a shared event's costs", () => {
     await addCost(db, event, { title: "Dinner", cents: 900, paidBy: robin, split: { by: "weights", weights: { [robin]: 1, [p2]: 1 } } }, null);
     await expect(removeMember(db, event, p2)).rejects.toThrow(/left/);
     await setMember(db, event, p2, { left: true });
-    await removeMember(db, event, p3);
+    // A deleted cost still names who paid it.
+    await deleteCost(db, event, await addCost(db, event, { title: "Taxi", cents: 100, paidBy: p3, split: { by: "weights", weights: { [robin]: 1 } } }, null), null);
+    await expect(removeMember(db, event, p3)).rejects.toThrow(/left/);
+    const p4 = await addMember(db, event, "Mika", null);
+    await removeMember(db, event, p4);
     const grp = await loadGroup(db, event);
-    expect(grp.members.map((m) => [m.name, m.left])).toEqual([["Robin", false], ["Person 2", true]]);
+    expect(grp.members.map((m) => [m.name, m.left])).toEqual([["Robin", false], ["Person 2", true], ["Person 3", false]]);
   });
 });

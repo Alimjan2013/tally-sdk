@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { generateKeyPairSync, createVerify } from "node:crypto";
-import { ebJwt, pickBalance, toRawRow, type EbClient, type EbTransaction } from "../src/core/bank/enable-banking";
+import { ebClient, ebJwt, pickBalance, toRawRow, type EbClient, type EbTransaction } from "../src/core/bank/enable-banking";
 import { acc } from "../src/core/accounts";
 import { checkConnections, listAlerts, saveFound } from "../src/core/alerts";
 import { defaultsFor, listConnections, readState, removeConnection, saveSession, setAccountTargets, signState, syncBanks } from "../src/core/bank/sync";
@@ -315,5 +315,18 @@ describe("syncBanks", () => {
     expect(await sync(500)).toEqual([["Northbank", 100]]);
     expect(await sync(401)).toEqual([["Northbank", 100]]);
     expect(await sync(null)).toEqual([["Northbank", 100]]); // its consent ended: still not the whole
+  });
+});
+
+describe("a bank with many pages of lines", () => {
+  const client = (pages: number) => {
+    const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
+    let n = 0;
+    const f = (async () => Response.json({ transactions: [{ entry_reference: `r${++n}` }], continuation_key: n < pages ? `k${n}` : null })) as unknown as typeof fetch;
+    return ebClient({ EB_APP_ID: "a", EB_PRIVATE_KEY: privateKey }, f);
+  };
+  it("reads all of them, or fails: a line left out would never be asked for again", async () => {
+    expect(await client(60).transactions("u", "2026-01-01")).toHaveLength(60);
+    await expect(client(Infinity).transactions("u", "2026-01-01")).rejects.toThrow(/more pages/);
   });
 });
