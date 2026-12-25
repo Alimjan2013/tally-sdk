@@ -1,5 +1,34 @@
 # @is-ali/tally-sdk
 
+## 0.10.0
+
+### Minor Changes
+
+- Breaking: `Report.recurring` is gone; use `tally.recurring.list()`. ([#26](https://github.com/Alimjan2013/tally-sdk/pull/26))
+- Breaking: `confirmedMonthly`, `TripSummary.myShare` and `JointSplit.partnerId` are gone. ([#26](https://github.com/Alimjan2013/tally-sdk/pull/26))
+- Breaking: a monthly report's `apart` is `{ label, categories }`; its sum is `totals.apart`. ([#26](https://github.com/Alimjan2013/tally-sdk/pull/26))
+- Breaking: a `Source` no longer has `capabilities` or `specificationVersion`. ([#26](https://github.com/Alimjan2013/tally-sdk/pull/26))
+- Breaking: `GET /alerts`, `GET /reports`, `POST /reports/:month` and the bank transactions preview are gone. ([#26](https://github.com/Alimjan2013/tally-sdk/pull/26))
+- A monthly report lists where you went most often (`visited`). ([#26](https://github.com/Alimjan2013/tally-sdk/pull/26))
+- The Inbox's suggestion says where the money went (`to`), not only its kind and category. ([#26](https://github.com/Alimjan2013/tally-sdk/pull/26))
+
+### Patch Changes
+
+- Revolut: amounts of a thousand and more are read, and 0.00 card checks are left out. ([#26](https://github.com/Alimjan2013/tally-sdk/pull/26))
+- Wise: euros exchanged from another currency are kept, as an exchange. ([#26](https://github.com/Alimjan2013/tally-sdk/pull/26))
+- S-Pankki: `1.250,00` is read right, and a total line no longer stops the file. ([#26](https://github.com/Alimjan2013/tally-sdk/pull/26))
+- Bank sync reads every page of payments, or fails, instead of leaving some out. ([#26](https://github.com/Alimjan2013/tally-sdk/pull/26))
+- Dates that don't exist, like 31 February, are refused with a clear message. ([#26](https://github.com/Alimjan2013/tally-sdk/pull/26))
+- A payment due on the 31st stays on the 31st after a shorter month. ([#26](https://github.com/Alimjan2013/tally-sdk/pull/26))
+- Names in Cyrillic, Greek and other scripts are recognised in payments. ([#26](https://github.com/Alimjan2013/tally-sdk/pull/26))
+- A payment in the receipt's currency with another amount is no longer called an exact match. ([#26](https://github.com/Alimjan2013/tally-sdk/pull/26))
+- Renaming a category also renames what money with a person was for. ([#26](https://github.com/Alimjan2013/tally-sdk/pull/26))
+- Backups include your net worth of past days. ([#26](https://github.com/Alimjan2013/tally-sdk/pull/26))
+- The Notion copy no longer undoes a change made while it runs, or rewrites the same pages every week. ([#26](https://github.com/Alimjan2013/tally-sdk/pull/26))
+- Someone named in a deleted shared cost can no longer be removed by accident; mark them as left. ([#26](https://github.com/Alimjan2013/tally-sdk/pull/26))
+- A receipt scan that fails on a share link says so, with the scans left. ([#26](https://github.com/Alimjan2013/tally-sdk/pull/26))
+- Splitting by 3 or 6 is exact, not off by a cent on large amounts. ([#26](https://github.com/Alimjan2013/tally-sdk/pull/26))
+
 ## 0.9.0
 
 ### Minor Changes
