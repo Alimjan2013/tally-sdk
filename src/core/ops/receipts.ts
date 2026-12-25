@@ -173,7 +173,7 @@ export function receiptOps(io: Ledger, f: typeof fetch | undefined, { getTxn }: 
     return out;
   }
 
-  /** You picked the payment for a waiting document. */
+  /** You picked the payment for a waiting document. `batch` undoes it (decisions.undo). */
   async function linkReceipt(receiptId: string, txnId: string) {
     const l = await io.load();
     const r = waitingOf(l).find((w) => w.receiptId === receiptId);
@@ -181,8 +181,9 @@ export function receiptOps(io: Ledger, f: typeof fetch | undefined, { getTxn }: 
     const t = UUID.test(txnId) ? l.rows.find((x) => x.id === txnId) : undefined;
     if (!t || t.amountHome == null) throw new Error("No such payment.");
     if (t.receiptItems) throw new Error("That payment already has a document.");
-    await io.write(linkChanges(l, r, t, { step: "you", confidence: null, reason: "You picked this payment", batch: crypto.randomUUID() }));
-    return (await getTxn(t.id))!;
+    const batch = crypto.randomUUID();
+    await io.write(linkChanges(l, r, t, { step: "you", confidence: null, reason: "You picked this payment", batch }));
+    return { row: (await getTxn(t.id))!, batch };
   }
 
   return { linkedItemIds, rowReceipt, sameReceiptSaved, saveReceipt, removeReceipt, restoreReceipt, waitingWithSuggestions, linkReceipt };

@@ -8,6 +8,7 @@
  */
 import { DAY, addMonth, daysBefore, daysBetween, r2 } from "./util";
 import { bankText, mainPayments, merchantKey, myAmount, NO_TAGS, sameMerchantKey, YEAR_AND_A_MONTH, atLeastHalf, type CategoryTags, type Txn } from "./report";
+import { ruleCovers } from "./merchant-rules";
 
 /** A row of the recurring table (tally.recurring.list). */
 export interface RecurringLike {
@@ -183,6 +184,7 @@ export function buildSubscription(r: RecurringLike, all: Txn[], today: string, t
 /**
  * One shop the bank prints two ways ("Fonia" and "Fonia Mobile") is one payment: when one key starts the other and
  * the prices are close, their charges are put together under the one you confirmed, else the one charging last.
+ * A text that only gained words ("Fonia Mobile" while just "Fonia" is known) belongs to that entry, as findRecurring counts it.
  */
 function joined(recurring: RecurringLike[], rows: Txn[]): { list: RecurringLike[]; rows: Txn[] } {
   const live = recurring.filter((r) => r.status !== "dismissed");
@@ -194,8 +196,18 @@ function joined(recurring: RecurringLike[], rows: Txn[]): { list: RecurringLike[
     if (same) into.set(r.merchant, same.merchant);
     else list.push(r);
   }
-  if (!into.size) return { list: live, rows };
-  return { list, rows: rows.map((t) => (into.has(merchantKey(bankText(t))) ? { ...t, bankName: into.get(merchantKey(bankText(t)))! } : t)) };
+  const known = new Set(recurring.map((r) => r.merchant));
+  for (const t of rows) {
+    const key = merchantKey(bankText(t));
+    if (known.has(key) || into.has(key)) continue;
+    const fits = [...known].filter((m) => ruleCovers(m, key)).sort((a, b) => b.length - a.length)[0];
+    into.set(key, fits ? (into.get(fits) ?? fits) : key);
+  }
+  return { list, rows: rows.map((t) => {
+    const key = merchantKey(bankText(t));
+    const to = into.get(key) ?? key;
+    return to === key ? t : { ...t, bankName: to };
+  }) };
 }
 
 export function summarizeSubscriptions(recurring: RecurringLike[], rows: Txn[], today: string, days = 60, tags: CategoryTags = NO_TAGS): SubscriptionSummary {

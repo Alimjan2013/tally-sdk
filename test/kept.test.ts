@@ -80,6 +80,27 @@ describe("fixed costs", () => {
   });
 });
 
+describe("a subscription whose bank text gained a word", () => {
+  const months = ["2026-07", "2026-08", "2026-09", "2026-10", "2026-11"];
+  const rec = (merchant: string, amount: number, status = "active") => ({ id: merchant, merchant, name: merchant, amount, amountSeen: amount, category: "Bills", lastDate: null, nextDate: null, hits: 5, status }) as any;
+  const rows = months.map((m, i) => txn(`t${i}`, `${m}-05`, -20, i ? "Telco Mobile" : "Telco", { category: "Bills" }));
+
+  it("keeps charging", () => {
+    const s = summarizeSubscriptions([rec("telco", 20)], rows, "2026-11-30");
+    expect(s.items).toMatchObject([{ quiet: false, lastDate: "2026-11-05", nextDate: "2026-12-05" }]);
+    expect(s.items[0]!.charges).toHaveLength(5);
+    expect(s.monthlyTotal).toBe(20);
+  });
+
+  it("leaves alone a separate business and a payment with its own entry", () => {
+    const more = [...rows, ...months.map((m, i) => txn(`n${i}`, `${m}-20`, -60, "Telco Internet", { category: "Bills" })), txn("u", "2026-11-10", -20, "Uber", {}), txn("e", "2026-11-12", -20, "Uber *eats", {})];
+    const s = summarizeSubscriptions([rec("telco", 20), rec("telco internet", 60), rec("uber", 20)], more, "2026-11-30");
+    expect(Object.fromEntries(s.items.map((i) => [i.merchant, i.charges.length]))).toEqual({ telco: 5, "telco internet": 5, uber: 1 });
+    // One you dismissed stays out, and doesn't come back under the other's name.
+    expect(summarizeSubscriptions([rec("telco", 20), rec("telco internet", 60, "dismissed")], more, "2026-11-30").items.map((i) => i.charges.length)).toEqual([5]);
+  });
+});
+
 describe("renaming a category", () => {
   it("renames a fixed cost that wasn't charged lately", async () => {
     const db = await testDb();

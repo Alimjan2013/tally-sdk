@@ -492,4 +492,9 @@ grant execute on function use_ai_call(integer, integer) to tally_user;
 
 insert into schema_migrations (version) values ('0010_ai_calls') on conflict do nothing;
 `,
+  "0011_guest_edit": String.raw`-- A cost a guest changed is no longer the owner's own words, so the guest's change also says who wrote it down.
+grant update (added_by) on group_costs to tally_guest;
+
+insert into schema_migrations (version) values ('0011_guest_edit') on conflict do nothing;
+`,
 };

@@ -127,4 +127,23 @@ describe("shared event API", () => {
     // The same row can't be a second cost; money in can't be a cost.
     expect((await api.request(`/events/${event}/costs`, owner("POST", { factId: fact, split: { by: "weights", weights: { [me]: 1 } } }), env)).status).toBe(400);
   });
+
+  it("a guest who says they are the owner still can't move the owner's bank row", async () => {
+    const day = new Date().toISOString().slice(0, 10);
+    await neonStore(h.db).import([{ importId: "api-2", date: day, name: "Ferry Line", amount: -777, currency: "EUR", amountHome: -777, fee: 0, bankType: "", account: "Everyday", kind: "Spend", category: "Travel", share: 1, needsReview: false } as any]);
+    const [{ id: fact }] = await h.db.query("select id::text from facts where external_id = 'api-2'");
+    const t = (await j(await api.request(`/events/${event}/links`, owner("POST", {}), env))).body.token;
+    const asOwner = { "x-member": me };
+    const ferry = { title: "Ferry", cents: 77700, paidBy: me, split: { by: "weights", weights: { [p3]: 1 } }, date: day };
+    expect((await shareRoutes.request("/costs", guest(t, "POST", ferry, asOwner), env)).status).toBe(200);
+    expect((await shareRoutes.request("/payments", guest(t, "POST", { from: me, to: p3, cents: 77700 }, asOwner), env)).status).toBe(200);
+    // Nor by changing a cost the owner wrote down (as the guest's own database role, which may only touch some columns).
+    const mine = (await j(await api.request(`/events/${event}/costs`, owner("POST", { ...ferry, title: "Tram", cents: 100 }), env))).body.id;
+    expect((await shareRoutes.request(`/costs/${mine}`, guest(t, "PATCH", { cents: 77700 }, asOwner), env)).status).toBe(200);
+    await neonStore(h.db.as(OWNER_ID)).step("groups");
+    const row = (await neonStore(h.db.as(OWNER_ID)).rows.list({ from: "0001-01-01", to: "9999-12-31" })).find((r: any) => r.id === fact)!;
+    expect(row).toMatchObject({ kind: "Spend", share: 1 });
+    const g = (await j(await api.request(`/events/${event}/group`, owner(), env))).body.group;
+    expect([...g.costs, ...g.payments].filter((x: any) => x.cents === 77700).map((x: any) => [x.waiting, x.addedBy])).toEqual([[true, null], [true, null], [true, null]]);
+  });
 });

@@ -42,10 +42,11 @@ route(inboxRoutes, "post", "/checks/run", { ids: [] }, async (c) => {
   return { alerts: await listAlerts(db) };
 });
 
-/** POST /api/inbox/documents/:receiptId/link {rowId} -> this document belongs to that payment. */
-route(inboxRoutes, "post", "/inbox/documents/:receiptId/link", { ids: [], body: (b) => ({ rowId: String(b?.rowId ?? "") }) }, async (c, { rowId }) => ({
-  row: await engineStore(c.env).receipts.link(c.req.param("receiptId") ?? "", rowId),
-}));
+/** POST /api/inbox/documents/:receiptId/link {rowId} -> this document belongs to that payment; `decision` undoes it. */
+route(inboxRoutes, "post", "/inbox/documents/:receiptId/link", { ids: [], body: (b) => ({ rowId: String(b?.rowId ?? "") }) }, async (c, { rowId }) => {
+  const { row, batch } = await engineStore(c.env).receipts.link(c.req.param("receiptId") ?? "", rowId);
+  return { row, decision: batch };
+});
 
 /** POST /api/joint/:id {whose: me|partner|shared} -> whose cost this joint payment was; `batch` undoes it. */
 route(inboxRoutes, "post", "/joint/:id", { body: (b) => (WHOSE.includes(b?.whose) ? { whose: b.whose as Whose } : "whose must be shared, me or partner") }, (c, { whose }, id) => engineStore(c.env).joint.answer(id, whose));

@@ -49,7 +49,8 @@ describe("token session (the API token swapped for an HttpOnly cookie)", () => {
   });
 
   it("lets the owner in until it runs out or the API token changes", async () => {
-    const now = Date.UTC(2026, 11, 19);
+    // The real day: whoIsCalling reads the clock itself.
+    const now = Date.now();
     const cookie = cookieOf(await tokenSessionCookie(env, now));
     expect(await whoIsCalling({ API_TOKEN: "tok" }, at(cookie))).toEqual({ by: "token" });
     expect(await hasTokenSession(env, at(cookie), now + 29 * 86400_000)).toBe(true);

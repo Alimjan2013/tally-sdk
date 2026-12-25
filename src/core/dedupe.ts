@@ -25,19 +25,24 @@ export function lineKey(importId: string): string {
 
 /**
  * Drops bank rows that are already in tally from a CSV or screenshot import: the same Wise reference,
- * or the same account and amount within 3 days (a statement may show the purchase day, the bank API the
+ * or the same account, amount and currency within 3 days (a statement may show the purchase day, the bank API the
  * booking day). Each statement row stands in for one bank row, the closest in date.
  */
-export function withoutCsvDuplicates(rows: RawRow[], existing: { date: string; amount: number; importId?: string | null }[], days = 3): RawRow[] {
+export function withoutCsvDuplicates(rows: RawRow[], existing: { date: string; amount: number; currency?: string | null; importId?: string | null }[], days = 3): RawRow[] {
   const left = existing.map((e) => ({ ...e, used: false }));
-  const refs = new Set(existing.map((e) => wiseRef(e.importId)).filter(Boolean));
   const dist = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86400_000;
-  return rows.filter((r) => {
+  const otherCurrency = (a?: string | null, b?: string | null) => !!a && !!b && a.toUpperCase() !== b.toUpperCase();
+  // By reference first, so a line that is spoken for can't also stand in for another one of the same amount.
+  const byRef = new Set<RawRow>();
+  for (const r of rows) {
     const ref = wiseRef(r.importId);
-    if (ref && refs.has(ref)) return false;
+    for (const e of left) if (ref && wiseRef(e.importId) === ref) byRef.add(r), (e.used = true);
+  }
+  return rows.filter((r) => {
+    if (byRef.has(r)) return false;
     let best: (typeof left)[number] | null = null;
     for (const e of left) {
-      if (e.used || Math.abs(e.amount - r.amount) > 0.005 || dist(e.date, r.date) > days) continue;
+      if (e.used || Math.abs(e.amount - r.amount) > 0.005 || otherCurrency(e.currency, r.currency) || dist(e.date, r.date) > days) continue;
       if (!best || dist(e.date, r.date) < dist(best.date, r.date)) best = e;
     }
     if (best) best.used = true;
@@ -59,7 +64,7 @@ export function alreadySynced(rows: RawRow[], facts: Fact[], days = 3): Set<stri
     const [from, to] = [addDays(dates[0], -days), addDays(dates.at(-1)!, days)];
     const synced = facts
       .filter((f) => f.type === "bank" && f.account === account && (f.externalId ?? "").startsWith("eb|") && f.date >= from && f.date <= to)
-      .map((f) => ({ date: f.date, amount: (f.data.origAmount ?? f.amount) as number, importId: f.externalId }))
+      .map((f) => ({ date: f.date, amount: (f.data.origAmount ?? f.amount) as number, currency: f.data.origCurrency ?? f.currency, importId: f.externalId }))
       .filter((e) => e.amount != null);
     const kept = new Set(withoutCsvDuplicates(mine, synced, days));
     for (const r of mine) if (!kept.has(r)) out.add(r.importId);
