@@ -1,5 +1,5 @@
 import { PGlite } from "@electric-sql/pglite";
-import { asUser, OWNER_ID, pgliteDb, splitSql, type Db } from "../../src/core/db/client";
+import { asUser, OWNER_ID, pgliteDb, type Db } from "../../src/core/db/client";
 import { MIGRATIONS } from "../../src/core/db/migrations";
 import { tellTally } from "./know";
 
@@ -22,5 +22,3 @@ export async function rootTestDb(): Promise<Db & { pg: PGlite }> {
   const db: Db & { pg: PGlite } = { ...pgliteDb(pg), pg };
   return db;
 }
-
-export { splitSql };

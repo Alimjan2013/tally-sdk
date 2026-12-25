@@ -62,15 +62,15 @@ function toDate(s: string | undefined, order: "ymd" | "dmy" | "mdy"): string | n
   return /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(iso) ? iso : null;
 }
 
+const OPTIONS = new Set(["account", "date", "amount", "amountOut", "text", "notes", "currency", "currencyCode", "dateOrder", "decimal", "delimiter", "onUnread"]);
+const COLUMNS = ["date", "amount", "amountOut", "text", "notes", "currency"] as const;
+
 /**
  * The file's lines as bank rows. A line without a readable date or amount throws
  * (or goes to `onUnread`). Each line gets an
  * import id from what it says, so importing the same file twice adds nothing; two identical lines in one
  * file stay two.
  */
-const OPTIONS = new Set(["account", "date", "amount", "amountOut", "text", "notes", "currency", "currencyCode", "dateOrder", "decimal", "delimiter", "onUnread"]);
-const COLUMNS = ["date", "amount", "amountOut", "text", "notes", "currency"] as const;
-
 export function csv(text: string, cols: CsvColumns): RawRow[] {
   const unknown = Object.keys(cols).filter((k) => !OPTIONS.has(k));
   if (unknown.length) throw new Error(`csv: unknown option ${unknown.map((k) => `"${k}"`).join(", ")}. Options: ${[...OPTIONS].join(", ")}.`);

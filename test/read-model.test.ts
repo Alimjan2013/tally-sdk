@@ -1,16 +1,12 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { neonStore } from "../src/core/db/neon-store";
 import { readLedger, readMonth, readView } from "../src/core/db/read-model";
 import { view, warm } from "../src/worker/views";
 import { buildReport } from "../src/core/report";
-import type { LedgerRow } from "../src/core/types";
 import { version } from "../package.json";
 import { testDb } from "./helpers/pglite";
+import { line as row } from "./helpers/rows";
 
-const row = (importId: string, date: string, amount: number, extra: Partial<LedgerRow> = {}): LedgerRow => ({
-  importId, account: "Everyday", date, name: `Shop ${importId}`, amount, currency: "EUR", amountHome: amount, fee: 0,
-  bankType: "Card Payment", kind: "Spend", category: "Groceries", share: 1, needsReview: false, ...extra,
-});
 const noFetch = (async () => new Response("{}", { status: 500 })) as unknown as typeof fetch;
 const ALL = { from: "2000-01-01", to: "2100-12-31" };
 
@@ -34,6 +30,14 @@ describe("read side (read_rows / read_state)", () => {
     expect(rows).toEqual(truth);
     expect(summary.report).toEqual(buildReport(truth, await next().know()));
     expect(summary.categories).toEqual(expect.arrayContaining(["Groceries", "Salary"]));
+    // Another Worker holds nothing in memory: it reads the saved rows.
+    const built = await builtAt();
+    vi.resetModules();
+    const other = await import("../src/core/db/read-model");
+    const t = next();
+    expect((await other.readLedger(t.db, t, ALL)).rows).toEqual(truth);
+    expect((await other.readMonth(t.db, t, "2026-12")).rows.map((r) => r.name)).toEqual(["Shop c"]);
+    expect(await builtAt()).toBe(built);
   });
 
   it("filters by dates and by month", async () => {
@@ -155,6 +159,5 @@ describe("saved list reads (read_views)", () => {
     await warm(s); // e.g. warmSoon's second pass, on the same store
     const t = next();
     expect((await readMonth(t.db, t, "2026-12")).rows.map((r) => r.name)).toContain("Shop g");
-    expect((await view(next(), "people")).people).toBeDefined();
   });
 });

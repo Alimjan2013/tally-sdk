@@ -147,12 +147,12 @@ describe("shared events in the owner's ledger (groups step)", () => {
 
   it("if you paid less than your share, the rest is a cost on your transfer out", async () => {
     await addCost(db, event, { title: "Cabin", cents: 30000, paidBy: bea, split: equal(), date: day(-10) }, bea);
-    const out = await bank(day(-1), -100, "To Beatrice Stone");
-    await addPayment(db, event, { from: me, to: bea, cents: 10000 }, me);
+    const out = await bank(day(-1), -150, "To Beatrice Stone", { kind: "Move" });
+    await addPayment(db, event, { from: me, to: bea, cents: 15000 }, me);
     await run();
     const t = await row(out);
-    expect(t).toMatchObject({ kind: "Spend", share: 1 });
-    expect(myAmount(t)).toBe(-100);
+    expect(t.kind).toBe("Spend");
+    expect(myAmount(t)).toBe(-100); // your third of the cabin; the other 50 is lent
   });
 
   it("a row split with people row by row stays out of the event", async () => {

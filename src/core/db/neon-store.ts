@@ -8,22 +8,14 @@ import { createTally } from "../tally";
 import type { Db } from "./client";
 import { dbStore } from "./core";
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-export interface NeonStoreOptions {
-  fetch?: typeof fetch;
-}
-
 /** One user's tally on Postgres: what the API, importer and pipeline call. */
 export type NeonStore = ReturnType<typeof neonStore>;
 
-export function neonStore(db: Db, opts: NeonStoreOptions = {}) {
+export function neonStore(db: Db, opts: { fetch?: typeof fetch } = {}) {
   const store = {
     ...createTally({ store: dbStore(db), fetch: opts.fetch, unknownAccounts: "keep" }),
     db,
     fetch: opts.fetch,
-    /** True when `id` looks like a row id (uuid). */
-    isId: (id: string) => UUID.test(id),
     autoReceipt: (ai: AiOptions, input: ReceiptInput, o?: AutoOptions): Promise<AutoResult> => autoReceiptWith(store, { names: () => store.people.names(), ...ai }, input, o),
   };
   return store;

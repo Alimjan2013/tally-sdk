@@ -7,7 +7,6 @@
  */
 import { freshen, readView } from "../core/db/read-model";
 import type { NeonStore } from "../core/db/neon-store";
-import { loadSubscriptions } from "../core/db/reports";
 import { balances } from "../core/debts";
 import { priceChanged } from "../core/ops/decisions";
 
@@ -35,7 +34,7 @@ const builders = {
       auto,
     };
   },
-  subscriptions: (store: NeonStore, day: string) => loadSubscriptions(store, day),
+  subscriptions: (store: NeonStore, day: string) => store.recurring.summary(day),
   balances: async (store: NeonStore, day: string) => (await store.balances.summary(day)).summary,
   groups: async (store: NeonStore) => ({ groups: await store.groups.list() }),
   accounts: async (store: NeonStore) => ({ accounts: await store.accounts.list() }),

@@ -1,9 +1,6 @@
 /**
- * People (you, partner, friends, family) and the bank names that mean them, trips, and who put
- * money into the joint account. What people owe you is its own ledger (debts.ts); trips are tags (trips.ts).
- *
- * Every amount here follows the ledger rule: bank rows are the only key. A trip's total is what
- * its expense rows paid; your part is each row's share (a split lowers it).
+ * People (you, partner, friends, family), the bank names that mean them, and who put money into the joint account.
+ * What people owe you is its own ledger (debts.ts).
  */
 import { r2 } from "./util";
 import { defineEntity, f } from "./entity";
@@ -12,6 +9,7 @@ import { thingUpdate, type Ledger } from "./view";
 import { isTransfer, type Txn } from "./report";
 import { isJoint, type AccountDef } from "./accounts";
 import { accountsFrom } from "./know";
+import { toPerson } from "./merged";
 import { ownOutflows, topUpsBy, type OwnOutflow } from "./joint";
 
 /** "other": a landlord, a company, anyone you only lay money out for (a deposit, an advance) and get it back from. */
@@ -29,10 +27,6 @@ export interface Person {
   /** Other people you said are the same one. Their bank names are in `aliases` too. */
   also?: { id: string; name: string; aliases: string[] }[];
 }
-
-// ---------- Neon ----------
-
-const toPerson = (t: { id: string; name: string; data: Record<string, any>; archived: boolean }): Person => ({ id: t.id, name: t.name, relation: t.data.relation, aliases: t.data.aliases ?? [], notes: t.data.notes ?? "", archived: !!t.archived });
 
 export interface PersonInput {
   name?: string;

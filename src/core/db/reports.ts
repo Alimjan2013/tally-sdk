@@ -5,12 +5,9 @@ import { dayOf, daysBefore } from "../util";
 import { fetchRates } from "../balances";
 import { buildMonthlyReport, monthEnd, addMonths, type MonthlyReport } from "../monthly-report";
 import { recordFromSummary, worthOn, worthSeries, type RecordedDay } from "../networth";
-import { summarizeSubscriptions, type SubscriptionSummary } from "../subscriptions";
+import { summarizeSubscriptions } from "../subscriptions";
 import type { NeonStore } from "./neon-store";
 
-
-/** Subscriptions and fixed costs as of `today`. */
-export const loadSubscriptions = (store: NeonStore, today: string): Promise<SubscriptionSummary> => store.recurring.summary(today);
 
 /** Saves today's net worth (your share of every account). The bank-sync cron calls this twice a day. */
 export async function recordNetWorth(store: NeonStore, day?: string, f?: typeof fetch) {
@@ -24,19 +21,8 @@ export async function recordNetWorth(store: NeonStore, day?: string, f?: typeof 
   return r;
 }
 
-/** Until migration 0004 is applied the tables are missing: read as empty, so the app keeps working. */
-const missingTable = (e: unknown) => /relation .*(net_worth_daily|monthly_reports).* does not exist/i.test(String((e as Error)?.message ?? e));
-async function readOr<T>(p: Promise<T>, empty: T): Promise<T> {
-  try {
-    return await p;
-  } catch (e) {
-    if (missingTable(e)) return empty;
-    throw e;
-  }
-}
-
 export async function recordedDays(store: NeonStore, from: string, to: string): Promise<RecordedDay[]> {
-  const rows = await readOr(store.db.query(`select date::text, total_eur::float8 as total from net_worth_daily where date between $1 and $2 order by date`, [from, to]), []);
+  const rows = await store.db.query(`select date::text, total_eur::float8 as total from net_worth_daily where date between $1 and $2 order by date`, [from, to]);
   return rows.map((r) => ({ date: r.date, total: Number(r.total) }));
 }
 
@@ -70,13 +56,13 @@ export async function makeMonthlyReport(store: NeonStore, month: string, now = n
   const back = `${addMonths(month, -4)}-01`;
   const from = jan < back ? jan : back;
   // Subscriptions as they looked at the end of the month, so "stopped" and "next" fit the month.
-  const [rows, recurring, netWorth] = await Promise.all([
-    store.rows.list({ from: from, to: end }),
+  const [upToEnd, recurring, netWorth] = await Promise.all([
+    store.rows.list({ to: end }),
     store.recurring.list(),
     worthForMonth(store, month, today, f).catch(() => null),
   ]);
-  const subRows = await store.rows.list({ to: end });
-  const subs = summarizeSubscriptions(recurring, subRows, end, undefined, know.tags);
+  const rows = upToEnd.filter((r) => r.date >= from);
+  const subs = summarizeSubscriptions(recurring, upToEnd, end, undefined, know.tags);
   return buildMonthlyReport({ month, rows, subscriptions: subs.items, netWorth, today, know });
 }
 
@@ -90,7 +76,7 @@ export async function saveMonthlyReport(store: NeonStore, report: MonthlyReport)
 }
 
 export async function listMonthlyReports(store: NeonStore) {
-  const rows = await readOr(store.db.query(`select month, updated_at from monthly_reports order by month desc`), []);
+  const rows = await store.db.query(`select month, updated_at from monthly_reports order by month desc`);
   return rows.map((r) => ({ month: r.month as string, savedAt: new Date(r.updated_at).toISOString() }));
 }
 

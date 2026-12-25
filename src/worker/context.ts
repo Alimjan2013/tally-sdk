@@ -1,6 +1,6 @@
 import { HTTPException } from "hono/http-exception";
 import type { AuthEnv, Who } from "../auth";
-import { storeFor, usesStore, type StoreEnv } from "../core/store-env";
+import type { StoreEnv } from "../core/store-env";
 import type { AiEnv } from "../core/ai";
 import type { AiLimits } from "../core/db/ai-calls";
 import type { NeonStore } from "../core/db/neon-store";
@@ -16,15 +16,10 @@ export type Env = StoreEnv & AuthEnv & EbEnv & AiEnv & AiLimits & {
 /** The Hono generic shared by the app and every route module. */
 export type AppType = { Bindings: Env; Variables: { demo: boolean; store: NeonStore; who: Who } };
 
-/** The data store (Neon). Only outside demo mode. */
+/** The caller's data store. */
 export const st = (c: { get: (k: "store") => NeonStore }) => c.get("store");
 
 export const MONTH = /^\d{4}-\d{2}$/;
-
-export const engineStore = (env: Env) => {
-  if (!usesStore(env)) throw new HTTPException(409, { message: "The Inbox needs the Neon store." });
-  return storeFor(env);
-};
 
 export const UUID_RE = /^[0-9a-f-]{36}$/i;
 

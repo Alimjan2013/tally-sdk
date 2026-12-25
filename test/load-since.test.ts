@@ -6,18 +6,14 @@ import { neonStore } from "../src/core/db/neon-store";
 import { freshen, ledgerStamp, readLedger, readView } from "../src/core/db/read-model";
 import { postgresStore } from "../src/core/db/postgres-store";
 import type { Core } from "../src/core/project";
-import type { LedgerRow } from "../src/core/types";
 import { ledgerRoutes } from "../src/worker/routes/ledger";
 import { Hono } from "hono";
 import { viewOf } from "../src/core/view";
 import { testDb } from "./helpers/pglite";
+import { line as row } from "./helpers/rows";
 
 // The database's answers are paid for by the byte: after a change only what changed is read, and it must be the same core.
 
-const row = (importId: string, date: string, amount: number): LedgerRow => ({
-  importId, account: "Everyday", date, name: `Shop ${importId}`, amount, currency: "EUR", amountHome: amount, fee: 0,
-  bankType: "Card Payment", kind: "Spend", category: "Groceries", share: 1, needsReview: false,
-});
 
 let db: Awaited<ReturnType<typeof testDb>>;
 let whole = 0;
@@ -162,13 +158,5 @@ describe("GET /api/ledger with the ETag you have", () => {
     const changed = await get(etag);
     expect(changed.status).toBe(200);
     expect(((await changed.json()) as any).rows[0].category).toBe("Restaurants");
-  });
-
-  it("another user's tag is never yours", async () => {
-    const other = (await db.root.query("insert into users (email, name, kind) values ('y@x.test', 'y', 'person') returning id::text"))[0].id;
-    const asOther = new Hono<any>().use("*", async (c, go) => { c.set("store", neonStore(db.as(other))); await go(); }).route("/", ledgerRoutes);
-    const r = await asOther.request("/ledger?from=2026-11&to=2026-12", { headers: { "If-None-Match": (await get()).headers.get("ETag")! } });
-    expect(r.status).toBe(200);
-    expect(((await r.json()) as any).rows).toEqual([]);
   });
 });

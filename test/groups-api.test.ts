@@ -2,10 +2,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { testDb } from "./helpers/pglite";
 
 const h = vi.hoisted(() => ({ db: null as any }));
-vi.mock("../src/core/db/client", async (orig) => {
-  const m = await orig<any>();
-  return { ...m, neonDb: () => h.db.root };
-});
+vi.mock("../src/core/db/client", async (orig) => ({ ...(await orig<any>()), neonDb: () => h.db.root }));
 import api from "../src/worker/api";
 import { GUEST_WRITES_PER_HOUR, shareRoutes } from "../src/worker/routes/share";
 import { neonStore } from "../src/core/db/neon-store";
@@ -124,7 +121,7 @@ describe("shared event API", () => {
     // Read with a fresh connection: this test's own one keeps the core it loaded before.
     const after = (await neonStore(h.db.as(OWNER_ID)).rows.list({ from: "0001-01-01", to: "9999-12-31" })).find((t: any) => t.id === fact)!;
     expect(myAmount(after)).toBe(-40);
-    // The same row can't be a second cost; money in can't be a cost.
+    // The same row can't be a second cost.
     expect((await api.request(`/events/${event}/costs`, owner("POST", { factId: fact, split: { by: "weights", weights: { [me]: 1 } } }), env)).status).toBe(400);
   });
 

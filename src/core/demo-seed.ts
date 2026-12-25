@@ -1,10 +1,10 @@
-/** Fill an empty database (the demo account's schema) with tally's made-up demo data: four months of rows, a trip, receipt items, balance checks and a rule. */
+/** Fill an empty database (the demo account's schema) with tally's made-up demo data: four months of rows, receipt items, balance checks and a rule. */
 import type { Db } from "./db/client";
 import { dbStore, load, write } from "./db/core";
 import { runStep } from "./pipeline";
 import { thingInsert, thingUpdate, thingsOf } from "./view";
 import { neonStore } from "./db/neon-store";
-import { DEMO_ACCOUNTS, DEMO_ANSWERS, demoGroups, demoSnapshots, demoTxns } from "./demo";
+import { DEMO_ACCOUNTS, DEMO_ANSWERS, demoSnapshots, demoTxns } from "./demo";
 import { demoReceipt } from "./receipts";
 
 export async function seedDemo(db: Db) {
@@ -12,9 +12,6 @@ export async function seedDemo(db: Db) {
   // The demo household's accounts come first: everything else is about them.
   for (const a of DEMO_ACCOUNTS) await store.accounts.save(a);
   await store.tell({ timeZone: "Europe/Berlin" });
-
-  const groupIds = new Map<string, string>();
-  for (const g of demoGroups()) groupIds.set(g.id, (await store.groups.create({ name: g.name, date: g.date, notes: g.notes })).id);
 
   const txns = demoTxns();
   await store.import(
@@ -46,7 +43,6 @@ export async function seedDemo(db: Db) {
     ...Object.entries(DEMO_ANSWERS).map(([answer, name]) => thingInsert({ type: "category", key: name, name, data: { answer } })),
   ]);
   const ids = new Map((await db.query("select id::text, external_id from facts where type = 'bank'")).map((r) => [r.external_id, r.id]));
-  for (const t of txns) if (t.group) await store.rows.update(ids.get(t.id)!, { group: groupIds.get(t.group)! });
 
   const match = await runStep(dbStore(db), "transfers", { from: "2026-01-01" });
   for (const s of demoSnapshots()) await store.balances.addSnapshot({ account: s.account, date: s.date, balance: s.balance, currency: s.currency, source: s.source, expected: s.expected, gap: s.gap, note: s.note });
@@ -58,5 +54,5 @@ export async function seedDemo(db: Db) {
   await store.receipts.save({ date: corner.date, ledgerRow: ids.get(corner.id)!, items: r.items.map(({ original: _o, ...i }) => i), replace: false, store: r.store, total: r.total, source: "demo" });
   await store.receipts.save({ date: "2026-11-28", ledgerRow: null, items: [{ item: "Train ticket Berlin–Hamburg", price: 23.9, discount: false, subCategory: "Travel" }], replace: false, store: "Railway (demo)", total: 23.9, note: "Train ticket", source: "demo" });
 
-  return { rows: txns.length, groups: groupIds.size, linkedPairs: match.linkedPairs };
+  return { rows: txns.length, linkedPairs: match.linkedPairs };
 }

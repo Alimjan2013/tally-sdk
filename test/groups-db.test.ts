@@ -3,7 +3,7 @@ import { testDb } from "./helpers/pglite";
 import { OWNER_ID } from "../src/core/db/client";
 import { addUser } from "../src/core/users";
 import {
-  addCost, addMember, addPayment, asGuest, createShareLink, deleteCost, GroupError, loadGroup, removeMember, resolveShare, revokeShareLinks, setMember, startGroup,
+  addCost, addMember, addPayment, asGuest, createShareLink, deleteCost, updateCost, GroupError, loadGroup, removeMember, resolveShare, revokeShareLinks, setMember, startGroup,
 } from "../src/core/db/groups";
 
 async function setup() {
@@ -82,11 +82,17 @@ describe("a shared event's costs", () => {
     let grp = await loadGroup(g, event);
     expect(grp.costs.find((c) => c.id === claim)!.waiting).toBe(true);
     expect(grp.balances.map((b) => b.net)).toEqual([19000, -5000, -14000]);
+    await updateCost(g, event, car, { title: "Rental car", cents: 9600 }, p2);
+    grp = await loadGroup(g, event);
+    expect(grp.costs.find((c) => c.id === car)).toMatchObject({ title: "Rental car", cents: 9600, paidBy: p2 });
+    expect(grp.balances.map((b) => b.net)).toEqual([18800, -4600, -14200]);
     await deleteCost(g, event, car, p2);
     grp = await loadGroup(g, event);
     expect(grp.costs).toHaveLength(2);
-    expect(grp.log.map((l) => l.action)).toEqual(["cost.delete", "cost.add", "cost.add", "cost.add", "member.add", "member.add", "member.add"]);
+    expect(grp.log.map((l) => l.action)).toEqual(["cost.delete", "cost.edit", "cost.add", "cost.add", "cost.add", "member.add", "member.add", "member.add"]);
     // Between friends a payment settles at once; to the owner it waits for the bank.
+    const friends = await addPayment(g, event, { from: p3, to: p2, cents: 500 }, p3);
+    expect((await loadGroup(g, event)).payments.find((p) => p.id === friends)!.waiting).toBe(false);
     await addMember(g, event, "Mika", p3);
     const pay = await addPayment(g, event, { from: p3, to: robin, cents: 1000 }, p3);
     grp = await loadGroup(g, event);

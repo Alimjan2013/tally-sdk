@@ -3,7 +3,7 @@ import { isJoint, type AccountDef } from "./accounts";
 import type { About } from "./rule-engine";
 import { PERSON, type Account, type Kind } from "./types";
 
-/** A ledger row as the dashboard and table see it (read back from Notion, or demo data). */
+/** A ledger row as the dashboard and table see it. */
 export interface Txn {
   id: string;
   date: string; // YYYY-MM-DD
@@ -23,7 +23,7 @@ export interface Txn {
   notes: string;
   /** Linked to the other side of an own-account transfer. */
   matched: boolean;
-  /** Group (trip, gift, shared bill) this row belongs to: Notion page id. */
+  /** Group (trip, gift, shared bill) this row belongs to: its id. */
   group?: string | null;
   /** Trip tag (trips table): the trip this row belongs to, whatever its date. */
   trip?: string | null;
@@ -40,11 +40,6 @@ export interface Txn {
 export const bankText = (t: { name: string; bankName?: string }) => t.bankName || t.name;
 
 /**
- * What you told tally about your categories (category things' data):
- * `apart` ones get their own line in every report (e.g. what a summer house costs) and are never subscriptions;
- * `everyday` ones (e.g. groceries) are never taken for subscriptions either.
- */
-/**
  * The categories tally files into on its own, when you said which (category thing data `answer`):
  *   gift      the Inbox's "Gift" (paid to someone close)          gift-in   "A gift to me"
  *   refund    "A refund from a shop"                               payback   the joint account paying one of you back
@@ -52,6 +47,11 @@ export const bankText = (t: { name: string; bankName?: string }) => t.bankName |
  * Without one, tally leaves the category for you to pick.
  */
 export type CategoryAnswer = "gift" | "gift-in" | "refund" | "payback" | "move" | "other-spend";
+/**
+ * What you told tally about your categories (category things' data):
+ * `apart` ones get their own line in every report (e.g. what a summer house costs) and are never subscriptions;
+ * `everyday` ones (e.g. groceries) are never taken for subscriptions either.
+ */
 export interface CategoryTags {
   apart: string[];
   everyday: string[];
@@ -379,7 +379,6 @@ export const atLeastHalf = <T>(list: T[], amountOf: (t: T) => number, price = Ma
 export interface RecurringFound {
   every: "month" | "year";
   merchant: string;
-  name: string;
   /** The bank's own text on the last payment. */
   lastName: string;
   amount: number;
@@ -473,7 +472,6 @@ function foundOf(merchant: string, list: Txn[], every: RecurringFound["every"]):
   return {
     every,
     merchant,
-    name: merchant.replace(/\b\w/g, (c) => c.toUpperCase()),
     lastName: last.name,
     amount: Math.abs(last.amountHome!),
     category: last.category,

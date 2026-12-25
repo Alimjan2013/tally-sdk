@@ -10,39 +10,11 @@ import type { Txn } from "../src/core/report";
 import type { LedgerRow } from "../src/core/types";
 import { testDb } from "./helpers/pglite";
 import { runStep } from "../src/core/pipeline";
+import { line, txn as aTxn } from "./helpers/rows";
 
-const txn = (id: string, date: string, amountHome: number, name: string, extra: Partial<Txn> = {}): Txn => ({
-  id,
-  date,
-  name,
-  account: "Business",
-  amountHome,
-  kind: "Spend",
-  category: null,
-  share: 1,
-  needsReview: false,
-  notes: "",
-  matched: false,
-  receiptItems: 0,
-  ...extra,
-});
+const txn = (id: string, date: string, amountHome: number, name: string, extra: Partial<Txn> = {}) => aTxn(id, date, amountHome, name, { account: "Business", receiptItems: 0, ...extra });
 
-const row = (importId: string, date: string, amount: number, name: string, extra: Partial<LedgerRow> = {}): LedgerRow => ({
-  importId,
-  account: "Everyday",
-  date,
-  name,
-  amount,
-  currency: "EUR",
-  amountHome: amount,
-  fee: 0,
-  bankType: "Card Payment",
-  kind: "Spend",
-  category: "Groceries",
-  share: 1,
-  needsReview: false,
-  ...extra,
-});
+const row = (importId: string, date: string, amount: number, name: string, extra: Partial<LedgerRow> = {}) => line(importId, date, amount, { name, ...extra });
 
 describe("receipt matching by score (#76)", () => {
   it("links the Phone Co invoice dated 11-14 to the charge on 11-19, not the same amount on the joint account", () => {

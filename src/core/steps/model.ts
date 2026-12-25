@@ -83,8 +83,7 @@ export interface ClassifyResult {
  * Files the open shop rows it can: first from your earlier rows, then by asking the model.
  * Rows it isn't sure about keep needing review, with the best guess saved as a suggestion.
  */
-export async function modelStep(l: Loaded, ctx: Pick<StepContext, "id" | "today"> & { ask?: Asker; threshold?: number }): Promise<{ summary: ClassifyResult; changes: Change[][] }> {
-  const threshold = ctx.threshold ?? AUTO_APPLY;
+export async function modelStep(l: Loaded, ctx: Pick<StepContext, "id" | "today"> & { ask?: Asker }): Promise<{ summary: ClassifyResult; changes: Change[][] }> {
   const open = l.rows.filter((t) => t.needsReview);
   // A receipt that arrived after the guess says what was bought: ask again with it (only just-linked ones).
   const lately = addDays(ctx.today, -2);
@@ -120,7 +119,7 @@ export async function modelStep(l: Loaded, ctx: Pick<StepContext, "id" | "today"
     if (h) history.set(t.id, h);
     const conf = h ? historyConfidence(h) : 0;
     // (A row asked again has a receipt, which says more than the shop's history.)
-    if (h && conf >= threshold && t.needsReview) {
+    if (h && conf >= AUTO_APPLY && t.needsReview) {
       changes.push(apply(l, t, { kind: h.kind, category: h.category, to: h.to ?? null }, "history", conf, `The last ${h.count} rows from ${merchantKey(bankText(t))} were ${h.category ?? h.to ?? h.kind}`, ctx.id()));
       out.byHistory++;
       continue;
@@ -157,7 +156,7 @@ export async function modelStep(l: Loaded, ctx: Pick<StepContext, "id" | "today"
           const asked = batch.find((x) => x.id === a.id)!;
           const group = alike.get(question(asked));
           for (const t of group?.[0] === asked ? group : [asked]) {
-            if (a.confidence >= threshold && (a.category || a.kind !== "Spend")) {
+            if (a.confidence >= AUTO_APPLY && (a.category || a.kind !== "Spend")) {
               changes.push(apply(l, t, { kind: a.kind, category: a.category, to: null }, "model", a.confidence, a.reason, ctx.id()));
               out.byModel++;
             } else {

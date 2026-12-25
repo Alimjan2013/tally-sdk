@@ -3,11 +3,10 @@
  * Each is a "rule" judgment on the merchant; the pipeline's rules step uses them (core/rules.ts
  * decideBankRow) so the same shop stops coming back to the Inbox every month.
  */
+import { KINDS } from "./ledger";
 import { merchantKey, sameMerchantKey } from "./report";
 import type { Kind } from "./types";
 import type { Judgment, Maker, SubjectType } from "./project";
-
-export const RULE_KINDS: Kind[] = ["Spend", "Earn", "Move"];
 
 export interface MerchantRule {
   id: string;
@@ -28,7 +27,7 @@ export function validateRule(body: any): Omit<MerchantRule, "id"> | string {
   if (body == null || typeof body !== "object") return "body must be a JSON object";
   const merchant = typeof body.merchant === "string" ? merchantKey(body.merchant) : "";
   if (!merchant || merchant.length > 80) return "merchant must be a shop name";
-  if (!RULE_KINDS.includes(body.kind)) return `kind must be one of ${RULE_KINDS.join(", ")}`;
+  if (!KINDS.includes(body.kind)) return `kind must be one of ${KINDS.join(", ")}`;
   const category = body.category ?? null;
   if (category !== null && (typeof category !== "string" || !category.trim() || category.length > 100 || category.includes(",")))
     return "category must be a short string without commas, or null";

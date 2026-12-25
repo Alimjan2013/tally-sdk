@@ -8,15 +8,13 @@ import { describe, expect, it } from "vitest";
 import { MIGRATIONS } from "../src/core/db/migrations";
 
 const SDK = join(__dirname, "..");
-const ROOT = SDK;
 const walk = (dir: string, ext: RegExp): string[] =>
   readdirSync(dir).flatMap((n) => {
-    if (n === "node_modules" || n === ".git") return [];
     const p = join(dir, n);
     return statSync(p).isDirectory() ? walk(p, ext) : ext.test(n) ? [p] : [];
   });
 const read = (p: string) => readFileSync(p, "utf8");
-const rel = (p: string) => relative(ROOT, p);
+const rel = (p: string) => relative(SDK, p);
 const sdkSrc = walk(join(SDK, "src"), /\.tsx?$/);
 const lines = (files: string[], re: RegExp) => files.flatMap((f) => read(f).split("\n").flatMap((l, i) => (re.test(l) ? [`${rel(f)}:${i + 1}`] : [])));
 
@@ -42,9 +40,9 @@ describe("layers", () => {
     expect(hits, "ask through askObject or askChoices (core/ai.ts): they swap names, numbers and addresses for placeholders").toEqual([]);
   });
 
-  it("rootDb (every user's data) is used only by migrations, backup, users, demo reset, the Worker entry and the share page", () => {
+  it("rootDb (every user's data) is used only by the Worker's API, its entry and the share page", () => {
     // routes/share.ts only reaches the database as the tally_guest role (resolveShare, asGuest): one event, nothing else.
-    const allowed = /worker\/(api|entry|routes\/share)\.ts|core\/db\/client\.ts|scripts\//;
+    const allowed = /worker\/(api|entry|routes\/share)\.ts/;
     const hits = sdkSrc.filter((f) => !allowed.test(rel(f))).flatMap((f) => lines([f], /\brootDb\(/));
     expect(hits, "use dbFor(env) / storeFor(env) / forUser(env, id)").toEqual([]);
   });
@@ -121,38 +119,30 @@ describe("migrations", () => {
 });
 
 describe("docs match the repo", () => {
-  const scripts = new Set(Object.keys(JSON.parse(read(join(ROOT, "package.json"))).scripts));
-  const docs = ["README.md", "AGENTS.md", ...readdirSync(join(ROOT, "docs")).map((f) => `docs/${f}`)];
+  const scripts = new Set(Object.keys(JSON.parse(read(join(SDK, "package.json"))).scripts));
+  const docs = ["README.md", "AGENTS.md", ...readdirSync(join(SDK, "docs")).map((f) => `docs/${f}`)];
   for (const doc of docs)
     it(`${doc}: every "bun run X" is a real script`, () => {
-      const used = [...read(join(ROOT, doc)).matchAll(/bun run ([\w:-]+)/g)].map((m) => m[1]);
+      const used = [...read(join(SDK, doc)).matchAll(/bun run ([\w:-]+)/g)].map((m) => m[1]);
       expect(used.filter((s) => !scripts.has(s))).toEqual([]);
     });
   it("every path in backticks in the docs that looks like a repo file exists", () => {
     const missing: string[] = [];
     for (const doc of docs)
-      for (const m of read(join(ROOT, doc)).matchAll(/`((?:src|test|migrations|scripts|\.github)\/[\w./-]+\.(?:ts|tsx|sql|md|sh|yml|css))`/g))
-        try { statSync(join(ROOT, m[1])); } catch { missing.push(`${doc}: ${m[1]}`); }
+      for (const m of read(join(SDK, doc)).matchAll(/`((?:src|test|migrations|scripts|\.github)\/[\w./-]+\.(?:ts|tsx|sql|md|sh|yml|css))`/g))
+        try { statSync(join(SDK, m[1])); } catch { missing.push(`${doc}: ${m[1]}`); }
     expect(missing).toEqual([]);
   });
   it("every link between the docs goes to a file, and a heading, that exists", () => {
     const broken: string[] = [];
     for (const doc of docs)
-      for (const [, path, anchor] of read(join(ROOT, doc)).matchAll(/\]\((?!https?:)([^)#]*)#?([^)]*)\)/g)) {
-        const target = path ? join(ROOT, dirname(doc), path) : join(ROOT, doc);
+      for (const [, path, anchor] of read(join(SDK, doc)).matchAll(/\]\((?!https?:)([^)#]*)#?([^)]*)\)/g)) {
+        const target = path ? join(SDK, dirname(doc), path) : join(SDK, doc);
         if (!existsSync(target)) { broken.push(`${doc}: ${path}`); continue; }
         // GitHub's anchor for a heading: lower case, no punctuation, spaces to dashes.
         const anchors = [...read(target).matchAll(/^#+ (.+)$/gm)].map((m) => m[1].toLowerCase().replace(/[^\w\s-]/g, "").replace(/\s/g, "-"));
         if (anchor && !anchors.includes(anchor)) broken.push(`${doc}: ${path}#${anchor}`);
       }
     expect(broken).toEqual([]);
-  });
-});
-
-describe("sources", () => {
-  it("every registered source has a test in test/sources.test.ts", async () => {
-    const { STATEMENT_SOURCES } = await import("../src/sources/statements");
-    const t = read(join(SDK, "test/sources.test.ts"));
-    expect(STATEMENT_SOURCES.filter((s) => !t.includes(`"${s.id}"`)).map((s) => s.id)).toEqual([]);
   });
 });

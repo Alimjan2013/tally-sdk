@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { validateRule, type MerchantRule } from "../../core/merchant-rules";
+import { validateRule } from "../../core/merchant-rules";
 import { st, type AppType } from "../context";
 import type { CategoryRole } from "../../core/ops/settings";
 import { route } from "../route";
@@ -8,9 +8,6 @@ import { view } from "../views";
 export const rulesRoutes = new Hono<AppType>();
 
 // ---------- Merchant rules ----------
-
-/** Rules for an import; an import still works (without them) if they can't be read. */
-export const importRules = async (c: any): Promise<MerchantRule[]> => await st(c).rules.list().catch(() => []);
 
 /** GET /api/rules -> the merchant rules applied at import. */
 rulesRoutes.get("/rules", async (c) => c.json(await view(st(c), "rules")));

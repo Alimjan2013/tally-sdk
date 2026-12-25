@@ -11,11 +11,12 @@ import { createTally, memoryStore } from "../src/index";
 import { testDb } from "./helpers/pglite";
 
 describe("bank sync", () => {
+  const line = (id: string, date: string) => ({ entry_reference: id, transaction_amount: { amount: "10", currency: "EUR" }, credit_debit_indicator: "DBIT", status: "BOOK", booking_date: date, creditor: { name: `Shop ${id}` } });
+
   it("asks for the same days again when the rows were not saved", async () => {
     const db = await testDb();
     await saveSession(db, { session_id: "s", aspsp: { name: "Business", country: "FI" }, accounts: [{ uid: "u1", currency: "EUR", name: "Main" }] } as any, null);
     await setAccountTargets(db, "u1", "Business", null);
-    const line = (id: string, date: string) => ({ entry_reference: id, transaction_amount: { amount: "10", currency: "EUR" }, credit_debit_indicator: "DBIT", status: "BOOK", booking_date: date, creditor: { name: `Shop ${id}` } });
     const all = [line("a", "2026-10-01"), line("b", "2026-12-01")];
     const asked: string[] = [];
     const eb: any = { balances: async () => [], transactions: async (_: string, from: string) => (asked.push(from), all.filter((x) => x.booking_date >= from)) };
@@ -36,7 +37,6 @@ describe("bank sync", () => {
     await store.tell({ accounts: [{ name: "Business" }] });
     await saveSession(db, { session_id: "s", aspsp: { name: "Business", country: "FI" }, accounts: [{ uid: "u1", currency: "EUR", name: "Main" }] } as any, null);
     await setAccountTargets(db, "u1", "Business", null);
-    const line = (id: string, date: string) => ({ entry_reference: id, transaction_amount: { amount: "10", currency: "EUR" }, credit_debit_indicator: "DBIT", status: "BOOK", booking_date: date, creditor: { name: `Shop ${id}` } });
     const eb: any = { balances: async () => [], transactions: async () => [line("a", "2026-12-01"), line("b", "2026-12-32")] };
     await syncBanks({ db, eb, saveBalances: async () => [], today: "2026-12-03", importRows: (rows) => ingest({ store }, rows) });
     expect((await store.rows.list()).map((r) => r.name)).toEqual(["Shop a"]);

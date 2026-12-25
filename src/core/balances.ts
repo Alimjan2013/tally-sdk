@@ -7,7 +7,7 @@
  * snapshot plus the ledger rows dated after it. When you calibrate, the gap between
  * what tally expected and the real number is saved with the snapshot.
  */
-import { r2 } from "./util";
+import { r2, daysBetween } from "./util";
 import type { Kind } from "./types";
 
 import { isOtherRevolutProduct } from "./parsers/revolut";
@@ -142,8 +142,6 @@ export interface BalanceSummary {
   ratesDate: string | null;
 }
 
-const days = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
-
 export function summarize(snaps: Snapshot[], rows: BalanceRow[], rates: Record<string, number>, ratesDate: string | null, today: string, defs: AccountDef[]): BalanceSummary {
   const accounts: AccountBalance[] = toBalanceAccounts(defs).map((a) => {
     const now = expectedAt(snaps, rows, a.key, today, defs, rates);
@@ -160,7 +158,7 @@ export function summarize(snaps: Snapshot[], rows: BalanceRow[], rates: Record<s
       mineHome: balanceHome === null ? null : r2(balanceHome * a.share),
       last: now?.base ?? null,
       since: { count: now?.count ?? 0, change: now?.change ?? 0 },
-      daysSinceSnapshot: now ? days(now.base.date, today) : null,
+      daysSinceSnapshot: now ? daysBetween(now.base.date, today) : null,
       history: snaps
         .filter((s) => s.account === a.key)
         .sort((x, y) => y.date.localeCompare(x.date) || y.created.localeCompare(x.created))
@@ -210,7 +208,6 @@ export interface StatementBalance {
 
 // ---------- Exchange rates ----------
 
-/** ECB reference rates (units per 1 EUR) via frankfurter.dev, cached for a few hours at the edge. */
 /**
  * Today's rates: units of each of your accounts' currencies per 1 of your home currency (`rates[home]` is 1).
  * With the rates service down, only your home currency has a rate (and `date` is null).

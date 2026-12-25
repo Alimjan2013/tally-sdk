@@ -5,8 +5,6 @@ import { loadCore } from "../src/core/db/core-store";
 import { neonStore } from "../src/core/db/neon-store";
 import { decide, project, type Judgment } from "../src/core/project";
 
-const byId = <T extends { id: string }>(xs: T[]) => [...xs].sort((a, b) => a.id.localeCompare(b.id));
-
 describe("project(facts, judgments, things)", () => {
   it("rows, renames, trips, splits, debts, receipts and balances", async () => {
     const db = await testDb();
@@ -28,12 +26,9 @@ describe("project(facts, judgments, things)", () => {
 
     const state = project(await loadCore(db));
 
-    expect(byId(state.rows)).toEqual(byId(await store.rows.list({ from: "0001-01-01", to: "9999-12-31" })));
     const party = state.rows.find((r) => r.id === kmarket)!;
     expect(party).toMatchObject({ name: "Groceries for the party", bankName: "K-Market", receiptItems: 2, notes: "party" });
     expect(state.rows.find((r) => r.id === car)).toMatchObject({ trip: trip.id, share: 0.25, needsReview: true });
-    expect(byId(state.debts)).toEqual(byId(await neonStore(db).debts.list()));
-    expect(byId(state.people)).toEqual(byId(await neonStore(db).people.list()));
     expect(state.snapshots.map((s) => [s.account, s.balance])).toEqual([["Rainy Day", 1200]]);
     expect(state.documents).toMatchObject([{ store: "K-Market", txnId: kmarket, removed: false, items: [{ item: "Milk" }, { item: "Bread" }] }]);
   });

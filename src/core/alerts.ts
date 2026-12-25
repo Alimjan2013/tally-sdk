@@ -13,7 +13,7 @@
  * alert for good; the same problem (same kind, subject and ref) doesn't come back.
  */
 import { DEFAULT_CURRENCY, formatMoney } from "./currency";
-import { r2 } from "./util";
+import { DAY, r2, addDays, daysBetween } from "./util";
 import type { Db } from "./db/client";
 import { cashNames, type AccountDef } from "./accounts";
 import { toBalanceAccounts, movements, type BalanceKey, type BalanceRow, type Snapshot } from "./balances";
@@ -43,10 +43,6 @@ export interface Alert extends Found {
   title: string;
   text: string;
 }
-
-const dayMs = 86_400_000;
-const days = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / dayMs);
-const shift = (d: string, n: number) => new Date(Date.parse(d) + n * dayMs).toISOString().slice(0, 10);
 
 /** Bank balances can lag the rows by a day (pending card payments), so only check balances this old. */
 export const SETTLE_DAYS = 2;
@@ -84,7 +80,7 @@ export function checkBalances(snapsIn: Snapshot[], rows: BalanceRow[], today: st
     // Gaps
     for (let i = 1; i < snaps.length; i++) {
       const s = snaps[i];
-      if (s.source !== "Statement" || s.date > shift(today, -SETTLE_DAYS) || s.date < shift(today, -GAP_WINDOW_DAYS)) continue;
+      if (s.source !== "Statement" || s.date > addDays(today, -SETTLE_DAYS) || s.date < addDays(today, -GAP_WINDOW_DAYS)) continue;
       const prev = snaps[i - 1];
       const mv = between(prev.date, s.date);
       const expected = r2(prev.balance + mv.sum);
@@ -111,7 +107,7 @@ export function checkBalances(snapsIn: Snapshot[], rows: BalanceRow[], today: st
       if (now < -1) out.push({ kind: "balance_negative", subject: a.key, ref: last.id, detail: { balance: now, from: last.date, fromBalance: last.balance, currency: a.currency } });
     }
     // Old
-    const age = last ? days(last.date, today) : null;
+    const age = last ? daysBetween(last.date, today) : null;
     if (age === null || age > STALE_DAYS) out.push({ kind: "balance_stale", subject: a.key, ref: last?.id ?? "none", detail: { last: last?.date ?? null, days: age, source: a.source } });
   }
   return out;
@@ -134,7 +130,7 @@ export function checkConnections(conns: ConnectionState[], now: Date): Found[] {
     if (c.lastError || c.status === "expired")
       out.push({ kind: "job_failed", subject: `Bank sync · ${c.bank}`, ref: c.id, detail: { error: c.lastError ?? "The consent ended.", expired: c.status === "expired", lastSyncAt: c.lastSyncAt } });
     if (c.status === "active" && c.validUntil) {
-      const left = Math.floor((Date.parse(c.validUntil) - now.getTime()) / dayMs);
+      const left = Math.floor((Date.parse(c.validUntil) - now.getTime()) / DAY);
       if (left <= 7) out.push({ kind: "bank_expiring", subject: c.bank, ref: `${c.id}|${c.validUntil.slice(0, 10)}`, detail: { validUntil: c.validUntil, days: Math.max(0, left) } });
     }
   }
@@ -173,7 +169,7 @@ export const UNSEEN_WINDOW_DAYS = 60;
  * Nothing is counted for it; this only asks. One alert per account and currency.
  */
 export function checkConversions(facts: Fact[], today: string, home = DEFAULT_CURRENCY): Found[] {
-  const since = shift(today, -UNSEEN_WINDOW_DAYS);
+  const since = addDays(today, -UNSEEN_WINDOW_DAYS);
   const seen = new Map<string, string>(); // account|currency -> last day with a line in that currency
   for (const f of facts) {
     const cur = (f.data.origCurrency ?? home).toUpperCase();
@@ -213,7 +209,7 @@ export interface MissingBill {
  * A source with one bill a month (`monthly`) is asked only for bills already made by the end of that month.
  */
 export function checkBills(accounts: AccountDef[], sourceOf: (id: string) => { label: string; monthly?: boolean } | undefined, today: string): Found[] {
-  const monthEnd = shift(`${today.slice(0, 7)}-01`, -1);
+  const monthEnd = addDays(`${today.slice(0, 7)}-01`, -1);
   return accounts.flatMap((a) => {
     if (!a.countsFrom || a.countsFrom > monthEnd) return [];
     const bills = [...new Set((a.covered ?? []).map((p) => p.source))].flatMap((id): MissingBill[] => {

@@ -15,8 +15,7 @@
  * repayment. Undo puts the row back as it was. An equal amount with no name, or far more than they owe, is
  * only suggested.
  */
-import { addDays } from "./util";
-import { r2 } from "./util";
+import { addDays, toCents as cents, r2 } from "./util";
 import { judge, judgeFields, type Loaded } from "./view";
 import { setRow } from "./row-change";
 import type { Change } from "./store";
@@ -59,8 +58,6 @@ export interface Balance {
   owes: number;
   entries: Debt[];
 }
-
-const cents = (n: number) => Math.round(n * 100);
 
 /** Everyone's balance with their entries (newest first). People with no entries are left out. */
 export function balances(people: Pick<Person, "id" | "name">[], debts: Debt[]): Balance[] {

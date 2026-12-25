@@ -3,7 +3,7 @@ import { matches } from "./rule-engine";
 import { isJoint, shareOf } from "./accounts";
 import { entriesOn } from "./debts";
 import { inSharedEvent } from "./steps/groups";
-import { toCents } from "./util";
+import { DAY, toCents } from "./util";
 import { bankText, isExpense, isProcessor, isSaving, isTransfer, merchantKey, sameMerchantKey, type Txn } from "./report";
 import type { Account, Kind } from "./types";
 import { knowFrom } from "./know";
@@ -40,14 +40,13 @@ export interface MatchResult {
   /** Transfers with no other side found that deserve a look. */
   unmatched: string[];
   /**
-   * Incoming ids that pair with a joint-account settlement (case b): you paid a shared
+   * Incoming ids that pair with a joint-account settlement: you paid a shared
    * purchase personally and took the money back from the joint account. The joint side
    * is already a 50% expense, so this side is a payback (Spend, money in), not a transfer.
    */
   paybacks: string[];
 }
 
-const DAY = 86_400_000;
 const days = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / DAY;
 
 /** Money out and the same money in, as the banks booked it: equal, or short by the fee taken from the sender. */

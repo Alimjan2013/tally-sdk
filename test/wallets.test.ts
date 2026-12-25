@@ -373,15 +373,17 @@ describe("bringing the account in", () => {
     expect((await load()).judgments).toHaveLength(judgments.length);
   });
 
+  /** One printed line of a PDF: its cells, left to right. */
+  const at = (y: number, cells: string[]) => cells.map((text, i) => ({ page: 1, x: 40 + i * 80, y, text }));
+
   it("a bank's own list: what the wallets' bills have is left out, and paying off a card is not spending", async () => {
     await send(alipay([A.meal]), "alipay");
-    const word = (y: number, cells: string[]) => cells.map((text, i) => ({ page: 1, x: 40 + i * 80, y, text }));
     const text = pdfWords([
-      ...word(20, ["招商银行交易流水"]), ...word(30, ["2026-01-01--2026-03-31"]), ...word(40, ["账号：6200000000001234"]),
-      ...word(60, ["记账日期", "货币", "交易金额", "联机余额", "交易摘要", "对手信息"]),
-      ...word(90, ["2026-01-05", "CNY", "-78.00", "922.00", "快捷支付", "支付宝-小面馆"]),
-      ...word(120, ["2026-01-20", "CNY", "-300.00", "622.00", "信用卡自动还款", "信用卡中心"]),
-      ...word(150, ["2026-01-21", "CNY", "-156.00", "466.00", "缴费", "某水务"]),
+      ...at(20, ["招商银行交易流水"]), ...at(30, ["2026-01-01--2026-03-31"]), ...at(40, ["账号：6200000000001234"]),
+      ...at(60, ["记账日期", "货币", "交易金额", "联机余额", "交易摘要", "对手信息"]),
+      ...at(90, ["2026-01-05", "CNY", "-78.00", "922.00", "快捷支付", "支付宝-小面馆"]),
+      ...at(120, ["2026-01-20", "CNY", "-300.00", "622.00", "信用卡自动还款", "信用卡中心"]),
+      ...at(150, ["2026-01-21", "CNY", "-156.00", "466.00", "缴费", "某水务"]),
     ]);
     const file = (await post("/import/preview", { files: [{ name: "a.pdf", text }] })).body.files[0];
     expect(file).toMatchObject({ bank: "cmb", total: 2, waits: true, cards: [{ name: "经支付宝", elsewhere: true, lines: 1 }] });
@@ -392,7 +394,6 @@ describe("bringing the account in", () => {
   });
 
   it("a payment on the wallet's bill and on the bank's list, under the shop's name, counts once, whichever came first", async () => {
-    const at = (y: number, cells: string[]) => cells.map((text, i) => ({ page: 1, x: 40 + i * 80, y, text }));
     const lines = [["2026-01-04", "780.00", "汇入汇款", "某网商银行"], ["2026-01-06", "-23.40", "快捷支付", "保险店"], ["2026-01-06", "-23.40", "快捷支付", "保险店"], ["2026-01-07", "-23.40", "快捷支付", "保险店"], ["2026-01-08", "-78.00", "快捷支付", "别的店"], ["2026-01-09", "3000.00", "基金快速赎回", "某基金管理有限公司"], ["2026-01-10", "8000.00", "信用卡E招贷", "Robin Example"], ["2026-01-21", "0.13", "账户结息", "应付利息"]];
     let balance = 0;
     const text = pdfWords([...at(20, ["招商银行交易流水"]), ...at(40, ["账号：6200000000001234"]), ...at(60, ["记账日期", "货币", "交易金额", "联机余额", "交易摘要", "对手信息"]), ...lines.flatMap(([d, a, sum, who], i) => at(90 + i * 30, [d!, "CNY", a!, (balance = Math.round((balance + Number(a)) * 100) / 100).toFixed(2), sum!, who!]))]);
@@ -429,7 +430,6 @@ describe("bringing the account in", () => {
   });
 
   it("bills that come in any order and overlap count each payment once", async () => {
-    const at = (y: number, cells: string[]) => cells.map((text, i) => ({ page: 1, x: 40 + i * 80, y, text }));
     const statement = (lines: string[][]) => pdfWords([...at(20, ["招商银行交易流水"]), ...at(40, ["账号：6200000000005678"]), ...at(60, ["记账日期", "货币", "交易金额", "联机余额", "交易摘要", "对手信息"]), ...lines.flatMap((l, i) => at(90 + i * 30, [l[0]!, "CNY", ...l.slice(1)]))]);
     const saved = [["2026-01-10", "-39.00", "961.00", "快捷支付", "水果店"], ["2026-01-12", "-39.00", "922.00", "快捷支付", "水果店"], ["2026-01-20", "-15.60", "906.40", "快捷支付", "书店"]];
     const card = bill("2026-01-18", [["消费", ["01/05", "01/06", "支付宝-小面馆", "78.00", "1234"], ["01/07", "01/08", "某商场", "156.00", "1234"]]], ["234.00", "0.00", "0.00", "234.00", "0.00", "0.00"]);

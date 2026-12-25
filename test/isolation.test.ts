@@ -106,7 +106,7 @@ describe("sign-ins", () => {
   it("a linked sign-in opens its user's data whatever its email says", async () => {
     expect((await post("/admin/logins", token, { login: "auth-second" })).status).toBe(400); // never the first user because someone left it out
     expect((await post("/admin/logins", token, { login: "auth-second", user: OWNER_ID, email: "Second@x.test" })).status).toBe(200);
-    expect(await findUser(h.db.root, "second@x.test")).toBe(OWNER_ID); // receipts mailed from it // the first user's other account
+    expect(await findUser(h.db.root, "second@x.test")).toBe(OWNER_ID); // the first user's other account, also for receipts mailed from it
     expect(((await (await get("/api/me", as("second"))).json()) as any).owner).toBe(true);
     await linkLogin(h.db.root, "auth-zed", bea);
     expect(((await (await get("/api/me", as("zed"))).json()) as any).owner).toBe(false);

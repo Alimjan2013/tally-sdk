@@ -28,7 +28,7 @@ export function recurringStep(l: Loaded, ctx: Pick<StepContext, "today">) {
     const cur = known.get(f.merchant);
     const was = cur?.data.recurring ?? {};
     const recurring = { ...was, every: f.every, amount: f.amount, amountSeen: was.amountSeen ?? f.amount, category: f.category, firstDate: was.firstDate ?? f.firstDate, lastDate: f.lastDate, nextDate: f.nextDate, hits: f.hits, status: was.status ?? "suggested" };
-    return [cur ? thingUpdate(cur.id, { data: { ...cur.data, recurring } }) : thingInsert({ type: "merchant", key: f.merchant, name: displayName(f.lastName) || f.name, data: { recurring } })];
+    return [cur ? thingUpdate(cur.id, { data: { ...cur.data, recurring } }) : thingInsert({ type: "merchant", key: f.merchant, name: displayName(f.lastName), data: { recurring } })];
   });
   return { summary: { found: found.length }, changes };
 }

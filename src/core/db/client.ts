@@ -3,6 +3,7 @@
  * and on PGlite (in tests and local scripts).
  */
 import { neon } from "@neondatabase/serverless";
+import { UUID } from "../util";
 
 export interface Statement {
   text: string;
@@ -23,8 +24,6 @@ export interface Db {
 export const OWNER_ID = "00000000-0000-4000-8000-000000000001";
 /** The demo account: made-up rows, open to anyone with ?demo=1, remade every night. */
 export const DEMO_ID = "00000000-0000-4000-8000-00000000de00";
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * The same database as one user sees it. Each query runs in a transaction that first sets

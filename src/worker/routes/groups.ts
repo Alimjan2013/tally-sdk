@@ -10,7 +10,7 @@ import {
 import { load } from "../../core/db/core";
 import { neonStore } from "../../core/db/neon-store";
 import type { Db } from "../../core/db/client";
-import { engineStore, UUID_RE, type AppType } from "../context";
+import { UUID_RE, type AppType, st } from "../context";
 import { route } from "../route";
 import { costBody, paymentBody } from "./share";
 
@@ -22,7 +22,7 @@ const ids = ["id", "mid", "cid", "pid"];
 
 /** The owner's Db, after checking the event is one of theirs (RLS keeps others' out). */
 async function ownerEvent(c: Context<AppType>, id: string): Promise<Db> {
-  const db = engineStore(c.env).db;
+  const db = st(c).db;
   const [t] = await db.query("select 1 from things where id = $1 and type = 'event'", [id]);
   if (!t) throw new GroupError("No such event.");
   return db;
@@ -110,8 +110,7 @@ route(groupRoutes, "patch", "/events/:id/members/:mid", {
     if (raw.left !== undefined && typeof raw.left !== "boolean") return "left must be true or false";
     return raw as { name?: string; personId?: string | null; left?: boolean };
   },
-}, async (c, input) => {
-  const id = c.req.param("id")!;
+}, async (c, input, id) => {
   const mid = c.req.param("mid")!;
   const db = await ownerEvent(c, id);
   if (input.personId && !(await neonStore(db).people.get(input.personId))) throw new GroupError("No such person.");
@@ -121,8 +120,7 @@ route(groupRoutes, "patch", "/events/:id/members/:mid", {
 });
 
 /** DELETE /api/events/:id/members/:mid -> only someone who took no part; anyone else can only leave. */
-route(groupRoutes, "delete", "/events/:id/members/:mid", { ids }, async (c) => {
-  const id = c.req.param("id")!;
+route(groupRoutes, "delete", "/events/:id/members/:mid", { ids }, async (c, _, id) => {
   await removeMember(await ownerEvent(c, id), id, c.req.param("mid")!);
   return { ok: true };
 });
@@ -156,8 +154,7 @@ route(groupRoutes, "post", "/events/:id/costs", {
  */
 for (const part of ["cost", "payment"] as const) {
   const param = part === "cost" ? "cid" : "pid";
-  route(groupRoutes, "put", `/events/:id/${part}s/:${param}/row`, { ids, body: factBody }, async (c, input) => {
-    const id = c.req.param("id")!;
+  route(groupRoutes, "put", `/events/:id/${part}s/:${param}/row`, { ids, body: factBody }, async (c, input, id) => {
     const xid = c.req.param(param)!;
     const db = await ownerEvent(c, id);
     const me = await ownerMember(db, id);
@@ -172,15 +169,13 @@ for (const part of ["cost", "payment"] as const) {
 }
 
 /** PATCH /api/events/:id/costs/:cid any of {title, cents, paidBy, split, date} */
-route(groupRoutes, "patch", "/events/:id/costs/:cid", { ids, body: costBody(false) }, async (c, input) => {
-  const id = c.req.param("id")!;
+route(groupRoutes, "patch", "/events/:id/costs/:cid", { ids, body: costBody(false) }, async (c, input, id) => {
   const db = await ownerEvent(c, id);
   await updateCost(db, id, c.req.param("cid")!, input, await ownerMember(db, id));
   return { ok: true, rows: await syncRows(db) };
 });
 
-route(groupRoutes, "delete", "/events/:id/costs/:cid", { ids }, async (c) => {
-  const id = c.req.param("id")!;
+route(groupRoutes, "delete", "/events/:id/costs/:cid", { ids }, async (c, _, id) => {
   const db = await ownerEvent(c, id);
   await deleteCost(db, id, c.req.param("cid")!, await ownerMember(db, id));
   return { ok: true, rows: await syncRows(db) };
@@ -193,8 +188,7 @@ route(groupRoutes, "post", "/events/:id/payments", { ids, body: paymentBody }, a
   return { id: pid, rows: await syncRows(db) };
 });
 
-route(groupRoutes, "delete", "/events/:id/payments/:pid", { ids }, async (c) => {
-  const id = c.req.param("id")!;
+route(groupRoutes, "delete", "/events/:id/payments/:pid", { ids }, async (c, _, id) => {
   const db = await ownerEvent(c, id);
   await deletePayment(db, id, c.req.param("pid")!, await ownerMember(db, id));
   return { ok: true, rows: await syncRows(db) };

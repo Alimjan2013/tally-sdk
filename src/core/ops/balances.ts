@@ -5,8 +5,7 @@ import { fetchRates, makeSnapshot, oldestBase, summarize, type BalanceRow, type 
 import { accountsFrom } from "../know";
 import type { Ledger } from "../view";
 import { bankNotesOf, judge, thingInsert } from "../view";
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+import { UUID } from "../util";
 
 /** What an account held at the end of a day. Only the account and the balance are needed. */
 export interface BalanceReading extends Partial<Omit<Snapshot, "id" | "created">> {

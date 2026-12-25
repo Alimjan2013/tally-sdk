@@ -1,11 +1,8 @@
-import { aiKey, askChoices } from "../../core/ai";
 import { Hono } from "hono";
-import { HTTPException } from "hono/http-exception";
-import { aiFor, checksNow, pipelineNow } from "../ingest";
+import { checksNow, pipelineNow } from "../ingest";
 import { JOB, listAlerts, recordJob, setAlertStatus } from "../../core/alerts";
-import { decisionsRequest, readChoice } from "../../core/engine/engine";
 import { WHOSE, type Whose } from "../../core/joint";
-import { engineStore, type AppType } from "../context";
+import { type AppType, st } from "../context";
 import { route } from "../route";
 import { view } from "../views";
 
@@ -22,7 +19,7 @@ export const inboxRoutes = new Hono<AppType>();
  *   auto:        what tally decided on its own lately (each can be undone)
  */
 inboxRoutes.get("/inbox", async (c) => {
-  const store = engineStore(c.env);
+  const store = st(c);
   const [saved, alerts] = await Promise.all([view(store, "inbox"), listAlerts(store.db).catch((e) => (console.error("alerts", e), []))]);
   return c.json({ alerts, ...saved });
 });
@@ -30,55 +27,36 @@ inboxRoutes.get("/inbox", async (c) => {
 // ---------- Alerts: balances that don't add up, jobs that failed ----------
 
 /** GET /api/alerts[?all=1] -> open alerts (newest first), or every alert. */
-route(inboxRoutes, "get", "/alerts", { ids: [] }, async (c) => ({ alerts: await listAlerts(engineStore(c.env).db, c.req.query("all") ? "all" : "open") }));
+route(inboxRoutes, "get", "/alerts", { ids: [] }, async (c) => ({ alerts: await listAlerts(st(c).db, c.req.query("all") ? "all" : "open") }));
 
 /** PATCH /api/alerts/:id {status: dismissed|open} -> "Seen it" (stays closed), or undo that. */
-route(inboxRoutes, "patch", "/alerts/:id", { body: (b) => (b?.status === "dismissed" || b?.status === "open" ? { status: b.status as "dismissed" | "open" } : "status must be dismissed or open") }, (c, { status }, id) => setAlertStatus(engineStore(c.env).db, id, status));
+route(inboxRoutes, "patch", "/alerts/:id", { body: (b) => (b?.status === "dismissed" || b?.status === "open" ? { status: b.status as "dismissed" | "open" } : "status must be dismissed or open") }, (c, { status }, id) => setAlertStatus(st(c).db, id, status));
 
 /** POST /api/checks/run -> the daily check now (balances, bank connections); returns the open alerts. */
 route(inboxRoutes, "post", "/checks/run", { ids: [] }, async (c) => {
-  const db = engineStore(c.env).db;
+  const db = st(c).db;
   await recordJob(db, JOB.check, () => checksNow(c.env));
   return { alerts: await listAlerts(db) };
 });
 
 /** POST /api/inbox/documents/:receiptId/link {rowId} -> this document belongs to that payment; `decision` undoes it. */
 route(inboxRoutes, "post", "/inbox/documents/:receiptId/link", { ids: [], body: (b) => ({ rowId: String(b?.rowId ?? "") }) }, async (c, { rowId }) => {
-  const { row, batch } = await engineStore(c.env).receipts.link(c.req.param("receiptId") ?? "", rowId);
+  const { row, batch } = await st(c).receipts.link(c.req.param("receiptId") ?? "", rowId);
   return { row, decision: batch };
 });
 
 /** POST /api/joint/:id {whose: me|partner|shared} -> whose cost this joint payment was; `batch` undoes it. */
-route(inboxRoutes, "post", "/joint/:id", { body: (b) => (WHOSE.includes(b?.whose) ? { whose: b.whose as Whose } : "whose must be shared, me or partner") }, (c, { whose }, id) => engineStore(c.env).joint.answer(id, whose));
+route(inboxRoutes, "post", "/joint/:id", { body: (b) => (WHOSE.includes(b?.whose) ? { whose: b.whose as Whose } : "whose must be shared, me or partner") }, (c, { whose }, id) => st(c).joint.answer(id, whose));
 
 /** POST /api/decisions/:id/undo -> puts back what an automatic decision changed; the row returns to the Inbox. */
-route(inboxRoutes, "post", "/decisions/:id/undo", {}, (c, _, id) => engineStore(c.env).decisions.undo(id));
+route(inboxRoutes, "post", "/decisions/:id/undo", {}, (c, _, id) => st(c).decisions.undo(id));
 
 /** PATCH /api/recurring/:id {status?: active|dismissed|suggested, seen?: true} -> track it, drop it, or note its new price. */
 route(inboxRoutes, "patch", "/recurring/:id", { body: (b) => b ?? {} }, async (c, body, id) => {
   const status = ["active", "dismissed", "suggested"].includes(body.status) ? body.status : null;
-  const r = await engineStore(c.env).recurring.set(id, { status: status ?? undefined, seen: !!body.seen }).catch(() => null);
-  if (!r) throw new HTTPException(404, { message: "not found" });
+  const r = await st(c).recurring.set(id, { status: status ?? undefined, seen: !!body.seen });
   return { ok: true, ...r };
 });
 
-/**
- * POST /api/engine/decisions-check -> asks the Decisions API about your 3 latest card payments and
- * returns its raw answer next to how tally reads it (no rows change). To check the model and key.
- */
-inboxRoutes.post("/engine/decisions-check", async (c) => {
-  const store = engineStore(c.env);
-  if (!aiKey(c.env) || !c.env.DECISIONS_MODEL) return c.json({ error: "AI_API_KEY or DECISIONS_MODEL is not set" }, 503);
-  const rows = (await store.rows.list({ from: new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10), to: new Date().toISOString().slice(0, 10) }))
-    .filter((r) => r.kind === "Spend" && (r.amountHome ?? 0) < 0 && r.category)
-    .slice(0, 3);
-  const move = (await store.know()).tags?.answers?.move;
-  const categories = [...new Set((await store.categories.list()).filter((x) => x !== move))];
-  const body = decisionsRequest(c.env.DECISIONS_MODEL, rows, categories, {}, new Map());
-  const { status, data: raw } = await askChoices({ ...aiFor(c.env), names: await store.people.names() }, body);
-  const answers: any[] = Array.isArray(raw?.answers) ? raw.answers : Object.values(raw?.answers ?? {});
-  return c.json({ status, rows: rows.map((r) => ({ id: r.id, name: r.name, category: r.category, read: readChoice(answers.find((a) => a?.name === r.id)) })), raw });
-});
-
 /** POST /api/engine/run -> run the whole pipeline now (rules, transfers, receipts, settle-up, model, recurring). */
-route(inboxRoutes, "post", "/engine/run", { ids: [] }, (c) => (engineStore(c.env), pipelineNow(c.env)));
+route(inboxRoutes, "post", "/engine/run", { ids: [] }, (c) => (st(c), pipelineNow(c.env)));

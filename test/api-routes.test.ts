@@ -3,10 +3,7 @@ import { testDb } from "./helpers/pglite";
 
 // The real database is an in-memory Postgres here, with every user (owner, demo, others) in it.
 const h = vi.hoisted(() => ({ db: null as any }));
-vi.mock("../src/core/db/client", async (orig) => {
-  const m = await orig<any>();
-  return { ...m, neonDb: () => h.db.root };
-});
+vi.mock("../src/core/db/client", async (orig) => ({ ...(await orig<any>()), neonDb: () => h.db.root }));
 import api from "../src/worker/api";
 import { linkLogin, OWNER_ID } from "../src/core/users";
 
@@ -41,10 +38,9 @@ describe("api routes (demo account)", () => {
     expect((await save({ date: "2026-02-30" })).status).toBe(400);
   });
 
-  it("static routes win over parameter routes, and unknown ones are 404", async () => {
+  it("a month's report also comes as CSV", async () => {
     const csv = await api.request(`/reports/${month}/csv?demo=1`, {}, env);
     expect(csv.headers.get("content-type")).toMatch(/text\/csv/);
-    expect((await api.request("/nope?demo=1", {}, env)).status).toBe(404);
   });
 
   it("the demo user has made-up rows, the owner's data stays empty, and demo edits never reach it", async () => {

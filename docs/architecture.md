@@ -25,8 +25,10 @@ Postgres                            src/core/db, schema in src/core/db/migration
 |---|---|
 | `src/spec` | the Source contract (`SourceV1`) every bank reader follows |
 | `src/sources` | `csv.ts` reads any bank's CSV with your column map; presets for Revolut, Wise and S-Pankki files, Alipay and WeChat Pay bills, and China Merchants Bank's PDFs |
-| `src/core` | `tally.ts` (createTally), `store.ts` (Change, Store, memoryStore), rules, ingest, pipeline, report and share math, balances, debts, trips, receipts |
-| `src/core/steps` | pipeline steps as pure functions, loaded core in, `{ summary, changes }` out: import, rules, receipts, groups, model, recurring (value in `fx.ts`, transfers in `match.ts`, settle in `debts.ts`); `row-change.ts` turns a row change into judgments |
+| `src/core` | `tally.ts` (createTally), `store.ts` (Change, Store, memoryStore), rules, ingest, pipeline, report and share math, balances, debts, trips, receipts; `row-change.ts` turns a row change into judgments |
+| `src/core/engine`, `src/core/parsers`, `src/core/bank` | what the model is asked and how receipts are scored; the bank files' formats; the bank API |
+| `src/core/places` | where money is: with you, outside, or with others |
+| `src/core/steps` | pipeline steps as pure functions, loaded core in, `{ summary, changes }` out: import, rules, receipts, groups, model, recurring (value in `fx.ts`, transfers in `match.ts`, settle in `debts.ts`) |
 | `src/core/ops` | what you can do with a tally besides the pipeline: rows and groups, receipts, balances, settings and rules, debts, decisions (monthly payments, learned rules, undo, Inbox suggestions). Each takes a `Ledger` (`load` + `write(changes)`) and `createTally` binds them all, so the Worker and a headless script call the same methods |
 | `src/core/db` | Postgres: `postgres-store.ts` (the Store over Postgres), `core.ts` (`load`, `write(db, changes)`, `dbStore`), `neon-store.ts` (the Worker's tally: `createTally` on `dbStore(db)` plus the db handle and AI receipt reading); plus the migrations (`migrations.ts`: `0000_schema` is the whole schema, later changes are new numbered keys), their runner and backup |
 | `src/worker` | `entry.ts` (createWorker: routes, email, cron), the Hono API (`api.ts` mounts one module per area in `routes/`), ingest wiring; sign-in is `src/auth.ts`, self-migrating schema |
@@ -34,8 +36,6 @@ Postgres                            src/core/db, schema in src/core/db/migration
 | `scripts` | `db-migrate.ts` and `seed-demo.ts`, run by hand with `DATABASE_URL` set |
 
 ## Reads and writes
-
-Hosted Postgres caps or bills the bytes it sends, and one user's core is a few MB, so writes and reads work differently.
 
 - **Writes** (import, an answer, the pipeline) need the whole core, because deciding looks at all of it, and apply changes. Hosted Postgres bills or caps the bytes it sends and a core is a few MB, so it is read whole once and after that only the rows written since are read (`loadSince` in `src/core/db/core-store.ts`; the counts are checked, and deleted rows mean a whole read).
 - **Reads** don't project the core again. `src/core/db/read-model.ts` saves the projected rows (`read_rows`) and the report (`read_state`) together with a *stamp* of the core they came from (row counts and newest times of facts, judgments and things). A read fetches the stamp first. The Worker that built the read side for that stamp answers from memory; another one reads the summary and the rows it wants; if the stamp moved (any writer, also a cron, the demo reset or hand-written SQL), it rebuilds once. `GET /api/month/:month` returns one month's rows plus every month's totals; `GET /api/ledger` reads a date range the same way and has an `ETag`: send it back in `If-None-Match` and an unchanged ledger is an empty 304.

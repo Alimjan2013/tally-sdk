@@ -6,7 +6,7 @@
  *   - a Neon row without one: a Notion page is made (a ledger row first reuses an unclaimed
  *     page with the same Import ID), and its id is saved back in notion_id;
  *   - removed items, archived snapshots and Notion pages no Neon row points at go to the trash.
- * Fields are compared the way copy-notion.ts reads them, so an unchanged row costs no write.
+ * Fields are compared with what Notion shows, so an unchanged row costs no write.
  * Writes stop at `maxWrites` (Worker subrequest limit); the next run carries on.
  */
 import type { Db } from "../../core/db/client";
@@ -37,7 +37,7 @@ export interface MirrorOptions {
 type Val = string | number | boolean | null;
 
 interface Field {
-  /** Value as Notion shows it now, read like copy-notion.ts does. */
+  /** Value as Notion shows it now. */
   read: (page: any) => Val;
   /** Value Neon has. */
   want: (row: any) => Val;
@@ -185,7 +185,7 @@ function tables(env: MirrorEnv): Table[] {
     select("Sub-category", "sub_category"),
     {
       props: ["Receipt ID"],
-      // copy-notion.ts made up an id for items that had none; read them back the same way.
+      // Items copied from Notion without an id got a made-up one; read them back the same way.
       read: (pg) => {
         const row = pg.properties["Ledger row"]?.relation?.[0]?.id;
         return plain(pg.properties["Receipt ID"]?.rich_text) || (row ? `notion-${row}` : `notion-${pg.id}`);
@@ -226,7 +226,6 @@ function tables(env: MirrorEnv): Table[] {
     return { op: "setFact", id, set: { data } };
   };
   const factId = (l: Loaded, id: string, notionId: string) => onFact(l, id, (d) => (d.notionId = notionId));
-  const n = (v: unknown) => (v == null ? null : Number(v));
 
   return [
     {
@@ -254,7 +253,7 @@ function tables(env: MirrorEnv): Table[] {
           const matched = l.current("fact", t.id, "transfer")?.value ?? null;
           return {
             id: t.id, notion_id: x.data.notionId ?? null, import_id: x.externalId, account: t.account, date: t.date, name: t.name, bank_text: t.bankName ?? null,
-            amount_eur: t.amountHome, orig_amount: t.origAmount, orig_currency: t.origCurrency, fee_eur: n(x.data.fee) ?? 0, bank_type: x.data.bankType ?? null,
+            amount_eur: t.amountHome, orig_amount: t.origAmount, orig_currency: t.origCurrency, fee_eur: num(x.data.fee) ?? 0, bank_type: x.data.bankType ?? null,
             kind: t.kind, category: t.category, share: t.share, needs_review: t.needsReview, notes: t.notes,
             group_notion: t.group ? groupNotion.get(t.group) ?? null : null, matched_id: matched, matched_notion: matched ? facts.get(matched)?.data.notionId ?? null : null, group_id: t.group,
           };
@@ -288,7 +287,7 @@ function tables(env: MirrorEnv): Table[] {
       rows: (l) =>
         l.core.facts
           .filter((x) => x.type === "balance")
-          .map((x) => ({ id: x.id, notion_id: x.data.notionId ?? null, account: x.account, date: x.date, balance: x.amount, currency: x.currency, source: x.source, expected: n(x.data.expected), gap: n(x.data.gap), note: x.data.note ?? "", archived: !!l.current("fact", x.id, "ignore")?.value })),
+          .map((x) => ({ id: x.id, notion_id: x.data.notionId ?? null, account: x.account, date: x.date, balance: x.amount, currency: x.currency, source: x.source, expected: num(x.data.expected), gap: num(x.data.gap), note: x.data.note ?? "", archived: !!l.current("fact", x.id, "ignore")?.value })),
       saveId: (l, row, id) => factId(l, row.id, id),
       fields: snapFields,
       gone: (r) => !!r.archived,
@@ -404,7 +403,6 @@ export async function mirrorToNotion(env: MirrorEnv, db: Db, opts: MirrorOptions
       }
 
       // 1. New rows: reuse a page with the same key, else make one (relations come in step 2).
-      const fresh: any[] = [];
       for (const row of rows) {
         if (row.notion_id || t.gone?.(row)) continue;
         const k = t.adoptKey?.row(row);
@@ -425,7 +423,6 @@ export async function mirrorToNotion(env: MirrorEnv, db: Db, opts: MirrorOptions
           r.created++;
           note(`new: ${row.date ?? ""} ${row.name ?? row.item ?? row.account ?? row.merchant ?? ""}`.trim());
           if (!dryRun) await saveId(row, made.id);
-          else fresh.push(row);
         } catch (e) {
           r.errors.push((e as Error).message);
         }

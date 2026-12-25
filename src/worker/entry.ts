@@ -22,12 +22,11 @@ import { runStep } from "../core/pipeline";
 import { monthlyReportCron, recordNetWorth } from "../core/db/reports";
 import { buildReply, isForwardingConfirmation, parseEmail, plain, replyText, senderAllowed, type EmailEnv } from "../core/email";
 import { trySaveFiles } from "../core/files";
-import { daysBefore } from "../core/importer";
-import { BANKS, parseStatement, type Bank } from "../core/parsers/index";
+import { daysBefore } from "../core/util";
 import { parseSharedBy } from "../core/steps/receipts";
 import { dbFor, forUser, rootDb, storeFor, usesStore } from "../core/store-env";
 import { activeUsers, addUser, findUser, linkLogin, OWNER_ID } from "../core/users";
-import { getSource } from "../sources/index";
+import { getSource, SOURCES } from "../sources/index";
 import { warm } from "./views";
 
 export type WorkerEnv = Env & EmailEnv & {
@@ -70,7 +69,7 @@ export function createWorker(opts: WorkerOptions = {}) {
 
   app.use("*", async (c, next) => { await ensureSchema(c.env); await next(); });
 
-  const health = (c: any) => c.json({ ok: true, service: "tally", banks: BANKS });
+  const health = (c: any) => c.json({ ok: true, service: "tally", banks: SOURCES.map((x) => x.id) });
   app.get("/", health);
   app.get("/health", health);
 
@@ -99,13 +98,14 @@ export function createWorker(opts: WorkerOptions = {}) {
    * Body: the statement CSV as text. For Wise, send each currency file separately.
    */
   app.post("/import/:bank", async (c) => {
-    let bank = c.req.param("bank") as Bank;
+    let bank = c.req.param("bank");
     if (bank === "revolut" && c.req.query("account") === "joint") bank = "revolut-joint";
-    if (!BANKS.includes(bank)) return c.json({ error: `unknown bank, use one of ${BANKS.join(", ")}` }, 400);
+    const source = getSource(bank);
+    if (!source) return c.json({ error: `unknown bank, use one of ${SOURCES.map((x) => x.id).join(", ")}` }, 400);
     // A wallet's bill needs answers first (which cards are already here), and its account has to wait.
     if (getSource(bank)?.currency) return c.json({ error: "use /api/import/preview and /api/import/statement for this one" }, 400);
     const csv = await c.req.text();
-    return c.json(await importRaw(c.env, parseStatement(bank, csv), getSource(bank)?.doBalances?.(csv) ?? [], !!c.req.query("dryRun")));
+    return c.json(await importRaw(c.env, source.doParse(csv), source.doBalances?.(csv) ?? [], !!c.req.query("dryRun")));
   });
 
   /**

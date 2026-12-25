@@ -43,7 +43,6 @@ export interface LedgerRow {
   byRule?: boolean;
 }
 
-/** A parsed row before classification. */
 /**
  * A bank line as a source reads it. `amountHome` (the value in your home currency) is only for a bank that
  * gives one itself; leave it out and tally takes `amount` when `currency` is your home currency, else works

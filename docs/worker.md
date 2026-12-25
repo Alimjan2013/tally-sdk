@@ -41,7 +41,7 @@ export default createWorker({
 | `SHARE_ORIGINS`, `SHARE_SCANS_PER_DAY` | the shared-event page's host; receipt scans a day for all links of one owner (30) |
 | `BACKUPS` | an R2 bucket for backups and receipt files |
 
-Bank sync also needs `EB_APP_ID` and `EB_PRIVATE_KEY` from Enable Banking. `src/worker/context.ts` lists every setting.
+Bank sync also needs `EB_APP_ID` and `EB_PRIVATE_KEY` from Enable Banking. `WorkerEnv` in `src/worker/entry.ts` lists every setting.
 
 ## Sign-in
 

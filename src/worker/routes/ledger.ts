@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { ledgerStamp, readLedger, readMonth } from "../../core/db/read-model";
 import { validateGroup } from "../../core/groups";
 import { KINDS, validatePatch } from "../../core/ledger";
+import { addMonths, monthEnd } from "../../core/monthly-report";
 import { MONTH, st, type AppType } from "../context";
 import { route } from "../route";
 import { view } from "../views";
@@ -10,14 +11,8 @@ export const ledgerRoutes = new Hono<AppType>();
 
 async function range(today: () => Promise<string>, from?: string, to?: string) {
   const toM = to && MONTH.test(to) ? to : (await today()).slice(0, 7);
-  let fromM = from && MONTH.test(from) ? from : "";
-  if (!fromM) {
-    const d = new Date(Date.UTC(Number(toM.slice(0, 4)), Number(toM.slice(5)) - 1 - 5, 1)); // last 6 months
-    fromM = d.toISOString().slice(0, 7);
-  }
-  const [y, m] = toM.split("-").map(Number);
-  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  return { from: `${fromM}-01`, to: `${toM}-${String(lastDay).padStart(2, "0")}` };
+  const fromM = from && MONTH.test(from) ? from : addMonths(toM, -5); // the last 6 months
+  return { from: `${fromM}-01`, to: monthEnd(toM) };
 }
 
 /**
@@ -50,7 +45,6 @@ ledgerRoutes.get("/month/:month", async (c) => {
 
 /** PATCH /api/transactions/:id  body: { kind?, category?, needsReview?, share? } */
 route(ledgerRoutes, "patch", "/transactions/:id", { body: validatePatch }, async (c, patch, id) => {
-  if (patch.group && !st(c).isId(patch.group)) throw new Error("bad group id");
   const row = await st(c).rows.update(id, patch);
   // Filed the same merchant the same way twice: tally makes it a rule (shown with Undo).
   let learned = null;

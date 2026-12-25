@@ -32,7 +32,6 @@ export function classified(r: RawRow, dec: Decision, know: Know): LedgerRow {
   };
 }
 
-/** A bank fact as the rules read it: what the bank said, before anything was decided about it. */
 /** A bank fact as a raw row; `eur` is its EUR value when the bank gave none (a judgment, core/fx.ts). */
 export function rawOf(f: Fact, eur?: number | null): RawRow {
   return {

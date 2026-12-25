@@ -1,9 +1,8 @@
 import { Hono } from "hono";
-import { BANKS, parseStatement, type Bank } from "../../core/parsers";
-import { getSource } from "../../sources";
+import { detectSource, getSource } from "../../sources";
 import type { AccountDef } from "../../core/accounts";
 import type { Core } from "../../core/project";
-import { detectBank, previewLines } from "../../core/importer";
+import { previewLines } from "../../core/importer";
 import { knowFrom } from "../../core/know";
 import { seemsForeignCard } from "../../core/parsers/wallets";
 import { viaWallet } from "../../core/parsers/cmb";
@@ -14,16 +13,15 @@ import { ingestRows, linkImported } from "../../core/ingest";
 import { billsNow, ingestDeps } from "../ingest";
 import { st, type AppType } from "../context";
 import { route } from "../route";
-import { importRules } from "./rules";
 
 export const importsRoutes = new Hono<AppType>();
 
-// ---------- Bank statement import (the Import page) ----------
+// ---------- string statement import (the Import page) ----------
 
 const MAX_CSV = 2_000_000;
 const MAX_FILES = 20;
 /** `elsewhere`: for each card a wallet's bill names, whether that card's own lines are already in tally (then they are left out). */
-type ImportFile = { name: string; text: string; bank?: Bank; elsewhere?: Record<string, boolean>; days?: Days };
+type ImportFile = { name: string; text: string; bank?: string; elsewhere?: Record<string, boolean>; days?: Days };
 interface Days {
   from: string;
   to: string;
@@ -37,7 +35,7 @@ function readFiles(body: any): ImportFile[] | string {
   for (const f of files) {
     if (typeof f?.text !== "string" || typeof f?.name !== "string") return "each file needs a name and text";
     if (f.text.length > MAX_CSV) return `${f.name} is too big`;
-    if (f.bank !== undefined && !BANKS.includes(f.bank)) return `unknown bank ${f.bank}`;
+    if (f.bank !== undefined && !getSource(f.bank)) return `unknown bank ${f.bank}`;
     const e = f.elsewhere;
     if (e !== undefined && (e === null || typeof e !== "object" || Array.isArray(e) || Object.values(e).some((v) => typeof v !== "boolean"))) return "elsewhere must say true or false for each card";
     const d = f.days;
@@ -48,15 +46,15 @@ function readFiles(body: any): ImportFile[] | string {
 }
 
 /** Where a source's lines go here: its own account (accountFor), or the one of its name. */
-const accountOfSource = (core: Core, bank: Bank | null) => {
+const accountOfSource = (core: Core, bank: string | null) => {
   const s = bank ? getSource(bank) : undefined;
   return s?.currency ? accountFor(core, s.account, s.currency) : s?.account;
 };
 
 /** A file's lines, less the ones a card already in tally paid, and the cards it names with what was decided about each. */
-function linesOf(f: ImportFile & { bank: Bank }, accounts: AccountDef[], account: string | undefined) {
+function linesOf(f: ImportFile & { bank: string }, accounts: AccountDef[], account: string | undefined) {
   const { account: named, currency } = getSource(f.bank)!;
-  const all = parseStatement(f.bank, f.text).map((r) => (currency && account && r.account === named ? { ...r, account } : r));
+  const all = getSource(f.bank)!.doParse(f.text).map((r) => (currency && account && r.account === named ? { ...r, account } : r));
   const saved = accounts.find((a) => a.name === account)?.elsewhere ?? {};
   const cards = new Map<string, { name: string; lines: number; amount: number; elsewhere: boolean }>();
   for (const r of all) {
@@ -73,7 +71,7 @@ function linesOf(f: ImportFile & { bank: Bank }, accounts: AccountDef[], account
 }
 
 /** What you told tally, as it will be once these files' own accounts are there: the preview decides like the import. */
-async function knowFor(core: Core, banks: Bank[]) {
+async function knowFor(core: Core, banks: string[]) {
   let now = core;
   for (const bank of banks) {
     const { currency } = getSource(bank)!;
@@ -96,10 +94,10 @@ async function knowFor(core: Core, banks: Bank[]) {
  */
 route(importsRoutes, "post", "/import/preview", { ids: [], body: readFiles }, async (c, files) => {
   const told = await st(c).know();
-  const banks = files.map((f) => f.bank ?? detectBank(f.name, f.text, told));
+  const banks = files.map((f) => f.bank ?? detectSource(f.name, f.text, told)?.id ?? null);
   const core = await st(c).store.load();
   const know = await knowFor(core, banks.filter((b) => b !== null));
-  const rules = await importRules(c);
+  const rules = await st(c).rules.list();
   const today = await st(c).today();
   const missing = [...new Set(banks)].flatMap((id) => {
     const source = id && getSource(id);

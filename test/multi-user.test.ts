@@ -8,7 +8,7 @@ import { addUser, findUser, prepareDemo, userForLogin } from "../src/core/users"
 /** Tables that hold no user's data. */
 const SHARED = ["users", "user_logins", "schema_migrations"];
 
-describe("every data table belongs to a user (migration 0008_users)", () => {
+describe("every data table belongs to a user", () => {
   it("has owner_id, row-level security and the owner_only policy, and tally_user may use it", async () => {
     const { root } = await testDb();
     const tables = (await root.query("select tablename from pg_tables where schemaname = 'public' order by 1")).map((r) => r.tablename as string).filter((t) => !SHARED.includes(t));

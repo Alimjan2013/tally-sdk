@@ -6,6 +6,7 @@
 import type { Db } from "./client";
 import type { GroupsIO } from "../store";
 import { costParts, groupBalances, settlePlan, type GroupCost, type GroupPayment, type GroupSplit, type MemberBalance, type Transfer } from "../group-split";
+import { UUID } from "../util";
 
 export interface GroupMember {
   id: string;
@@ -51,8 +52,6 @@ export interface Group {
   plan: Transfer[];
   log: GroupLogEntry[];
 }
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The database as a guest with a share link sees it: one event of one owner, through the tally_guest role. */
 export function asGuest(db: Db, ownerId: string, eventId: string): Db {

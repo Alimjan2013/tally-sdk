@@ -21,7 +21,7 @@
  */
 import { costParts, ownerRows, type GroupCost } from "../group-split";
 import type { Group, GroupCostRow, GroupMember, GroupPaymentRow } from "../db/groups";
-import { addDays } from "../util";
+import { addDays, toCents as cents } from "../util";
 import { judge, undoJudgment, type Loaded } from "../view";
 import { setRow, swapEvent } from "../row-change";
 import type { Change } from "../store";
@@ -54,7 +54,6 @@ export interface SharedRef { event: string; part: "cost" | "payment" | "question
 /** Is this row a cost or a payment of a shared event? A question about money in is not yet either. */
 export const inSharedEvent = (l: Loaded, txnId: string) => ["cost", "payment"].includes(l.current("fact", txnId, "shared")?.value?.part);
 
-const cents = (n: number) => Math.round(n * 100);
 const LOOK_BACK = 150;
 
 export function groupsStep(l: Loaded, groups: GroupState[], ctx: Pick<StepContext, "id" | "today">): { summary: GroupStepResult; links: GroupLink[]; created: NewGroupPayment[]; changes: Change[][] } {

@@ -56,7 +56,6 @@ export interface ParsedEmail {
   messageId?: string;
   /** The email's own References header (a reply must repeat it, then add messageId). */
   references?: string;
-  date?: string;
   doc: DocInput;
   /** Attachments left out (too big, or a kind the reader can't use). */
   skipped: string[];
@@ -91,7 +90,6 @@ export async function parseEmail(raw: ArrayBuffer | string): Promise<ParsedEmail
     from,
     messageId: mail.messageId,
     references: mail.references,
-    date: mail.date,
     doc: { text: `Subject: ${subject}\nFrom: ${from}${mail.date ? `\nSent: ${mail.date}` : ""}\n\n${body}`, photos, pdfs },
     skipped,
   };
@@ -105,11 +103,11 @@ export function replyText(result: { status: string; message: string }, skipped: 
   return lines.join("\n");
 }
 
-/** A minimal RFC 5322 reply (Cloudflare's message.reply needs the raw message). */
 /** References for a reply: the original's References, then its Message-ID (Cloudflare checks this). */
 export const replyReferences = (references: string | undefined, messageId: string | undefined) =>
   [...(references ?? "").split(/\s+/), messageId ?? ""].filter(Boolean).filter((id, i, all) => all.indexOf(id) === i).join(" ");
 
+/** A minimal RFC 5322 reply (Cloudflare's message.reply needs the raw message). */
 export function buildReply(opts: { from: string; to: string; subject: string; inReplyTo?: string; references?: string; text: string; now?: Date }): string {
   const subject = /^re:/i.test(opts.subject) ? opts.subject : `Re: ${opts.subject || "your receipt"}`;
   const domain = opts.from.split("@")[1] ?? "tally";
