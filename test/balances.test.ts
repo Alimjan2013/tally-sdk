@@ -142,5 +142,6 @@ describe("summary and input", () => {
     expect(validateCalibrate({ account: "Nope", balance: 1 }, "2026-11-29", ACC)).toMatch(/account/);
     expect(validateCalibrate({ account: "Index Funds", balance: "1" }, "2026-11-29", ACC)).toMatch(/balance/);
     expect(validateCalibrate({ account: "Index Funds", balance: 1, date: "2026-12-01" }, "2026-11-29", ACC)).toMatch(/future/);
+    expect(validateCalibrate({ account: "Index Funds", balance: 1, date: "2026-02-31" }, "2026-11-29", ACC)).toMatch(/a day that exists/);
   });
 });

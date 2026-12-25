@@ -100,6 +100,7 @@ describe("receipt email", () => {
     expect(r).toContain("To: robin@example.com");
     expect(r).toContain("\r\n\r\nLinked.\r\n— tally");
     expect(htmlToText("<p>a&amp;b</p><br>c")).toBe("a&b\nc");
+    expect(htmlToText("&#128512;&#99999999;")).toBe("😀");
   });
 });
 

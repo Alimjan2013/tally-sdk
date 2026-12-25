@@ -9,8 +9,8 @@ export const sourcesAccountsRoutes = new Hono<AppType>();
 
 // ---------- Sources ----------
 
-/** GET /api/sources -> the bank file formats tally reads, and what each can do (capabilities). */
-sourcesAccountsRoutes.get("/sources", (c) => c.json({ sources: SOURCES.map(({ id, label, account, capabilities, specificationVersion }) => ({ id, label, account, capabilities, specificationVersion })) }));
+/** GET /api/sources -> the bank file formats tally reads. */
+sourcesAccountsRoutes.get("/sources", (c) => c.json({ sources: SOURCES.map(({ id, label, account }) => ({ id, label, account })) }));
 
 // ---------- Accounts ----------
 

@@ -196,9 +196,9 @@ export interface MatchOptions {
 export function findCandidates(rows: Txn[], date: string, total: number | null, limit = 8, m: MatchOptions = {}): Candidate[] {
   const t = Date.parse(date);
   const foreign = !!m.currency && m.currency !== (m.home ?? "EUR");
-  const est = total == null ? null : foreign ? (m.rate ? total * m.rate : null) : total;
   const incoming = m.incoming ?? (total != null && total < 0);
   if (total != null) total = Math.abs(total);
+  const est = total == null ? null : foreign ? (m.rate ? total * m.rate : null) : total;
   const scored = rows
     .filter((r) => r.amountHome != null && (incoming ? r.amountHome > 0 : r.amountHome < 0))
     .filter((r) => !isExchange(r) && (m.anyKind || !(isTransfer(r) || isSaving(r))))

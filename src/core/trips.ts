@@ -28,8 +28,6 @@ export interface Trip {
 export interface TripSummary extends Trip {
   /** Everything the trip's costs paid, before anyone's share. Positive. */
   total: number;
-  /** Your part of those costs (each row's share). Positive. */
-  myShare: number;
   /** Your part minus refunds tagged to the trip: what the trip costs you. Positive. */
   netCost: number;
   /** Your part by category (what was bought), largest first. */
@@ -62,7 +60,6 @@ export function summarizeTrip(trip: Trip, rows: Txn[], debts: Debt[], people: Pi
   return {
     ...trip,
     total: r2(total),
-    myShare: r2(mine),
     netCost: r2(mine - back),
     byCategory: [...by].map(([category, amount]) => ({ category, amount: r2(amount) })).filter((c) => c.amount).sort((a, b) => b.amount - a.amount),
     parts: partsFor(new Set(rows.map((r) => r.id)), debts, people),
@@ -116,7 +113,7 @@ export const updateTrip = trip.update;
 /** Deletes the trip; its rows just lose the tag (nothing else about them changes). */
 export async function deleteTrip(io: Ledger, id: string) {
   const l = await io.load();
-  if (!l.things.some((t) => t.id === id && t.type === "event")) throw new Error("No such trip.");
+  if (!l.things.some((t) => t.id === id && t.type === "event" && t.data.kind === "trip")) throw new Error("No such trip.");
   const rows = l.rows.filter((t) => t.trip === id);
   await io.write([...rows.flatMap((t) => setRow(l, t, { events: swapEvent(l, l.current("fact", t.id, "events")?.value ?? [], "trip", null) }, "you")), { op: "removeThing", id }]);
   return { rows: rows.length };

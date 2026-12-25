@@ -26,6 +26,15 @@ describe("Wise", () => {
     expect(classify({ ...raw, name: "BALANCE-1000000001 Converted 400.00 EUR to 3,000.00 DKK", amount: 3000, currency: "DKK", amountHome: null, bankType: "IN" }, profile)).toMatchObject({ kind: "Move", to: "Wise" });
   });
 
+  it("keeps euros that came in from another currency, as an exchange", () => {
+    const [head] = load("wise-eur.csv").split("\n");
+    const cols = head!.split(",").map((c) => c.replace(/"/g, "").trim());
+    const line = (v: Record<string, string>) => cols.map((c) => v[c] ?? "").join(",");
+    const got = parseWise([head, line({ "TransferWise ID": "BALANCE-9", Date: "22-11-2026", Amount: "134.00", Currency: "EUR", "Transaction Details Type": "CONVERSION", "Transaction Type": "CREDIT", Description: "Converted 1000.00 DKK to 134.00 EUR", "Total fees": "0.50" })].join("\n"));
+    expect(got).toHaveLength(1);
+    expect(classify(got[0]!, profile)).toMatchObject({ kind: "Move", to: "Wise", amountHome: 134 });
+  });
+
   it("handles top-ups, card payments and cashback", () => {
     expect(find("Received money").kind).toBe("Move");
     expect(find("Book Corner")).toMatchObject({ kind: "Spend", category: "Shopping", needsReview: false });
@@ -38,6 +47,12 @@ describe("S-Pankki", () => {
     expect(parseAmount("-1 250,00 €")).toBe(-1250);
     expect(parseAmount("+2 345,60 €")).toBe(2345.6);
     expect(parseAmount("-21.40")).toBe(-21.40);
+    expect(parseAmount("-1.250,00")).toBe(-1250);
+    expect(parseAmount("1,250.00")).toBe(1250);
+  });
+
+  it("skips a line without a date, like a total", () => {
+    expect(parseSPankki("Date,Description,Amount\n20.11.2026,Shop,-5\nTotal,,-5").map((r) => r.date)).toEqual(["2026-11-20"]);
   });
 
   const rows = parseSPankki(load("spankki.csv")).map((r) => classify(r, profile));

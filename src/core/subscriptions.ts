@@ -87,8 +87,6 @@ export interface SubscriptionSummary {
   /** Still charging (not quiet). */
   monthlyTotal: number;
   yearlyTotal: number;
-  /** Confirmed ones only (status active). */
-  confirmedMonthly: number;
   /** Next 60 days. */
   upcoming: UpcomingCharge[];
   quiet: Subscription[];
@@ -134,10 +132,19 @@ export function priceChangesOf(charges: Charge[]): PriceChange[] {
 /** First expected charge on or after `today`, stepping monthly from the last one. */
 export function nextChargeFrom(last: string, today: string, every: "month" | "year" = "month") {
   const [months, late] = every === "year" ? [12, 30] : [1, 7];
-  let d = addMonth(last, months);
+  // Counted from the last charge each time: stepping from a day that February cut short would stay on the 28th.
+  let n = 1;
   // A charge a few days late is still due, not skipped: keep it until a week has passed (a month, for a yearly one).
-  while (daysBetween(d, today) > late) d = addMonth(d, months);
-  return d;
+  while (daysBetween(addMonth(last, n * months), today) > late) n++;
+  return addMonth(last, n * months);
+}
+
+/** The charge after the one expected on `d`. */
+function nextAfter(last: string, d: string, every: "month" | "year") {
+  const months = every === "year" ? 12 : 1;
+  let n = 1;
+  while (addMonth(last, n * months) <= d) n++;
+  return addMonth(last, n * months);
 }
 
 export function buildSubscription(r: RecurringLike, all: Txn[], today: string, tags: CategoryTags = NO_TAGS): Subscription | null {
@@ -220,7 +227,7 @@ export function summarizeSubscriptions(recurring: RecurringLike[], rows: Txn[], 
   const horizon = new Date(Date.parse(today) + days * DAY).toISOString().slice(0, 10);
   const upcoming: UpcomingCharge[] = [];
   for (const s of live) {
-    for (let d = s.nextDate; d && d <= horizon; d = addMonth(d, s.every === "year" ? 12 : 1)) upcoming.push({ date: d, id: s.id, name: s.name, amount: s.charge, status: s.status });
+    for (let d = s.nextDate; d && d <= horizon; d = nextAfter(s.lastDate!, d, s.every)) upcoming.push({ date: d, id: s.id, name: s.name, amount: s.charge, status: s.status });
   }
   upcoming.sort((a, b) => a.date.localeCompare(b.date) || b.amount - a.amount);
   const yearAgo = addMonth(today, -12);
@@ -233,7 +240,6 @@ export function summarizeSubscriptions(recurring: RecurringLike[], rows: Txn[], 
     items,
     monthlyTotal: sum(live),
     yearlyTotal: sum(live, "yearly"),
-    confirmedMonthly: sum(live.filter((s) => s.status === "active")),
     upcoming,
     quiet: items.filter((s) => s.quiet),
     priceChanges,

@@ -15,21 +15,16 @@ import { setRow } from "../row-change";
 import { pickRow, scoreRows, type DocKind, type MatchDoc, type ScoredRow } from "../engine/receipt-match";
 import type { StepContext } from "./context";
 import { r2 } from "../util";
+import { ratesBetween } from "../rates";
 
 export const itemsSum = (items: { price: number }[]) => r2(items.reduce((s, i) => s + i.price, 0));
 
-/** Units of your home currency per 1 unit of `currency` on `date` (ECB rates via frankfurter.app), or null if unknown. */
+/** Units of your home currency per 1 unit of `currency` on `date` (ECB, see rates.ts), or null if unknown. */
 export async function fxRate(currency: string, home: string, date: string, f: typeof fetch = fetch): Promise<number | null> {
   if (!currency || currency === home) return 1;
   if (!/^[A-Z]{3}$/.test(currency)) return null;
-  try {
-    const res = await f(`https://api.frankfurter.app/${date}?from=${currency}&to=${home}`);
-    if (!res.ok) return null;
-    const data: any = await res.json();
-    return typeof data?.rates?.[home] === "number" ? data.rates[home] : null;
-  } catch {
-    return null;
-  }
+  const rate = (await ratesBetween(home, [{ currency, date }], f))(currency, date);
+  return rate ? 1 / rate : null;
 }
 
 /** Scale prices so they add up to `eurTotal` exactly (rounding left on the largest line). */
@@ -58,7 +53,7 @@ export function parseSharedBy(v: unknown): number | undefined {
 }
 
 /** Your share of a payment split N ways. */
-export const shareFor = (sharedBy: number) => Math.round((1 / sharedBy) * 10000) / 10000;
+export const shareFor = (sharedBy: number) => 1 / sharedBy;
 
 export const docItems = (d: Document) => d.items.filter((i) => !i.removed);
 export const live = (d: Document) => !d.removed;
@@ -130,7 +125,9 @@ export function linkChanges(l: Loaded, r: Waiting, row: Txn, d: { step: Maker; c
   const prices = new Map(r.items.map((i, n) => [(i as any).id as string, items[n].price]));
   const fact = l.core.facts.find((x) => x.id === r.doc.id)!;
   const { dateGuessed, ...data } = fact.data;
-  data.items = r.doc.items.map(({ id, item, price, discount, subCategory }, line) => ({ id, line, item, price: prices.get(id) ?? price, discount, subCategory }));
+  // Each item's page in the Notion mirror stays with it; a document doesn't show that.
+  const page = new Map((fact.data.items ?? []).map((i: { id: string; notionId?: string }) => [i.id, i.notionId]));
+  data.items = r.doc.items.map(({ id, item, price, discount, subCategory }, line) => ({ ...(page.get(id) ? { notionId: page.get(id) } : {}), id, line, item, price: prices.get(id) ?? price, discount, subCategory }));
   const next: Record<string, unknown> = {};
   if (r.note) Object.assign(next, withNote(row, r.note));
   // A payment split with people keeps that split: its share and what they owe go together.

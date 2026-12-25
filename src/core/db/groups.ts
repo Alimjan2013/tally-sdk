@@ -6,7 +6,7 @@
 import type { Db } from "./client";
 import type { GroupsIO } from "../store";
 import { costParts, groupBalances, settlePlan, type GroupCost, type GroupPayment, type GroupSplit, type MemberBalance, type Transfer } from "../group-split";
-import { UUID } from "../util";
+import { isDay, UUID } from "../util";
 
 export interface GroupMember {
   id: string;
@@ -187,7 +187,6 @@ export class GroupError extends Error {}
 
 const MAX_MEMBERS = 50;
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const cleanName = (v: unknown, max: number, what: string) => {
   if (typeof v !== "string" || !v.trim() || v.trim().length > max) throw new GroupError(`${what} is required (max ${max} characters)`);
   return v.trim();
@@ -249,7 +248,7 @@ export async function addCost(db: Db, eventId: string, input: CostInput, by: str
   const g = await loadGroup(db, eventId);
   const title = cleanName(input.title, 80, "title");
   checkCost(g, input);
-  if (input.date != null && !DAY.test(input.date)) throw new GroupError("date must be YYYY-MM-DD");
+  if (input.date != null && !isDay(input.date)) throw new GroupError("date must be a day that exists, as YYYY-MM-DD");
   const id = crypto.randomUUID();
   await db.transaction([
     o.factId
@@ -268,7 +267,7 @@ export async function updateCost(db: Db, eventId: string, id: string, input: Par
   if (cur.factId && (input.cents != null && input.cents !== cur.cents || input.paidBy != null && input.paidBy !== cur.paidBy)) throw new GroupError("this cost is a bank row: its amount and payer come from the bank");
   const next = { title: input.title != null ? cleanName(input.title, 80, "title") : cur.title, cents: input.cents ?? cur.cents, paidBy: input.paidBy ?? cur.paidBy, split: input.split ?? cur.split, date: input.date ?? cur.date };
   checkCost(g, next);
-  if (!DAY.test(next.date)) throw new GroupError("date must be YYYY-MM-DD");
+  if (!isDay(next.date)) throw new GroupError("date must be a day that exists, as YYYY-MM-DD");
   // Changed by someone else, it is no longer what the owner wrote down (their own costs are linked to their bank by themselves).
   const owner = g.members.find((m) => m.isOwner)?.id;
   const addedBy = cur.addedBy === owner && by !== owner ? by : cur.addedBy;
@@ -333,7 +332,7 @@ export async function setMember(owner: Db, eventId: string, id: string, set: { p
   if (!r.length) throw new GroupError("no such member");
 }
 
-/** Remove a member who is in no cost and no payment. Someone who took part can only leave. */
+/** Remove a member who is in no cost and no payment, deleted ones included (they still name them). Someone who took part can only leave. */
 export async function removeMember(owner: Db, eventId: string, id: string): Promise<void> {
   const g = await loadGroup(owner, eventId);
   const m = g.members.find((x) => x.id === id);
@@ -341,7 +340,11 @@ export async function removeMember(owner: Db, eventId: string, id: string): Prom
   if (m.isOwner) throw new GroupError("the owner stays in their event");
   const b = g.balances.find((x) => x.member === id);
   const used = g.costs.some((c) => c.paidBy === id) || (b && (b.share || b.paid)) || g.payments.some((p) => p.from === id || p.to === id);
-  if (used) throw new GroupError("this person took part: mark them as left instead");
+  const [gone] = await owner.query(
+    "select exists (select 1 from group_costs where event_id = $1 and (paid_by = $2 or added_by = $2)) or exists (select 1 from group_payments where event_id = $1 and (from_member = $2 or to_member = $2 or added_by = $2)) as yes",
+    [eventId, id],
+  );
+  if (used || gone.yes) throw new GroupError("this person took part: mark them as left instead");
   await owner.transaction([{ text: "delete from group_members where event_id = $1 and id = $2", params: [eventId, id] }, log(eventId, null, "member.remove", { id, name: m.name })]);
 }
 

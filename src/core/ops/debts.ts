@@ -4,7 +4,6 @@ import { withPeople } from "../everyone";
 import type { Ledger, Loaded } from "../view";
 import { judgeFields, undoBatch, undoJudgment } from "../view";
 import { setRow } from "../row-change";
-import type { Maker } from "../project";
 import { PERSON } from "../types";
 import { debtJudgment, entriesOn, splitOf, splitParts, type Debt, type DebtKind, type SplitInput } from "../debts";
 import type { Change } from "../store";
@@ -85,7 +84,7 @@ export function debtOps(io: Ledger) {
    * The row becomes a Move with that person (counts 0) and moves their balance by the row's amount.
    * One decision: taking the entry back puts the row back as it was.
    */
-  async function assignRow(txnId: string, personId: string, source: "you" | "auto" = "you") {
+  async function assignRow(txnId: string, personId: string) {
     const l = await withPeople(io, [personId]);
     if (inSharedEvent(l, txnId)) throw new Error(IN_EVENT);
     const t = l.rows.find((r) => r.id === txnId);
@@ -97,12 +96,11 @@ export function debtOps(io: Ledger) {
     const owes = l.debts.filter((d) => d.personId === personId && d.txnId !== txnId).reduce((s, d) => s + d.amount, 0);
     const kind: DebtKind = t.amountHome < 0 && owes >= 0 ? "lent" : "repaid";
     const batch = crypto.randomUUID();
-    const by: Maker = source === "auto" ? "settle" : "you";
     await io.write([
       // Taken from someone else (or said again): that decision goes whole, so undoing this one puts the row back as it was before both.
       ...entriesOn(l, txnId, ["repaid", "lent"]).map((j) => (j.batch ? undoBatch(j.batch) : undoJudgment(j.id))),
-      debtJudgment(personId, { kind, amount: r2(-t.amountHome), txn: txnId }, by, batch),
-      ...judgeFields({ id: txnId, by, batch }, { kind: "Move", to: PERSON, category: null, review: null }),
+      debtJudgment(personId, { kind, amount: r2(-t.amountHome), txn: txnId }, "you", batch),
+      ...judgeFields({ id: txnId, by: "you", batch }, { kind: "Move", to: PERSON, category: null, review: null }),
     ]);
     return { id: debtIdOf(await io.load(), batch)!, kind };
   }

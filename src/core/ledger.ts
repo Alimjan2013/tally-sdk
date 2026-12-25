@@ -32,7 +32,7 @@ export function validatePatch(body: any): TxnPatch | string {
   if ("category" in body) {
     if (body.category !== null && (typeof body.category !== "string" || body.category.length > 100 || body.category.includes(",")))
       return "category must be a short string without commas, or null";
-    out.category = body.category ? body.category.trim() : null;
+    out.category = body.category?.trim() || null;
   }
   if ("to" in body) {
     if (body.to !== null && (typeof body.to !== "string" || !body.to.trim() || body.to.length > 100)) return "to must be an account name, \"person\", or null";

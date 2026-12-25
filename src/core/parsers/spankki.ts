@@ -1,17 +1,19 @@
 import { parseCsv } from "../csv";
 import type { RawRow } from "../types";
+import { isDay } from "../util";
 
-/** Accepts 2026-11-20, 20.11.2026 or 20/11/2026. */
-function isoDate(s: string): string {
+/** Accepts 2026-11-20, 20.11.2026 or 20/11/2026. Null for anything else, like the text of a total line. */
+function isoDate(s: string): string | null {
   if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
-  const [d, m, y] = s.split(/[./]/);
-  return `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`;
+  const [d, m, y] = s.trim().split(/[./]/);
+  const date = y && `${y}-${m!.padStart(2, "0")}-${d!.padStart(2, "0")}`;
+  return isDay(date) ? date : null;
 }
 
-/** "-1 250,00 €" or "-1250.00" -> -1250 */
+/** "-1 250,00 €", "-1.250,00" or "-1250.00" -> -1250: with both marks, the last one is the decimal mark. */
 export function parseAmount(s: string): number {
   const clean = s.replace(/[€\s  ]/g, "").replace(/[−–]/g, "-");
-  return Number(clean.includes(",") && !clean.includes(".") ? clean.replace(",", ".") : clean.replace(/,/g, ""));
+  return Number(clean.lastIndexOf(",") > clean.lastIndexOf(".") ? clean.replace(/\./g, "").replace(",", ".") : clean.replace(/,/g, ""));
 }
 
 /**
@@ -30,7 +32,7 @@ export function parseSPankki(text: string): RawRow[] {
     if (!dateK || !descK || !amtK || !r[dateK]) continue;
     const date = isoDate(r[dateK]);
     const amount = parseAmount(r[amtK]);
-    if (!Number.isFinite(amount)) continue;
+    if (!date || !Number.isFinite(amount)) continue;
     const name = r[descK];
     // Same payee, same day, same amount can legitimately happen twice: number them.
     const baseId = ["spankki", date, amount.toFixed(2), name].join("|");

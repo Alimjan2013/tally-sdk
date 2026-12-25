@@ -78,8 +78,6 @@ describe("buildReport", () => {
     const r = buildReport(demoTxns());
     expect(r.months).toHaveLength(4);
     expect(r.months.every((m) => m.income > 0 && m.spending > 0)).toBe(true);
-    expect(r.recurring.map((x) => x.merchant)).toEqual(expect.arrayContaining(["Mortgage", "Netflix", "Car insurance"]));
-    expect(r.recurring.map((x) => x.merchant)).not.toContain("Prisma");
   });
 });
 

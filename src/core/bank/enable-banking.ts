@@ -96,18 +96,18 @@ export function ebClient(env: EbEnv, f: typeof fetch = fetch) {
     createSession: (code: string) => call<EbSession>("POST", "/sessions", { code }),
     deleteSession: (id: string) => call<unknown>("DELETE", `/sessions/${id}`),
     balances: (uid: string) => call<{ balances: EbBalance[] }>("GET", `/accounts/${uid}/balances`).then((r) => r.balances ?? []),
-    /** Transactions from date_from on, pending ones too (follows continuation keys, at most 50 pages). */
+    /** Transactions from date_from on, pending ones too (follows continuation keys to the end). All of them or an error: lines left out here would never be asked for again. */
     async transactions(uid: string, dateFrom: string): Promise<EbTransaction[]> {
       const out: EbTransaction[] = [];
       let key: string | undefined;
-      for (let page = 0; page < 50; page++) {
+      for (let page = 0; page < 500; page++) {
         const q = new URLSearchParams({ date_from: dateFrom, ...(key ? { continuation_key: key } : {}) });
         const r = await call<{ transactions: EbTransaction[]; continuation_key?: string }>("GET", `/accounts/${uid}/transactions?${q}`);
         out.push(...(r.transactions ?? []));
         key = r.continuation_key || undefined;
-        if (!key) break;
+        if (!key) return out;
       }
-      return out;
+      throw new Error("Enable Banking keeps sending more pages of transactions; nothing was read.");
     },
   };
 }

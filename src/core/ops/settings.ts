@@ -2,6 +2,8 @@
 import { merchantRulesOf, type MerchantRule } from "../merchant-rules";
 import { knowFrom, ruleItems, type RuleItem } from "../know";
 import type { CategoryAnswer } from "../report";
+import { PLACE } from "../places/read";
+import type { Judgment } from "../project";
 import type { Change } from "../store";
 import type { Ledger } from "../view";
 import { judge, thingInsert, thingUpdate, thingsOf } from "../view";
@@ -56,6 +58,10 @@ export function settingsOps(io: Ledger) {
       for (const j of l.core.judgments)
         if (j.proposed && !j.undone && j.subjectType === "fact" && j.field === "category" && j.value === from)
           stmts.push(judge({ id: j.subjectId, field: "category", value: to, by: j.by, batch: j.batch ?? null, confidence: j.confidence, reason: j.reason, proposed: true }));
+      // What money with a person was for ("a gift") is a category too.
+      const said = new Map<string, Judgment>();
+      for (const j of l.core.judgments) if (j.subjectType === "fact" && j.field === PLACE && !j.undone && !j.proposed) said.set(j.subjectId, j);
+      for (const j of said.values()) if (j.value?.category === from) stmts.push(judge({ ...base, id: j.subjectId, field: PLACE, value: { ...j.value, category: to } }));
       for (const m of merchantRulesOf(l))
         if (m.category === from) stmts.push(judge({ ...base, subject: "merchant", id: m.merchant, field: "rule", value: { id: m.id, kind: m.kind, category: to, ...(m.to ? { to: m.to } : {}), share: m.share } }));
       for (const t of thingsOf(l, "rule")) {

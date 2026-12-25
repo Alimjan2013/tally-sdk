@@ -50,7 +50,7 @@ export async function makeMonthlyReport(store: NeonStore, month: string, now = n
   const know = await store.know();
   const today = dayOf(now, know.timeZone);
   const end = monthEnd(month) < today ? monthEnd(month) : today;
-  // Rows from January (year to date) or 4 months back, whichever is earlier, up to the month's end.
+  // Rows from January or 4 months back, whichever is earlier, up to the month's end: money paid back finds the cost it was for.
   const jan = `${month.slice(0, 4)}-01-01`;
   const back = `${addMonths(month, -4)}-01`;
   const from = jan < back ? jan : back;
@@ -72,11 +72,6 @@ export async function saveMonthlyReport(store: NeonStore, report: MonthlyReport)
     [report.month, JSON.stringify(report)],
   );
   return report;
-}
-
-export async function listMonthlyReports(store: NeonStore) {
-  const rows = await store.db.query(`select month, updated_at from monthly_reports order by month desc`);
-  return rows.map((r) => ({ month: r.month as string, savedAt: new Date(r.updated_at).toISOString() }));
 }
 
 /** The 1st of the month: make and save last month's report. */

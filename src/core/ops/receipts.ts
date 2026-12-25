@@ -97,7 +97,7 @@ export function receiptOps(io: Ledger, f: typeof fetch | undefined, { getTxn }: 
       }
     }
     await io.write(stmts);
-    return { created: items.length, removed: removedIds.length, errors, pageTable: false, share, renamed, receiptId, removedIds };
+    return { created: items.length, removed: removedIds.length, errors, share, renamed, receiptId, removedIds };
   }
 
   async function rowReceipt(ledgerRow: string): Promise<RowReceipt> {

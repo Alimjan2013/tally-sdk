@@ -32,13 +32,13 @@ export function parseWise(text: string): RawRow[] {
     };
     const id = ["wise", currency, r["TransferWise ID"], r["Transaction Type"]].join("|");
 
-    // The receiving side of a conversion (CREDIT CONVERSION in the target currency) is
-    // pure bookkeeping: the EUR side already records it.
-    if (detail === "CONVERSION" && amount > 0) continue;
+    // The receiving side of a conversion into another currency is pure bookkeeping: the EUR side already records
+    // it. Euros that came in from another currency are on this side only.
+    if (detail === "CONVERSION" && amount > 0 && currency !== "EUR") continue;
 
     out.push({ ...base, importId: id, name, amount, notes: r["Payment Reference"] || undefined });
 
-    if (detail === "CONVERSION" && fee > 0)
+    if (detail === "CONVERSION" && fee > 0 && amount < 0)
       out.push({
         ...base,
         importId: `${id}|fee`,

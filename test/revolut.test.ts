@@ -39,6 +39,14 @@ describe("personal Revolut", () => {
     expect(byName("Exchanged to USD")).toMatchObject({ kind: "Move", to: "Revolut" });
   });
 
+  it("reads thousands commas, and leaves out a card check of 0.00", () => {
+    const head = "Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance";
+    const line = (name: string, amount: string, fee = "0.00") => `Card Payment,Current,2026-08-01 10:00:00,2026-08-02 10:00:00,${name},"${amount}",${fee},EUR,COMPLETED,0`;
+    const got = parseRevolut([head, line("Rent", "-1,200.50"), line("Check", "0.00"), line("Plan", "0.00", "9.99")].join("\n"));
+    expect(got.map((r) => [r.name, r.amount])).toEqual([["Rent", -1200.5], ["Plan", -9.99]]);
+    expect(got[0]!.importId).toBe("revolut|Revolut|Current|2026-08-01 10:00:00|-1200.50|Rent");
+  });
+
   it("gives every row a stable import id", () => {
     // Written out: an id that changes shape brings every old line in a second time.
     expect(rows[0]!.importId).toBe("revolut|Revolut|Current|2026-08-01 10:00:00|-42.30|Greengrocer");

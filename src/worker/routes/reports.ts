@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import { listMonthlyReports, loadWorth, makeMonthlyReport, saveMonthlyReport } from "../../core/db/reports";
+import { loadWorth, makeMonthlyReport } from "../../core/db/reports";
 import { reportCsv } from "../../core/monthly-report";
 import { addDays } from "../../core/util";
 import { MONTH, type AppType, st } from "../context";
@@ -24,16 +24,11 @@ route(reportsRoutes, "get", "/net-worth", { ids: [] }, async (c) => {
   return loadWorth(st(c), from, to);
 });
 
-/** GET /api/reports -> saved monthly reports (newest first). */
-route(reportsRoutes, "get", "/reports", { ids: [] }, async (c) => ({ reports: await listMonthlyReports(st(c)) }));
-
-/** The `:month` of a report route, checked (not in the future; `finished` also leaves out the running month). */
-async function monthParam(c: Context<AppType>, finished = false) {
+/** The `:month` of a report route, checked: not in the future. */
+async function monthParam(c: Context<AppType>) {
   const month = c.req.param("month") ?? "";
   // Someone further east can already be in the next month.
-  const today = await st(c).today();
-  const limit = (finished ? today : addDays(today, 1)).slice(0, 7);
-  if (!MONTH.test(month) || (finished ? month >= limit : month > limit)) throw new Error(finished ? "only a finished month can be saved" : "month must be YYYY-MM, not in the future");
+  if (!MONTH.test(month) || month > addDays(await st(c).today(), 1).slice(0, 7)) throw new Error("month must be YYYY-MM, not in the future");
   return month;
 }
 
@@ -41,13 +36,6 @@ async function monthParam(c: Context<AppType>, finished = false) {
 route(reportsRoutes, "get", "/reports/:month", { ids: [] }, async (c) => {
   const month = await monthParam(c);
   return { report: await makeMonthlyReport(st(c), month), saved: false };
-});
-
-/** POST /api/reports/:month -> work out the report again and save it. */
-route(reportsRoutes, "post", "/reports/:month", { ids: [] }, async (c) => {
-  const month = await monthParam(c, true);
-  const store = st(c);
-  return { report: await saveMonthlyReport(store, await makeMonthlyReport(store, month)), saved: true };
 });
 
 /** GET /api/reports/:month/csv -> the report as a CSV file. */

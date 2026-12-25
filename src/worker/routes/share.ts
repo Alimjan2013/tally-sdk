@@ -20,6 +20,7 @@ import type { Db } from "../../core/db/client";
 import { dbFor, forUser, rootDb, usesStore } from "../../core/store-env";
 import { neonStore } from "../../core/db/neon-store";
 import { readReceipt, type ImageType, type Photo } from "../../core/receipts";
+import { isDay } from "../../core/util";
 import { UUID_RE, type Env } from "../context";
 import { aiFor } from "../ingest";
 
@@ -35,7 +36,6 @@ type ShareApp = { Bindings: ShareEnv; Variables: { event: SharedEvent; db: Db; m
 /** At most this many changes per event per hour from guests (a link that leaked can't flood the event). */
 export const GUEST_WRITES_PER_HOUR = 300;
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const okCents = (v: unknown) => Number.isInteger(v) && (v as number) > 0 && (v as number) <= 100_000_000;
 
 /** A cost body: {title, cents, paidBy, split, date?}; all optional when editing. The deep checks are in core/db/groups.ts. */
@@ -46,7 +46,7 @@ export const costBody = (creating: boolean) => (raw: any): Partial<CostInput> | 
   if (raw.cents !== undefined || creating) { if (!okCents(raw.cents)) return "cents must be a whole number above 0"; out.cents = raw.cents; }
   if (raw.paidBy !== undefined || creating) { if (typeof raw.paidBy !== "string" || !UUID_RE.test(raw.paidBy)) return "paidBy must be a member's id"; out.paidBy = raw.paidBy; }
   if (raw.split !== undefined || creating) { if (!raw.split || typeof raw.split !== "object") return "split is required"; out.split = raw.split; }
-  if (raw.date !== undefined && raw.date !== null) { if (typeof raw.date !== "string" || !DAY.test(raw.date)) return "date must be YYYY-MM-DD"; out.date = raw.date; }
+  if (raw.date !== undefined && raw.date !== null) { if (!isDay(raw.date)) return "date must be a day that exists, as YYYY-MM-DD"; out.date = raw.date; }
   if (JSON.stringify(out).length > 20_000) return "too big";
   return out;
 };
@@ -199,7 +199,8 @@ shareRoutes.post("/scan", async (c) => {
   if (!quota.allowed) return c.json({ error: quota.perWeek && quota.used >= quota.perWeek ? `This link has used its ${quota.perWeek} receipt scans this week. Type the amounts instead.` : "No more receipt scans today. Type the amounts instead.", scansLeft: 0 }, 429);
   const scansLeft = Math.max(0, quota.perWeek - quota.used);
   // Counted as the event owner's AI call too: a link is no way round their allowance, or everyone's.
-  const r = await readReceipt(aiFor(forUser(c.env, c.var.event.ownerId)), photos);
+  const r = await readReceipt(aiFor(forUser(c.env, c.var.event.ownerId)), photos).catch((e: Error) => console.error("scan from a link", e.message));
+  if (!r) return c.json({ error: "The receipt couldn't be read now. Type the amounts instead.", scansLeft }, 502);
   const db = c.var.db;
   const l = { text: "insert into group_log (event_id, member_id, action, data) values ($1, $2, 'receipt.scan', $3)", params: [c.var.event.eventId, c.var.member, JSON.stringify({ items: r.items.length })] };
   await db.query(l.text, l.params).catch(() => {});

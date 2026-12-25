@@ -74,7 +74,7 @@ export const PIPELINE = {
   groups: async (l, ctx) => {
     const io = ctx.groups;
     const groups: GroupState[] = io ? await io.load() : [];
-    if (!groups.length) return { summary: { linked: 0, created: 0, rows: 0, released: 0, refused: [] }, changes: groupsStep(l, [], ctx).changes };
+    if (!groups.length) return { summary: { linked: 0, created: 0, rows: 0, released: 0 }, changes: groupsStep(l, [], ctx).changes };
     const r = groupsStep(l, groups, ctx);
     return { summary: r.summary, changes: r.changes, after: r.links.length || r.created.length ? () => io!.save(r.links, r.created) : undefined };
   },

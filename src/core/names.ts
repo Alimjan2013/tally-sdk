@@ -1,5 +1,5 @@
 /** Matching the names a bank prints against the names you told tally. */
-const tokens = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").split(/[^a-z0-9]+/).filter(Boolean);
+const tokens = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/\p{Script=Han}+/gu, " $& ").split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
 
 const HAN = /\p{Script=Han}/u;
 /**

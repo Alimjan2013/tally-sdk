@@ -75,7 +75,7 @@ export function merchantWords(s: string | undefined | null): string[] {
     .normalize("NFKD")
     .replace(/[̀-ͯ]/g, "")
     .split(/[^a-z一-鿿]+/)
-    .filter((w) => w.length >= 3 && !COMPANY.has(w) && !PREFIX.test(w));
+    .filter((w) => (w.length >= 3 || /^[一-鿿]{2}$/.test(w)) && !COMPANY.has(w) && !PREFIX.test(w));
 }
 
 /** How well a document's merchant fits a bank text, 0–1. "Telco Mobile Oy" ~ "PTL*Telco Mobile" = 1. */
@@ -142,7 +142,7 @@ export function scoreRows(rows: Txn[], doc: MatchDoc, taken: Set<string> = new S
     if (!foreign && Math.abs(amount - doc.total) <= 0.015) (score += 50), (exact = true), why.push("same amount");
     else if (foreign && r.origCurrency === doc.currency && r.origAmount != null && Math.abs(Math.abs(r.origAmount) - doc.total) <= 0.015)
       (score += 50), (exact = true), why.push(`same ${doc.currency} amount`);
-    else if (foreign && est != null && Math.abs(amount - est) <= Math.max(0.1, est * 0.03)) (score += 38), (exact = true), why.push("same amount after exchange");
+    else if (foreign && r.origCurrency !== doc.currency && est != null && Math.abs(amount - est) <= Math.max(0.1, est * 0.03)) (score += 38), (exact = true), why.push("same amount after exchange");
     else if (est != null && Math.abs(amount - est) <= Math.max(0.5, est * 0.02)) (score += 22), why.push("amount within 2%");
     else if (!ref) continue; // without the reference, a different amount is a different payment
 

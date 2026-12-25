@@ -139,11 +139,10 @@ export function planMatch(rows: MatchCandidate[], know?: Know) {
   const { pairs, savings, unmatched, paybacks } = matchTransfers(open, know);
   const toFlag = unmatched.filter((id) => !open.find((r) => r.id === id)!.reviewed);
   // Settlements linked earlier whose other side is still counted as a plain transfer.
-  const norm = (id: string) => id.replace(/-/g, "");
   for (const r of rows)
     if (r.settlement)
       for (const to of r.linkedTo) {
-        const other = rows.find((x) => norm(x.id) === norm(to));
+        const other = rows.find((x) => x.id === to);
         if (other && isTransfer(other) && !paybacks.includes(other.id)) paybacks.push(other.id);
       }
   const name = (id: string) => {

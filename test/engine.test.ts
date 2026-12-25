@@ -5,6 +5,7 @@ import { neonStore } from "../src/core/db/neon-store";
 import { aiAsker, decisionsRequest } from "../src/core/engine/engine";
 import { historyFor } from "../src/core/steps/model";
 import { findRecurring } from "../src/core/report";
+import { findCandidates } from "../src/core/receipts";
 import { docWindow, merchantFit, pickRow, refFound, scoreRows } from "../src/core/engine/receipt-match";
 import type { Txn } from "../src/core/report";
 import type { LedgerRow } from "../src/core/types";
@@ -58,6 +59,22 @@ describe("receipt matching by score (#76)", () => {
   });
 });
 
+describe("a document in another currency", () => {
+  const doc = { date: "2026-11-03", total: 100, currency: "USD", store: "Shop", kind: "receipt" as const };
+  it("isn't the same amount as a payment in that currency of another amount", () => {
+    const rows = [txn("other", "2026-11-03", -92, "Shop", { origAmount: -102, origCurrency: "USD" })];
+    expect(scoreRows(rows, { ...doc, rate: 0.92 })[0]?.exact ?? false).toBe(false);
+    expect(findCandidates(rows, doc.date, 100, 8, { currency: "USD", rate: 0.92 })[0]!.exact).toBe(false);
+  });
+  it("money back is found by its converted amount too", () => {
+    const rows = [txn("refund", "2026-11-03", 92, "Shop")];
+    expect(findCandidates(rows, doc.date, -100, 8, { currency: "USD", rate: 0.92 })[0]).toMatchObject({ id: "refund", exact: true });
+  });
+  it("a shop is known by a Chinese name of two characters", () => {
+    expect(merchantFit("盒马", "盒马 上海店")).toBeGreaterThan(0);
+  });
+});
+
 describe("recurring payments", () => {
   it("finds a monthly subscription, not the grocery shop", () => {
     const rows = [
@@ -76,6 +93,8 @@ describe("history", () => {
   it("guesses from earlier rows of the same merchant", () => {
     const rows = [txn("a", "2026-10-01", -5, "ALEPA KAMPPI", { category: "Groceries" }), txn("b", "2026-10-08", -6, "Alepa Kamppi", { category: "Groceries" })];
     expect(historyFor(rows, txn("n", "2026-11-01", -7, "ALEPA KAMPPI", { needsReview: true }))).toMatchObject({ category: "Groceries", count: 2, agree: 1 });
+    const odd = rows.map((r) => ({ ...r, category: "Food | drink" }));
+    expect(historyFor(odd, txn("n", "2026-11-01", -7, "ALEPA KAMPPI", { needsReview: true }))).toMatchObject({ kind: "Spend", category: "Food | drink" });
   });
 });
 

@@ -123,10 +123,12 @@ export interface MonthlyReport {
   categories: { category: string; amount: number; usual: number | null; change: number | null }[];
   /** Where you paid most (category of the latest payment there). */
   merchants: (ReportLine & { count: number; category?: string | null })[];
+  /** Where you went most often, categories kept apart left out. */
+  visited: (ReportLine & { count: number; category?: string | null })[];
   biggest: (ReportLine & { id: string; date: string; category: string | null })[];
   household: { total: number; mine: number };
-  /** The categories you keep apart (CategoryTags.apart), as one line. Null when you keep none apart. */
-  apart: { label: string; total: number; count: number; usual: number | null; yearToDate: number } | null;
+  /** The categories you keep apart (CategoryTags.apart), and one name for them together; their sum is totals.apart. Null when you keep none apart. */
+  apart: { label: string; categories: string[] } | null;
   subscriptions: {
     /** What subscriptions cost you this month (charged, your share). */
     charged: number;
@@ -145,7 +147,7 @@ export interface MonthlyReport {
 
 export interface ReportInput {
   month: string;
-  /** Rows of the month and at least the 3 months before (and January, for year to date). */
+  /** Rows of the month and at least the 3 months before . */
   rows: Txn[];
   subscriptions: Subscription[];
   /** Net worth at the end of the month before and at the end of this month. */
@@ -203,17 +205,13 @@ export function buildMonthlyReport({ month, rows, subscriptions, netWorth, today
     }
     byMerchant.set(k, e);
   }
-  const merchants = [...byMerchant.values()]
-    .sort((a, b) => b.amount - a.amount)
-    .slice(0, 8)
-    .map((e) => ({ name: e.name, amount: r2(e.amount), count: e.count, category: e.category }));
+  const lines = [...byMerchant.values()].map((e) => ({ name: e.name, amount: r2(e.amount), count: e.count, category: e.category })).sort((a, b) => b.amount - a.amount);
+  const merchants = lines.slice(0, 8);
+  const visited = lines.filter((e) => !e.category || !tags.apart.includes(e.category)).sort((a, b) => b.count - a.count || b.amount - a.amount).slice(0, 20);
   const biggest = [...spent]
     .sort((a, b) => myAmount(a) - myAmount(b))
     .slice(0, 5)
     .map((t) => ({ id: t.id, date: t.date, name: t.name, amount: r2(-myAmount(t)), category: t.category }));
-
-  const sends = inMonth.filter((t) => isExpense(t) && !!t.category && tags.apart.includes(t.category));
-  const ytd = report.months.filter((x) => x.month.slice(0, 4) === month.slice(0, 4) && x.month <= month).reduce((s, x) => s + x.apart, 0);
 
   const live = subscriptions.filter((s) => !s.quiet);
   const charged = subscriptions.reduce((t, s) => t + s.charges.filter((c) => c.date.startsWith(month)).reduce((a, c) => a + c.mine, 0), 0);
@@ -260,9 +258,10 @@ export function buildMonthlyReport({ month, rows, subscriptions, netWorth, today
     usual,
     categories,
     merchants,
+    visited,
     biggest,
     household: m.household,
-    apart: apartLabel ? { label: apartLabel, total: m.apart, count: sends.length, usual: usual?.apart ?? null, yearToDate: r2(ytd) } : null,
+    apart: apartLabel ? { label: apartLabel, categories: tags.apart } : null,
     subscriptions: subs,
     netWorth: nw,
     story: story(totals, usual, categories, subs, apartLabel ? { label: apartLabel, total: m.apart } : null, nw, complete, know.currency ?? DEFAULT_CURRENCY),

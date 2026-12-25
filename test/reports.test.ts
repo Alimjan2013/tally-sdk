@@ -66,7 +66,6 @@ describe("subscriptions", () => {
     expect(s.items.some((x) => x.merchant === "dropped")).toBe(false);
     expect(s.monthlyTotal).toBe(18.99);
     expect(s.yearlyTotal).toBe(227.88);
-    expect(s.confirmedMonthly).toBe(5.99);
   });
 
   it("lists upcoming charges in date order", () => {
@@ -78,6 +77,8 @@ describe("subscriptions", () => {
     expect(addMonth("2026-03-15", -12)).toBe("2025-03-15");
     expect(nextChargeFrom("2026-10-28", "2026-12-02")).toBe("2026-11-28");
     expect(nextChargeFrom("2026-10-20", "2026-12-02")).toBe("2026-12-20");
+    // February has no 31st; March does.
+    expect(nextChargeFrom("2027-01-31", "2027-03-15")).toBe("2027-03-31");
   });
 
 });
@@ -173,7 +174,7 @@ describe("forecast and monthly report", () => {
     expect(r.totals).toMatchObject({ income: 2000, spending: 500, reimbursements: 50, net: 1500, apart: 250, keptRate: 0.75 });
     expect(r.usual).toMatchObject({ months: 2, spending: 600 });
     expect(r.categories.find((c) => c.category === "Groceries")).toMatchObject({ amount: 250, usual: 590, change: -340 });
-    expect(r.apart).toMatchObject({ label: "Summer House", total: 250, count: 1, yearToDate: 250 });
+    expect(r.apart).toEqual({ label: "Summer House", categories: ["Summer House"] });
     expect(r.subscriptions.stopped).toEqual([]);
     expect(r.netWorth).toEqual({ start: 1000, end: 2200, change: 1200, flow: null, checks: null });
     expect(r.story[0]).toBe("You spent €500, €100 less than your usual €600 (17%).");

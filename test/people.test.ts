@@ -70,7 +70,7 @@ describe("splitting a cost", () => {
     const group = { id: "g", name: "Trip", start: "2026-12-08", end: "2026-12-13", notes: "" };
     const rows = [txn("f", "2026-11-11", -1600, "Flights", { share: 0.5 }), txn("h", "2026-11-20", -2400, "Hotel", { share: 0.5 })];
     const t = summarizeTrip(group, rows, [entry("a", 800, { txnId: "f" }), entry("a", 1200, { txnId: "h" }), entry("a", 99, { txnId: "other" })], [person("a", "Friend A")]);
-    expect(t).toMatchObject({ total: 4000, myShare: 2000, netCost: 2000, parts: [{ personId: "a", name: "Friend A", amount: 2000 }] });
+    expect(t).toMatchObject({ total: 4000, netCost: 2000, parts: [{ personId: "a", name: "Friend A", amount: 2000 }] });
   });
 });
 
@@ -84,7 +84,7 @@ describe("trips are tags", () => {
       txn("x", "2026-12-10", 50, "From a friend", { kind: "Move", to: "person", category: null }),
     ];
     const t = summarizeTrip(trip, rows, [], []);
-    expect(t).toMatchObject({ total: 460, myShare: 260, netCost: 240 });
+    expect(t).toMatchObject({ total: 460, netCost: 240 });
     expect(t.byCategory).toEqual([{ category: "Travel", amount: 200 }, { category: "Dining", amount: 40 }]);
     expect(t.rows.map((r) => r.id)).toEqual(["f", "d", "x", "r"]);
   });
@@ -103,6 +103,7 @@ describe("matching money in to a person", () => {
   it("knows a name in any word order", () => {
     expect(aliasHit("Transfer from MAIJA VIRTANEN", "Virtanen Maija")).toBe(true);
     expect(aliasHit("Transfer from MAIJA VIRTANEN", "Ma")).toBe(false);
+    expect(["Перевод от Иван Иванов", "来自Иван Иванов"].map((t) => aliasHit(t, "Иванов Иван"))).toEqual([true, true]);
     expect(aliasHit("Apple Pay deposit by *3333", "*3333")).toBe(true);
     // A name in Chinese is matched whole: not inside a shop's name, nor a longer one's.
     expect(["李小明", "支付宝转账-来自李小明", "李小明餐饮店", "大李小明"].map((t) => aliasHit(t, "李小明"))).toEqual([true, true, false, false]);
@@ -181,7 +182,7 @@ describe("the ledger on Postgres", () => {
     expect(await owes(a)).toBe(1600);
     expect(await owes(b)).toBe(800);
     const trip = (await neonStore(db).trips.list())[0];
-    expect(trip).toMatchObject({ total: 4000, myShare: 800, netCost: 800 });
+    expect(trip).toMatchObject({ total: 4000, netCost: 800 });
     expect(trip.parts.find((p) => p.personId === a.id)?.amount).toBe(1600);
     // Splitting again replaces the old split; nobody makes it all yours again.
     await neonStore(db).debts.split(flight, { people: [], myWeight: 1 });
@@ -198,10 +199,10 @@ describe("the ledger on Postgres", () => {
     expect(before).toEqual([{ id: dinner, trip: null }]);
     trip = (await neonStore(db).trips.list())[0];
     expect(trip.suggested).toEqual([]);
-    expect(trip.myShare).toBe(4080);
+    expect(trip.total).toBe(4080);
     expect(trip.byCategory[1]).toEqual({ category: "Dining", amount: 80 });
     await neonStore(db).trips.tag(null, [dinner]);
-    expect((await neonStore(db).trips.list())[0].myShare).toBe(4000);
+    expect((await neonStore(db).trips.list())[0].total).toBe(4000);
     expect(await neonStore(db).trips.delete(groupId)).toEqual({ rows: 2 });
     expect((await rows()).filter((r) => r.trip)).toEqual([]);
     expect(await rows()).toHaveLength(4);

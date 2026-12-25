@@ -26,9 +26,6 @@ inboxRoutes.get("/inbox", async (c) => {
 
 // ---------- Alerts: balances that don't add up, jobs that failed ----------
 
-/** GET /api/alerts[?all=1] -> open alerts (newest first), or every alert. */
-route(inboxRoutes, "get", "/alerts", { ids: [] }, async (c) => ({ alerts: await listAlerts(st(c).db, c.req.query("all") ? "all" : "open") }));
-
 /** PATCH /api/alerts/:id {status: dismissed|open} -> "Seen it" (stays closed), or undo that. */
 route(inboxRoutes, "patch", "/alerts/:id", { body: (b) => (b?.status === "dismissed" || b?.status === "open" ? { status: b.status as "dismissed" | "open" } : "status must be dismissed or open") }, (c, { status }, id) => setAlertStatus(st(c).db, id, status));
 

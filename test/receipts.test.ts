@@ -157,7 +157,7 @@ describe("shared by", () => {
   });
   it("gives Robin 1/N of the payment", () => {
     expect(shareFor(2)).toBe(0.5);
-    expect(shareFor(3)).toBe(0.3333);
+    expect(shareFor(3)).toBe(1 / 3);
     expect(shareFor(4)).toBe(0.25);
   });
   it("is checked on save and written to the items", () => {
@@ -206,10 +206,10 @@ describe("other documents and foreign currency", () => {
     expect(await fxRate("EUR", "EUR", "2026-11-29")).toBe(1);
     expect(await fxRate("SEK", "SEK", "2026-11-29")).toBe(1);
     const asked: string[] = [];
-    const ok = (async (u: string) => (asked.push(u), new Response(JSON.stringify({ rates: { EUR: 0.95, SEK: 10.9 } })))) as any;
-    expect(await fxRate("USD", "EUR", "2026-11-29", ok)).toBe(0.95);
-    expect(await fxRate("USD", "SEK", "2026-11-29", ok)).toBe(10.9);
-    expect(asked[1]).toContain("from=USD&to=SEK");
+    const ok = (async (u: string) => (asked.push(u), new Response(JSON.stringify({ rates: { "2026-11-29": { USD: 1.25 } } })))) as any;
+    expect(await fxRate("USD", "EUR", "2026-11-29", ok)).toBe(0.8);
+    expect(await fxRate("USD", "SEK", "2026-11-29", ok)).toBe(0.8);
+    expect(asked[1]).toContain("base=SEK&symbols=USD");
     const bad = (async () => new Response("no", { status: 500 })) as any;
     expect(await fxRate("USD", "EUR", "2026-11-29", bad)).toBeNull();
   });
