@@ -5,7 +5,7 @@
  * only from bank rows, so this step does three things:
  *
  * 1. Links claims to bank rows: a cost the owner wrote down as paid by them, or money between the owner and a
- *    friend, waits until one bank row matches it exactly (a friend's "you paid this" waits for the owner to pick it) (same cents, close in time;
+ *    friend, waits until one bank row matches it exactly (a friend's "you paid this" or "you paid me" waits for the owner to pick it) (same cents, close in time;
  *    a row tagged with the event, or naming the friend, wins a tie). Money in that is exactly what a friend
  *    owes in the event's plan, from a bank text naming that friend, becomes their payment.
  * 2. Puts the owner's part on those rows: the owner's share of the event (their part of every cost, whoever
@@ -88,16 +88,18 @@ export function groupsStep(l: Loaded, groups: GroupState[], ctx: Pick<StepContex
     const memberById = new Map(g.members.map((m) => [m.id, m]));
     // Only a cost the owner wrote down is linked by itself. A friend saying "you paid this" waits for the owner to
     // pick the row: it would lower what the owner's bank row counts for them.
-    for (const c of g.costs.filter((c) => c.paidBy === owner.id && !c.factId && (c.addedBy == null || c.addedBy === owner.id))) {
+    for (const c of g.costs.filter((c) => c.paidBy === owner.id && !c.factId && c.addedBy === owner.id)) {
       const cands = l.rows.filter((t) => free(t) && t.amountHome! < 0 && cents(-t.amountHome!) === c.cents && t.date >= addDays(c.date, -3) && t.date <= addDays(c.date, 7) && (isExpense(t) || t.kind == null || t.needsReview));
       const t = one(cands, (r) => inEvent(r, g.eventId));
       if (t) link(g, "cost", c, t);
     }
-    for (const p of g.payments.filter((p) => !p.factId && (p.from === owner.id || p.to === owner.id))) {
+    // The same for payments: a friend's "you paid me" waits for the owner, and their "I paid you" only takes money in
+    // that nothing has filed as something else.
+    for (const p of g.payments.filter((p) => !p.factId && (p.to === owner.id || (p.from === owner.id && p.addedBy === owner.id)))) {
       const friend = memberById.get(p.from === owner.id ? p.to : p.from);
       const sign = p.to === owner.id ? 1 : -1;
       const day = p.at.slice(0, 10);
-      const cands = l.rows.filter((t) => free(t) && Math.sign(t.amountHome!) === sign && Math.abs(cents(t.amountHome!)) === p.cents && t.date >= addDays(day, -7) && t.date <= addDays(day, 14));
+      const cands = l.rows.filter((t) => free(t) && Math.sign(t.amountHome!) === sign && (p.addedBy === owner.id || incoming(t)) && Math.abs(cents(t.amountHome!)) === p.cents && t.date >= addDays(day, -7) && t.date <= addDays(day, 14));
       const t = one(cands, (r) => named(l, r, friend));
       if (t) link(g, "payment", p, t);
     }

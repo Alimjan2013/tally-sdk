@@ -89,6 +89,27 @@ describe("bank rows", () => {
     expect(fresh.map((r) => r.importId)).toEqual(["eb|Wise|11111111.CARD-1"]);
   });
 
+  it("the same number in another currency is another payment", () => {
+    const r = (importId: string, currency: string, date: string) => ({ importId, date, amount: -100, currency }) as any;
+    const synced = [r("eb|Wise|1.CARD-1", "EUR", "2026-11-10")];
+    const dkk = r("wise|DKK|CARD-2|DEBIT", "DKK", "2026-11-12");
+    expect(withoutCsvDuplicates([dkk], synced)).toEqual([dkk]);
+    expect(withoutCsvDuplicates([{ ...dkk, currency: "EUR" }], synced)).toEqual([]);
+  });
+
+  it("a line matched by its reference doesn't also stand in for another of the same amount", () => {
+    const r = (importId: string, date: string) => ({ importId, date, amount: -3.2, currency: "EUR" }) as any;
+    const older = r("wise|EUR|CARD-10|DEBIT", "2026-11-08");
+    expect(withoutCsvDuplicates([older, r("wise|EUR|CARD-11|DEBIT", "2026-11-10")], [r("eb|Wise|1.CARD-11", "2026-11-10")])).toEqual([older]);
+  });
+
+  it("a statement in another currency comes in beside what the sync brought", async () => {
+    const store = neonStore(await testDb());
+    const line = (importId: string, currency: string, date: string) => ({ importId, account: "Wise", date, name: "x", amount: -100, currency, amountHome: currency === "EUR" ? -100 : -13.4, fee: 0, bankType: "CARD" }) as any;
+    await store.import([line("eb|Wise|1.CARD-1", "EUR", "2026-11-10")]);
+    expect(await store.import([line("wise|DKK|CARD-2|DEBIT", "DKK", "2026-11-12")])).toMatchObject({ created: 1, skipped: 0 });
+  });
+
   it("a statement uploaded after the bank sync leaves out what the sync brought (by reference, else amount and day)", async () => {
     const db = await testDb();
     const store = neonStore(db);
@@ -178,6 +199,11 @@ describe("syncBanks", () => {
     balances.length = 0;
     await syncBanks({ db, eb: eb2, importRows: async () => ({}), saveBalances: async (b: any[]) => (balances.push(...b), b), today: "2026-11-30" });
     expect(balances).toEqual([{ account: "Northbank", date: "2026-11-28", balance: 90, currency: "EUR" }]);
+    // Yesterday's too: today's rows were never in it.
+    const eb3 = { ...eb, balances: async () => [{ balance_type: "CLBD", reference_date: "2026-11-29", balance_amount: { amount: "90", currency: "EUR" } }] } as unknown as EbClient;
+    balances.length = 0;
+    await syncBanks({ db, eb: eb3, importRows: async () => ({}), saveBalances: async (b: any[]) => (balances.push(...b), b), today: "2026-11-30" });
+    expect(balances).toEqual([{ account: "Northbank", date: "2026-11-29", balance: 90, currency: "EUR" }]);
   });
 
   it("leaves pending payments out of the balance, since their rows only come once booked", async () => {

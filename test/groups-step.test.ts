@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { neonStore } from "../src/core/db/neon-store";
-import { addCost, addPayment, linkRow, loadGroup, startGroup, setMember, deleteCost } from "../src/core/db/groups";
+import { addCost, addPayment, linkRow, loadGroup, startGroup, setMember, deleteCost, updateCost } from "../src/core/db/groups";
 import { myAmount } from "../src/core/report";
 import type { Person } from "../src/core/people";
 import { testDb } from "./helpers/pglite";
@@ -52,7 +52,7 @@ describe("shared events in the owner's ledger (groups step)", () => {
 
   it("money a friend sends back is a Move with them, never a personal debt; a guess needs their name and the exact amount", async () => {
     await bank(day(-9), -300, "Cabin Rentals");
-    await addCost(db, event, { title: "Cabin", cents: 30000, paidBy: me, split: equal(), date: day(-10) }, null);
+    await addCost(db, event, { title: "Cabin", cents: 30000, paidBy: me, split: equal(), date: day(-10) }, me);
     // Bea also owes you something personal: the event's money must not go there.
     await neonStore(db).debts.add(beaP.id, 50, "Concert");
     const wrong = await bank(day(-3), 99, "BEATRICE STONE");
@@ -70,7 +70,7 @@ describe("shared events in the owner's ledger (groups step)", () => {
 
   it("money from someone who owes you both ways is asked about, unless it is exactly one of the two", async () => {
     await bank(day(-9), -300, "Cabin Rentals");
-    await addCost(db, event, { title: "Cabin", cents: 30000, paidBy: me, split: equal(), date: day(-10) }, null);
+    await addCost(db, event, { title: "Cabin", cents: 30000, paidBy: me, split: equal(), date: day(-10) }, me);
     await neonStore(db).debts.add(beaP.id, 2000, "Deposit");
     const rounded = await bank(day(-1), 99.5, "BEATRICE STONE", { kind: "Spend", needsReview: true });
     await run();
@@ -87,7 +87,7 @@ describe("shared events in the owner's ledger (groups step)", () => {
 
   it("money from before the event is not asked about", async () => {
     const old = await bank(day(-90), 40, "BEATRICE STONE", { kind: "Spend", needsReview: false });
-    await addCost(db, event, { title: "Cabin", cents: 30000, paidBy: me, split: equal(), date: day(-10) }, null);
+    await addCost(db, event, { title: "Cabin", cents: 30000, paidBy: me, split: equal(), date: day(-10) }, me);
     await bank(day(-9), -300, "Cabin Rentals");
     await neonStore(db).debts.add(beaP.id, 2000, "Deposit");
     await run();
@@ -96,7 +96,7 @@ describe("shared events in the owner's ledger (groups step)", () => {
 
   it("an amount that is both the event's and a personal debt is asked about too", async () => {
     await bank(day(-9), -300, "Cabin Rentals");
-    await addCost(db, event, { title: "Cabin", cents: 30000, paidBy: me, split: equal(), date: day(-10) }, null);
+    await addCost(db, event, { title: "Cabin", cents: 30000, paidBy: me, split: equal(), date: day(-10) }, me);
     await neonStore(db).debts.add(beaP.id, 100, "Concert");
     const back = await bank(day(-1), 100, "BEATRICE STONE", { kind: "Spend", needsReview: true });
     await run();
@@ -107,7 +107,7 @@ describe("shared events in the owner's ledger (groups step)", () => {
 
   it("a payment the bank already shows can't be marked paid again", async () => {
     await bank(day(-9), -300, "Cabin Rentals");
-    await addCost(db, event, { title: "Cabin", cents: 30000, paidBy: me, split: equal(), date: day(-10) }, null);
+    await addCost(db, event, { title: "Cabin", cents: 30000, paidBy: me, split: equal(), date: day(-10) }, me);
     await run();
     await bank(day(-1), 100, "BEATRICE STONE");
     await run();
@@ -116,7 +116,7 @@ describe("shared events in the owner's ledger (groups step)", () => {
 
   it("marked paid, with the money far from that day: one payment, not two", async () => {
     await bank(day(-60), -300, "Cabin Rentals");
-    await addCost(db, event, { title: "Cabin", cents: 30000, paidBy: me, split: equal(), date: day(-60) }, null);
+    await addCost(db, event, { title: "Cabin", cents: 30000, paidBy: me, split: equal(), date: day(-60) }, me);
     await addPayment(db, event, { from: bea, to: me, cents: 10000 }, bea);
     const back = await bank(day(-30), 100, "BEATRICE STONE");
     await run();
@@ -126,7 +126,7 @@ describe("shared events in the owner's ledger (groups step)", () => {
 
   it("a row in the event can't also be split or given to a person", async () => {
     const hotel = await bank(day(-9), -300, "Cabin Rentals");
-    await addCost(db, event, { title: "Cabin", cents: 30000, paidBy: me, split: equal(), date: day(-10) }, null);
+    await addCost(db, event, { title: "Cabin", cents: 30000, paidBy: me, split: equal(), date: day(-10) }, me);
     await run();
     await expect(neonStore(db).debts.split(hotel, { people: [{ personId: beaP.id, weight: 1 }], myWeight: 1 })).rejects.toThrow("part of a shared event");
     await expect(neonStore(db).debts.assign(hotel, beaP.id)).rejects.toThrow("part of a shared event");
@@ -134,7 +134,7 @@ describe("shared events in the owner's ledger (groups step)", () => {
 
   it("a claim waits for its bank row: Cal says he paid you", async () => {
     await bank(day(-9), -300, "Cabin Rentals");
-    await addCost(db, event, { title: "Cabin", cents: 30000, paidBy: me, split: equal(), date: day(-10) }, null);
+    await addCost(db, event, { title: "Cabin", cents: 30000, paidBy: me, split: equal(), date: day(-10) }, me);
     await addPayment(db, event, { from: cal, to: me, cents: 10000 }, cal);
     expect((await loadGroup(db, event)).payments[0].waiting).toBe(true);
     await run();
@@ -158,7 +158,7 @@ describe("shared events in the owner's ledger (groups step)", () => {
   it("a row split with people row by row stays out of the event", async () => {
     const hotel = await bank(day(-9), -300, "Cabin Rentals");
     await neonStore(db).debts.split(hotel, { people: [{ personId: beaP.id, weight: 1 }], myWeight: 1 });
-    await addCost(db, event, { title: "Cabin", cents: 30000, paidBy: me, split: equal(), date: day(-10) }, null);
+    await addCost(db, event, { title: "Cabin", cents: 30000, paidBy: me, split: equal(), date: day(-10) }, me);
     await run();
     expect((await loadGroup(db, event)).costs[0].waiting).toBe(true);
     expect((await row(hotel)).share).toBe(0.5);
@@ -166,7 +166,7 @@ describe("shared events in the owner's ledger (groups step)", () => {
 
   it("a removed cost gives its row back what it had", async () => {
     const hotel = await bank(day(-9), -300, "Cabin Rentals");
-    const cost = await addCost(db, event, { title: "Cabin", cents: 30000, paidBy: me, split: equal(), date: day(-10) }, null);
+    const cost = await addCost(db, event, { title: "Cabin", cents: 30000, paidBy: me, split: equal(), date: day(-10) }, me);
     await run();
     expect((await row(hotel)).share).toBeCloseTo(1 / 3);
     await deleteCost(db, event, cost, null);
@@ -176,7 +176,7 @@ describe("shared events in the owner's ledger (groups step)", () => {
 
   it("a field you change by hand afterwards stays yours", async () => {
     const hotel = await bank(day(-9), -300, "Cabin Rentals");
-    const cost = await addCost(db, event, { title: "Cabin", cents: 30000, paidBy: me, split: equal(), date: day(-10) }, null);
+    const cost = await addCost(db, event, { title: "Cabin", cents: 30000, paidBy: me, split: equal(), date: day(-10) }, me);
     await linkRow(db, event, "cost", cost, { id: hotel, cents: 30000 });
     await run();
     await new Promise((r) => setTimeout(r, 5));
@@ -193,5 +193,30 @@ describe("shared events in the owner's ledger (groups step)", () => {
     await linkRow(db, event, "cost", cost, { id: hotel, cents: 30000 });
     await run();
     expect((await row(hotel)).share).toBeCloseTo(1 / 3);
+  });
+
+  it("a cost nobody signed, or a friend's \"you paid me\", waits for you too", async () => {
+    const hotel = await bank(day(-9), -300, "Cabin Rentals");
+    const out = await bank(day(-1), -100, "To Beatrice Stone");
+    await addCost(db, event, { title: "Cabin", cents: 30000, paidBy: me, split: { by: "weights", weights: { [bea]: 1 } }, date: day(-10) }, null);
+    await addPayment(db, event, { from: me, to: bea, cents: 10000 }, bea);
+    expect(await run()).toMatchObject({ linked: 0 });
+    expect(await row(hotel)).toMatchObject({ kind: "Spend", share: 1 });
+    expect(await row(out)).toMatchObject({ kind: "Spend", share: 1 });
+  });
+
+  it("a friend's \"I paid you\" can't take money in that is filed as something else", async () => {
+    const pay = await bank(day(-1), 2500, "Employer Oy", { kind: "Earn", category: "Salary", needsReview: false });
+    await addPayment(db, event, { from: cal, to: me, cents: 250000 }, cal);
+    expect(await run()).toMatchObject({ linked: 0 });
+    expect(await row(pay)).toMatchObject({ kind: "Earn", category: "Salary" });
+  });
+
+  it("a cost of yours that a friend changed is not your word any more", async () => {
+    const hotel = await bank(day(-9), -300, "Cabin Rentals");
+    const cost = await addCost(db, event, { title: "Cabin", cents: 29900, paidBy: me, split: equal(), date: day(-10) }, me);
+    await updateCost(db, event, cost, { cents: 30000 }, bea);
+    expect(await run()).toMatchObject({ linked: 0 });
+    expect((await row(hotel)).share).toBe(1);
   });
 });

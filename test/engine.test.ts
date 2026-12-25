@@ -209,7 +209,12 @@ describe("engine on the Neon store", () => {
     const waiting = await store.receipts.waiting();
     expect(waiting[0].suggestions[0].id).toBe(telco.id);
     // You pick the payment yourself.
-    expect((await store.receipts.link(saved.receiptId!, telco.id)).receiptItems).toBe(1);
+    const mine = await store.receipts.link(saved.receiptId!, telco.id);
+    expect(mine.row).toMatchObject({ receiptItems: 1, name: "Phone Co Oy – Mobile subscription November" });
+    // And take that back: the payment is as it was, the invoice waits again.
+    await store.decisions.undo(mine.batch);
+    expect((await store.rows.list({ from: "2026-11-01", to: "2026-11-30" })).find((r) => r.id === telco.id)).toMatchObject({ receiptItems: 0, name: "PTL*Phone Co", notes: "", needsReview: telco.needsReview });
+    expect((await store.receipts.waiting()).map((w) => w.receipt.receiptId)).toEqual([saved.receiptId]);
   });
 
   it("tracks recurring payments", async () => {

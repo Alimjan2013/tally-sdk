@@ -108,7 +108,7 @@ shareRoutes.use("*", async (c, next) => {
     const [{ n }] = await db.query("select count(*)::int as n from group_log where event_id = $1 and at > now() - interval '1 hour'", [event.eventId]);
     if (n >= GUEST_WRITES_PER_HOUR) return cors(c.json({ error: "Too many changes in the last hour. Try again later." }, 429));
   }
-  // Who is writing: the member the page says it is (only for the log; it is not a sign-in).
+  // Who is writing: the member the page says it is (for the log; it is not a sign-in, so never the owner: see write).
   const m = c.req.header("x-member");
   c.set("member", m && UUID_RE.test(m) ? m : null);
   await next();
@@ -124,7 +124,8 @@ function write<I>(path: string, method: "post" | "patch" | "delete", check: ((ra
     const { db, event } = c.var;
     try {
       const g = await loadGroup(db, event.eventId);
-      const member = c.var.member && g.members.some((x) => x.id === c.var.member) ? c.var.member : null;
+      // What the owner writes down is linked to their bank by itself, so a link can't write in the owner's name.
+      const member = g.members.find((x) => x.id === c.var.member && !x.isOwner)?.id ?? null;
       c.set("member", member);
       await run(c, input, g);
       ownerNumbersSoon(c);

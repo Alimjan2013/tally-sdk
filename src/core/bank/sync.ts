@@ -225,7 +225,7 @@ export async function syncBanks({ db, eb, importRows, saveBalances, today = new 
         // The balance is saved as the end of a whole day, so it lines up with the rows (which have only a date):
         // a closing balance keeps its own day; a balance from today becomes yesterday's, less today's booked rows
         // and less today's payments still pending (the bank has taken them off; their rows come once booked).
-        let bal: { amount: number; date: string } | null = null;
+        let bal: { amount: number; date: string; fromToday: boolean } | null = null;
         if (a.balanceAccount) {
           const b = pickBalance(await eb.balances(a.uid));
           if (b) {
@@ -235,13 +235,13 @@ export async function syncBanks({ db, eb, importRows, saveBalances, today = new 
               // Skip only this balance: the account's rows and the bank's other accounts still sync.
               entry.ok = false;
               entry.error = `${a.name ?? "An account"} is in ${b.currency}, ${a.balanceAccount} is kept in ${currencyOf(a.balanceAccount)}: set its balance to "Don't use balance".`;
-            } else bal = b.date && b.date < today ? { amount: b.amount, date: b.date } : { amount: b.amount, date: yesterday };
+            } else bal = b.date && b.date < today ? { amount: b.amount, date: b.date, fromToday: false } : { amount: b.amount, date: yesterday, fromToday: true };
           }
         }
         const addBalance = (todayRows: number, pending = 0) => {
           if (!bal || !a.balanceAccount) return;
           const sum = balanceSums.get(a.balanceAccount) ?? { amount: 0, currency: currencyOf(a.balanceAccount), date: bal.date };
-          sum.amount += bal.amount - (bal.date === yesterday ? todayRows + pending : 0);
+          sum.amount += bal.amount - (bal.fromToday ? todayRows + pending : 0);
           if (bal.date < sum.date) sum.date = bal.date;
           balanceSums.set(a.balanceAccount, sum);
         };
@@ -274,7 +274,7 @@ export async function syncBanks({ db, eb, importRows, saveBalances, today = new 
         const since = addDays(from, -3);
         const csvRows = have
           .filter((t) => t.date >= since && (t.origAmount ?? t.amountHome) != null && !(facts.get(t.id)?.externalId ?? "").startsWith("eb|"))
-          .map((t) => ({ date: t.date, amount: (t.origAmount ?? t.amountHome)!, importId: facts.get(t.id)?.externalId ?? null }));
+          .map((t) => ({ date: t.date, amount: (t.origAmount ?? t.amountHome)!, currency: t.origCurrency ?? facts.get(t.id)?.currency, importId: facts.get(t.id)?.externalId ?? null }));
         const fresh = withoutCsvDuplicates(mine, csvRows);
         acc.alreadyFromCsv = mine.length - fresh.length;
         acc.new = fresh.length;

@@ -270,8 +270,11 @@ export async function updateCost(db: Db, eventId: string, id: string, input: Par
   const next = { title: input.title != null ? cleanName(input.title, 80, "title") : cur.title, cents: input.cents ?? cur.cents, paidBy: input.paidBy ?? cur.paidBy, split: input.split ?? cur.split, date: input.date ?? cur.date };
   checkCost(g, next);
   if (!DAY.test(next.date)) throw new GroupError("date must be YYYY-MM-DD");
+  // Changed by someone else, it is no longer what the owner wrote down (their own costs are linked to their bank by themselves).
+  const owner = g.members.find((m) => m.isOwner)?.id;
+  const addedBy = cur.addedBy === owner && by !== owner ? by : cur.addedBy;
   await db.transaction([
-    { text: "update group_costs set title = $3, cents = $4, paid_by = $5, split = $6, date = $7, updated_at = now() where event_id = $1 and id = $2", params: [eventId, id, next.title, next.cents, next.paidBy, JSON.stringify(next.split), next.date] },
+    { text: "update group_costs set title = $3, cents = $4, paid_by = $5, split = $6, date = $7, added_by = $8, updated_at = now() where event_id = $1 and id = $2", params: [eventId, id, next.title, next.cents, next.paidBy, JSON.stringify(next.split), next.date, addedBy] },
     log(eventId, by, "cost.edit", { id, title: next.title, cents: next.cents, before: { title: cur.title, cents: cur.cents } }),
   ]);
 }
