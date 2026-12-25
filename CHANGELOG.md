@@ -1,5 +1,23 @@
 # @is-ali/tally-sdk
 
+## 0.9.0
+
+### Minor Changes
+
+- Breaking: whoIsCalling throws AuthUnavailable (503) when Neon Auth can't answer, instead of saying nobody is signed in. ([#25](https://github.com/Alimjan2013/tally-sdk/pull/25))
+
+### Patch Changes
+
+- Connecting a bank again replaces the connection whose consent ended, and an unlinked bank is no longer listed. ([#25](https://github.com/Alimjan2013/tally-sdk/pull/25))
+- Balance checks and net worth count money moved into an account in another currency, as the balance page does. ([#25](https://github.com/Alimjan2013/tally-sdk/pull/25))
+- Answering a joint payment again takes back the loan the earlier answer made. ([#25](https://github.com/Alimjan2013/tally-sdk/pull/25))
+- A payment the decisions model calls no purchase isn't sent to the chat model too, nor asked about again. ([#25](https://github.com/Alimjan2013/tally-sdk/pull/25))
+- tell({ rules }) keeps the rules and answers of an account that a wallet's bill brought. ([#25](https://github.com/Alimjan2013/tally-sdk/pull/25))
+- PUT /transactions/:id/split accepts myWeight 0: the others owe all of it. ([#25](https://github.com/Alimjan2013/tally-sdk/pull/25))
+- A receipt with an impossible due date no longer stops the list of waiting receipts. ([#25](https://github.com/Alimjan2013/tally-sdk/pull/25))
+- Taking a bank row off a shared cost or payment brings back the amount that was written down. ([#25](https://github.com/Alimjan2013/tally-sdk/pull/25))
+- Bank sync saves no balance for an account while one of the bank accounts it adds up can't be read. ([#25](https://github.com/Alimjan2013/tally-sdk/pull/25))
+
 ## 0.8.1
 
 ### Patch Changes
