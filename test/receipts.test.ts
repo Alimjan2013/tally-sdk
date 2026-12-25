@@ -5,7 +5,9 @@ import { describe, expect, it } from "vitest";
 import { neonStore } from "../src/core/db/neon-store";
 import { demoReceipt, findCandidates, readReceipt, tidy, validateSave } from "../src/core/receipts";
 import { itemsSum, parseSharedBy, scaleTo, fxRate, shareFor } from "../src/core/steps/receipts";
+import type { Txn } from "../src/core/report";
 import type { LedgerRow } from "../src/core/types";
+import { txn as aTxn } from "./helpers/rows";
 import { testDb } from "./helpers/pglite";
 
 /** A tally store on an in-memory Postgres; `fetch` answers exchange-rate calls. */
@@ -13,22 +15,8 @@ const dbStore = async (fetch: typeof globalThis.fetch = (async () => new Respons
 const bankRow = (importId: string, date: string, amountHome: number, extra: Partial<LedgerRow> = {}): LedgerRow => ({
   importId, account: "Everyday", date, name: "Greengrocer", amount: amountHome, currency: "EUR", amountHome, fee: 0, bankType: "Card Payment", kind: "Spend", category: null, share: 1, needsReview: false, ...extra,
 });
-import type { Txn } from "../src/core/report";
 
-const txn = (id: string, date: string, amountHome: number, extra: Partial<Txn> = {}): Txn => ({
-  id,
-  date,
-  name: `shop ${id}`,
-  account: "Everyday",
-  amountHome,
-  kind: "Spend",
-  category: "Groceries",
-  share: 1,
-  needsReview: false,
-  notes: "",
-  matched: false,
-  ...extra,
-});
+const txn = (id: string, date: string, amountHome: number, extra: Partial<Txn> = {}) => aTxn(id, date, amountHome, `shop ${id}`, { category: "Groceries", ...extra });
 
 describe("findCandidates", () => {
   const rows = [
@@ -249,7 +237,7 @@ describe("documents without a date", () => {
   });
 
   it("only looks 4 days back when the document has a date", () => {
-    const rows = [{ id: "old", date: "2026-11-20", name: "x", account: "Everyday", amountHome: -10, kind: "Spend", category: null, share: 1, needsReview: false, notes: "", matched: false }] as any;
+    const rows = [aTxn("old", "2026-11-20", -10)];
     expect(findCandidates(rows, "2026-11-29", 10).length).toBe(0);
     expect(findCandidates(rows, "2026-11-29", 10, 8, { daysBefore: 30 })[0].exact).toBe(true);
   });
@@ -257,8 +245,7 @@ describe("documents without a date", () => {
 
 describe("same amount means to the cent", () => {
   it("does not treat 31.10 as the same as 31.25", () => {
-    const row = (id: string, amountHome: number, date: string) => ({ id, date, name: id, account: "Our Home", amountHome, kind: "Spend", category: null, share: 0.5, needsReview: false, notes: "", matched: false });
-    const c = findCandidates([row("prisma", -31.25, "2026-11-01"), row("lidl", -31.1, "2026-10-30")] as any, "2026-10-31", 31.25);
+    const c = findCandidates([aTxn("prisma", "2026-11-01", -31.25), aTxn("lidl", "2026-10-30", -31.1)], "2026-10-31", 31.25);
     expect(c.filter((x) => x.exact).map((x) => x.id)).toEqual(["prisma"]);
   });
 });
@@ -280,8 +267,7 @@ describe("edge cases", () => {
   });
 
   it("matches a refund or money received to the incoming bank row", () => {
-    const row = (id: string, amountHome: number, kind = "Spend") => ({ id, date: "2026-11-21", name: id, account: "Everyday", amountHome, kind, category: null, share: 1, needsReview: false, notes: "", matched: false });
-    const c = findCandidates([row("in", 1.89, "Spend"), row("out", -1.89)] as any, "2026-11-21", -1.89);
+    const c = findCandidates([aTxn("in", "2026-11-21", 1.89), aTxn("out", "2026-11-21", -1.89)], "2026-11-21", -1.89);
     expect(c.filter((x) => x.exact).map((x) => x.id)).toEqual(["in"]);
   });
 

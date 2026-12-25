@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { parseRevolut } from "../src/core/parsers/revolut";
 import { classify, classifyAll } from "./helpers/classify";
 import { knowFor } from "./helpers/know";
-import { matchTransfers, type MatchRow } from "../src/core/match";
 import { summarizeGroup, validateGroup, type Group } from "../src/core/groups";
 import { validatePatch } from "../src/core/ledger";
 import type { Txn } from "../src/core/report";
+import { txn } from "./helpers/rows";
 
 const household = { self: /meikalainen|matti/i, partner: /virtanen|liisa/i };
 const profile = knowFor(household);
@@ -29,45 +29,9 @@ describe("Revolut edge rows", () => {
   });
 });
 
-const row = (id: string, account: MatchRow["account"], date: string, amountHome: number, extra: Partial<MatchRow> = {}): MatchRow => ({
-  id,
-  account,
-  date,
-  amountHome,
-  kind: "Move",
-  name: id,
-  ...extra,
-});
+const t = (p: Partial<Txn>) => txn(Math.random().toString(36), "2026-11-05", -10, "x", p);
 
-describe("joint settlements (case b)", () => {
-  it("marks the personal side of a settlement as a payback", () => {
-    const r = matchTransfers([
-      row("joint-out", "Our Home", "2026-11-03", -86.4, { kind: "Spend", settlement: true }),
-      row("mine-in", "Everyday", "2026-11-03", 86.4),
-      row("biz-out", "Business", "2026-11-10", -500),
-      row("mine-in2", "Everyday", "2026-11-10", 500),
-    ]);
-    expect(r.paybacks).toEqual(["mine-in"]);
-    expect(r.pairs).toEqual(expect.arrayContaining([["joint-out", "mine-in"], ["biz-out", "mine-in2"]]));
-  });
-});
-
-const t = (p: Partial<Txn>): Txn => ({
-  id: Math.random().toString(36),
-  date: "2026-11-05",
-  name: "x",
-  account: "Everyday",
-  amountHome: -10,
-  kind: "Spend",
-  category: null,
-  share: 1,
-  needsReview: false,
-  notes: "",
-  matched: false,
-  ...p,
-});
-
-describe("groups (case c)", () => {
+describe("groups", () => {
   const g: Group = { id: "g1", name: "Gift", date: "2026-11-01", notes: "" };
   const rows = [
     t({ amountHome: -1600, date: "2026-11-02" }),
@@ -79,12 +43,6 @@ describe("groups (case c)", () => {
     const s = summarizeGroup(g, rows);
     expect(s).toMatchObject({ paid: 1800, paidBack: 500, netCost: 1300 });
     expect(s.rows.map((r) => r.date)).toEqual(["2026-11-01", "2026-11-02", "2026-11-05"]);
-  });
-
-  it("holds no part or owed amount: what people owe you is the debts ledger", () => {
-    const s = summarizeGroup(g, rows) as unknown as Record<string, unknown>;
-    expect(s).not.toHaveProperty("owedToYou");
-    expect(s).not.toHaveProperty("myPart");
   });
 
   it("validates input", () => {

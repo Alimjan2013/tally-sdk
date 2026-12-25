@@ -7,6 +7,7 @@ import { myAmount } from "../src/core/report";
 import { movements, type BalanceRow } from "../src/core/balances";
 import { acc } from "../src/core/accounts";
 import { Changed, type Store } from "../src/core/store";
+import { thingInsert } from "../src/core/view";
 import { createTally, memoryStore } from "../src/index";
 import { csv } from "../src/sources/public";
 import { testDb } from "./helpers/pglite";
@@ -134,16 +135,19 @@ describe("two runs at once", () => {
 
 describe("a transfer whose other side comes later", () => {
   it("is paired then, and no longer counts as saved or as a question", async () => {
-    const tally = createTally({ store: memoryStore(), now: () => new Date("2026-12-10T12:00:00Z") } as any);
-    await tally.tell({ accounts: [{ name: "Card" }, { name: "Bank" }, { name: "Depot", type: "savings" } as any], rules: [{ id: "own", when: { name: "own account" }, then: { kind: "Move" } }] } as any);
+    const store = memoryStore();
+    const tally = createTally({ store, today: () => "2026-12-10" });
+    await tally.tell({ accounts: [{ name: "Card" }, { name: "Bank" }, { name: "Depot", kind: "savings" } as any], rules: [{ id: "own", when: { name: "own account" }, then: { kind: "Move" } }] } as any);
+    // With no other side, it went to savings.
+    await store.apply([thingInsert({ type: "rule", key: "gone", name: "gone", data: { list: "unpaired", order: 0, when: { name: "own account" }, then: { kind: "Move", to: "Depot" } } })]);
     await tally.import(file("2026-12-01,Own account,-200"));
     await tally.run();
-    const out = (await tally.rows.list())[0]!;
+    expect((await tally.rows.list())[0]).toMatchObject({ kind: "Move", to: "Depot" });
     await tally.import(csv("Date,Text,Amount\n2026-12-02,Own account,200", { ...cols, account: "Bank" }));
     await tally.run();
     const rows = await tally.rows.list();
     expect(rows.map((r) => [r.kind, r.to, r.needsReview])).toEqual([["Move", null, false], ["Move", null, false]]);
-    expect(rows.some((r) => r.id === out.id && r.notes.includes("no matching"))).toBe(false);
+    expect(rows.map((r) => r.notes)).toEqual(["", ""]);
   });
 });
 

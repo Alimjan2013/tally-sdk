@@ -23,21 +23,22 @@ Days start at midnight where you live: `tell({ timeZone: "Europe/Paris" })`, UTC
 
 ## All methods
 
-On the tally itself: `tell`, `import`, `run`, `report`, `undo`, `step` (one pipeline step) and `know` (what you told it). The rest is grouped:
+On the tally itself: `tell`, `import`, `run`, `report`, `undo`, `step` (one pipeline step), `know` (what you told it) and `today` (the date where you live). The rest is grouped:
 
 | Group | Methods |
 |---|---|
 | `tally.rows` | `list({ from?, to? })`, `get(id)`, `update(id, patch)`, `add({ account, date, name, amount })`, `remove(ids)`, `alreadyHave(lines)` |
 | `tally.categories` | `list()`, `save(name, role)`, `rename(from, to)` |
 | `tally.rules` | `list()`, `save(rule)`, `delete(id)`, `items()`, `setItem(id, { on?, move? })`, `learn(rowId)` |
-| `tally.accounts` | `list()`, `save(account)`; for one you bring in later: `open(name, currency)`, `questions(name)`, `answer(name, answers)`, `previewStart(name)`, `start(name)`, `stop(name)`, `received(name, { source, from, to }, {})` |
+| `tally.accounts` | `list()`, `save(account)`; for one you bring in later: `open(name, currency)`, `questions(name)`, `answer(name, answers)`, `previewStart(name)`, `start(name)`, `stop(name)`, `received(name, { source, from, to }, {})`, `nameFor(name, currency)` |
 | `tally.balances` | `summary(today?)`, `addSnapshot({ account, balance, date? })`, `archiveSnapshot(id, archived)`, `fromStatement(found)`, `history(from)` |
 | `tally.joint` | `questions()`, `answer(rowId, "me" \| "partner" \| "shared")` |
-| `tally.people` | `list()`, `create(input)`, `update(id, input)`, `joint(months?)` |
+| `tally.people` | `list()`, `create(input)`, `update(id, input)`, `joint(months?)`, `get(id)`, `names()`, `merge(id, into)`, `split(id)` |
+| `tally.places` | `list()`, `months()`, `answer(ids, answer)` (gives `{ batch }`), `undo(batch)` |
 | `tally.debts` | `balances()` (each person: what they owe you), `list()`, `split(rowId, { people, myWeight })`, `splitOf(rowId)`, `assign(rowId, personId)`, `add(personId, amount, note)`, `writeOff(personId, { category, amount? })`, `remove(id)` |
 | `tally.trips` | `list()`, `create(input)`, `update(id, input)`, `delete(id)`, `tag(tripId, rowIds)`, `split(tripId, { people, myWeight })` |
 | `tally.groups` | `list()`, `create(input)`, `update(id, input)` |
-| `tally.receipts` | `save(request)`, `remove({ ledgerRow?, receiptId? })`, `restore(itemIds)`, `link(receiptId, rowId)`, `ofRow(rowId)`, `waiting()`, `linkedItemIds(rowId)`, `sameSaved(date, total)` |
+| `tally.receipts` | `save(request)`, `remove({ ledgerRow?, receiptId? })`, `restore(itemIds)`, `link(receiptId, rowId)` (gives `{ row, batch }`; `batch` undoes it), `ofRow(rowId)`, `waiting()`, `linkedItemIds(rowId)`, `sameSaved(date, total)` |
 | `tally.recurring` | `list()`, `set(id, change)`, `summary()` (cost a month and a year, what comes next, new prices, quiet ones) |
 | `tally.decisions` | `suggestions()`, `recent()`, `undo(decisionId)` |
 

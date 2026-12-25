@@ -1,31 +1,26 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { dbFor, usesStore } from "../../core/store-env";
+import { balanceTargets } from "../../core/accounts";
 import { ebClient, ebReady } from "../../core/bank/enable-banking";
-import { accountsOf, balanceTargetsFor, ledgerTargetsFor, listConnections, removeConnection, setAccountTargets, signState } from "../../core/bank/sync";
+import { accountsOf, ledgerTargetsFor, listConnections, removeConnection, setAccountTargets, signState } from "../../core/bank/sync";
 import { JOB, recordJob } from "../../core/alerts";
 import { syncNow } from "../ingest";
-import type { AppType, Env } from "../context";
+import { st, type AppType } from "../context";
 import { route } from "../route";
 
 export const bankRoutes = new Hono<AppType>();
 
-const bankDb = (env: Env) => {
-  if (!usesStore(env)) throw new HTTPException(409, { message: "Bank sync needs the database (DATABASE_URL)." });
-  return dbFor(env);
-};
-
 /** GET /api/bank -> is bank sync set up, connected banks and their accounts. */
 bankRoutes.get("/bank", async (c) => {
   const ready = ebReady(c.env);
-  const db = bankDb(c.env);
+  const db = st(c).db;
   const [connections, accounts] = await Promise.all([listConnections(db), accountsOf(db)]);
   return c.json({
     ready,
     reason: ready ? null : "Enable Banking isn't set up yet (EB_APP_ID and EB_PRIVATE_KEY secrets).",
     connections: connections.map(({ sessionId, ...c }) => c),
     ledgerAccounts: ledgerTargetsFor(accounts),
-    balanceAccounts: balanceTargetsFor(accounts),
+    balanceAccounts: balanceTargets(accounts),
   });
 });
 
@@ -38,7 +33,6 @@ bankRoutes.get("/bank/banks", async (c) => {
 
 /** POST /api/bank/connect {bank, country} -> {url}: open it to sign in at your bank. */
 bankRoutes.post("/bank/connect", async (c) => {
-  bankDb(c.env);
   const body: any = await c.req.json().catch(() => ({}));
   const name = String(body.bank ?? "").trim();
   const country = String(body.country ?? "FI").toUpperCase().slice(0, 2);
@@ -60,17 +54,17 @@ bankRoutes.post("/bank/connect", async (c) => {
 });
 
 /** POST /api/bank/sync -> fetch new rows and balances now (also runs at set times, see the Worker's crons). */
-route(bankRoutes, "post", "/bank/sync", { ids: [] }, (c) => recordJob(bankDb(c.env), JOB.sync, () => syncNow(c.env)));
+route(bankRoutes, "post", "/bank/sync", { ids: [] }, (c) => recordJob(st(c).db, JOB.sync, () => syncNow(c.env)));
 
 /** PATCH /api/bank/accounts/:uid {ledgerAccount, balanceAccount} -> where this bank account's rows and balance go. */
 route(bankRoutes, "patch", "/bank/accounts/:uid", { ids: [], body: (b) => b ?? {} }, async (c, body) => {
-  await setAccountTargets(bankDb(c.env), c.req.param("uid") ?? "", body.ledgerAccount ?? null, body.balanceAccount ?? null);
+  await setAccountTargets(st(c).db, c.req.param("uid") ?? "", body.ledgerAccount ?? null, body.balanceAccount ?? null);
   return { ok: true };
 });
 
 /** GET /api/bank/accounts/:uid/transactions?from=YYYY-MM-DD -> what the bank has for this account, nothing imported (to check before choosing where it goes). */
 route(bankRoutes, "get", "/bank/accounts/:uid/transactions", { ids: [] }, async (c) => {
-  const db = bankDb(c.env);
+  const db = st(c).db;
   const uid = c.req.param("uid") ?? "";
   const [known] = await db.query("select uid from bank_accounts where uid = $1", [uid]);
   if (!known) throw new HTTPException(404, { message: "No such bank account." });
@@ -93,6 +87,6 @@ route(bankRoutes, "get", "/bank/accounts/:uid/transactions", { ids: [] }, async 
 
 /** DELETE /api/bank/connections/:id -> stop reading this bank (also ends the consent at the bank). */
 route(bankRoutes, "delete", "/bank/connections/:id", { ids: [] }, async (c) => {
-  await removeConnection(bankDb(c.env), ebReady(c.env) ? ebClient(c.env) : null, c.req.param("id") ?? "");
+  await removeConnection(st(c).db, ebReady(c.env) ? ebClient(c.env) : null, c.req.param("id") ?? "");
   return { ok: true };
 });

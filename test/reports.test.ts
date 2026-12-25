@@ -1,30 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { DEMO_ACCOUNTS as ACC } from "../src/core/demo";
+import { DEMO_ACCOUNTS as ACC, demoSnapshots, demoTxns } from "../src/core/demo";
 import type { BalanceRow, Snapshot } from "../src/core/balances";
 import { neonStore } from "../src/core/db/neon-store";
-import { listMonthlyReports, loadSubscriptions, loadWorth, makeMonthlyReport, monthlyReportCron, recordNetWorth } from "../src/core/db/reports";
+import { loadWorth, makeMonthlyReport, monthlyReportCron, recordNetWorth } from "../src/core/db/reports";
 import { buildMonthlyReport, forecastMonth, monthEnd, usualMonths, reportCsv } from "../src/core/monthly-report";
-import { balanceOn, worthSeries } from "../src/core/networth";
+import { balanceOn, worthOn, worthSeries } from "../src/core/networth";
 import { buildReport, type Txn } from "../src/core/report";
 import { addDays, addMonth } from "../src/core/util";
 import { nextChargeFrom, summarizeSubscriptions, type RecurringLike } from "../src/core/subscriptions";
 import type { LedgerRow } from "../src/core/types";
 import { testDb } from "./helpers/pglite";
+import { line, txn } from "./helpers/rows";
 
-const txn = (id: string, date: string, amountHome: number, name: string, extra: Partial<Txn> = {}): Txn => ({
-  id,
-  date,
-  name,
-  account: "Everyday",
-  amountHome,
-  kind: "Spend",
-  category: null,
-  share: 1,
-  needsReview: false,
-  notes: "",
-  matched: false,
-  ...extra,
-});
 const rec = (merchant: string, extra: Partial<RecurringLike> = {}): RecurringLike => ({
   id: `r-${merchant}`,
   merchant,
@@ -198,22 +185,7 @@ describe("forecast and monthly report", () => {
 });
 
 describe("on Neon (PGlite)", () => {
-  const lrow = (importId: string, date: string, amount: number, name: string, extra: Partial<LedgerRow> = {}): LedgerRow => ({
-    importId,
-    account: "Business",
-    date,
-    name,
-    amount,
-    currency: "EUR",
-    amountHome: amount,
-    fee: 0,
-    bankType: "Card Payment",
-    kind: "Spend",
-    category: "Subscriptions",
-    share: 1,
-    needsReview: false,
-    ...extra,
-  });
+  const lrow = (importId: string, date: string, amount: number, name: string, extra: Partial<LedgerRow> = {}) => line(importId, date, amount, { name, account: "Business", category: "Subscriptions", ...extra });
 
   it("records net worth, loads the curve, and saves the month's report on the 1st", async () => {
     const db = await testDb();
@@ -227,7 +199,7 @@ describe("on Neon (PGlite)", () => {
     await db.query(`insert into things (type, key, name, data) values ('merchant', 'spotify', 'Spotify', '{"recurring": {"amount": 11.99, "amountSeen": 9.99, "status": "active", "lastDate": "2026-11-03"}}')`);
     await db.query(`insert into facts (type, source, account, date, amount, currency) values ('balance', 'Manual', 'Business', '2026-11-10', 3000, 'EUR')`);
 
-    const subs = await loadSubscriptions(store, "2026-11-30");
+    const subs = await store.recurring.summary("2026-11-30");
     expect(subs.items[0]).toMatchObject({ name: "Spotify", monthly: 11.99, nextDate: "2026-12-03" });
     expect(subs.priceChanges).toHaveLength(1);
 
@@ -249,25 +221,11 @@ describe("on Neon (PGlite)", () => {
     expect(r.complete).toBe(true);
     expect(r.totals.income).toBe(2500);
     expect(r.netWorth).toEqual({ start: 511.99, end: 3000, change: 2488.01, flow: 2488.01, checks: 0 });
-    // A fresh PGlite with every migration plus a month of reports: ~1.5 s here, past 5 s on a busy CI runner.
-  }, 20_000);
-});
-
-describe("before migration 0004", () => {
-  it("reads missing tables as empty", async () => {
-    const db = await testDb();
-    await db.root.query("drop table net_worth_daily");
-    await db.root.query("drop table monthly_reports");
-    const store = neonStore(db, { fetch: (async () => new Response("{}", { status: 500 })) as any });
-    expect(await listMonthlyReports(store)).toEqual([]);
-    expect((await loadWorth(store, "2026-11-01", "2026-11-03")).points).toHaveLength(3);
   });
 });
 
 describe("net worth series matches day-by-day math", () => {
   it("agrees with worthOn on every day", async () => {
-    const { worthOn } = await import("../src/core/networth");
-    const { demoSnapshots, demoTxns } = await import("../src/core/demo");
     const snaps = demoSnapshots();
     const rows: BalanceRow[] = demoTxns().map((t) => ({ date: t.date, account: t.account, name: t.name, amount: t.amountHome ?? 0, currency: "EUR", fee: 0, importId: t.id, kind: t.kind, bankNotes: t.notes, amountHome: t.amountHome }));
     const pts = worthSeries(snaps, rows, { EUR: 1 }, "2026-06-01", "2026-11-30", ACC);

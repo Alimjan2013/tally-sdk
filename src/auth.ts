@@ -196,7 +196,7 @@ export async function proxyAuth(env: AuthEnv, req: Request, path: string, f: typ
     if (key === "set-cookie" || key === "content-length" || key === "content-encoding" || key.startsWith("access-control-")) continue;
     out.append(k, v);
   }
-  for (const c of getSetCookies(res.headers)) out.append("set-cookie", hardenCookie(c));
+  for (const c of res.headers.getSetCookie()) out.append("set-cookie", hardenCookie(c));
   if (path === "/sign-out") cache.clear();
   return new Response(res.body, { status: res.status, headers: out });
 }
@@ -207,11 +207,4 @@ function hardenCookie(c: string): string {
   if (!/;\s*httponly/i.test(out)) out += "; HttpOnly";
   if (!/;\s*secure/i.test(out)) out += "; Secure";
   return out;
-}
-
-function getSetCookies(h: Headers): string[] {
-  const any = h as any;
-  if (typeof any.getSetCookie === "function") return any.getSetCookie();
-  const v = h.get("set-cookie");
-  return v ? v.split(/,(?=\s*[^;,\s]+=)/) : [];
 }

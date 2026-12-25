@@ -57,7 +57,6 @@ export async function applyMigrations(db: Db, files: MigrationFiles): Promise<st
       if (await already()) continue; // the other isolate applied it while this one waited
       throw e;
     }
-    await db.query("insert into schema_migrations (version) values ($1) on conflict do nothing", [version]);
     applied.push(version);
   }
   return applied;

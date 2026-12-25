@@ -9,6 +9,7 @@
  * unusual way, can get through. Photos and PDFs are sent as they are.
  */
 import type { Person } from "./people";
+import { UUID } from "./util";
 
 type Kind = "PERSON" | "EMAIL" | "PHONE" | "NUMBER" | "ADDRESS";
 
@@ -17,7 +18,6 @@ const PLACEHOLDER = /<?\b(PERSON|EMAIL|PHONE|NUMBER|ADDRESS)_(\d+)\b>?/g;
 /** For the model, when something was swapped. */
 export const MASK_NOTE = "Text like <PERSON_1> or <NUMBER_2> stands for a personal detail that was left out. Where your answer needs that detail, copy the placeholder exactly.";
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL = /[\p{L}\d._%+-]{1,64}@[\p{L}\d-]+(?:\.[\p{L}\d-]+)+/gu;
 
 const IBAN = /\b[A-Z]{2}\d{2}(?: ?[A-Z\d]{4}){2,7}(?: ?[A-Z\d]{1,3})?\b/g;

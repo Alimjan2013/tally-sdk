@@ -6,7 +6,7 @@
 import type { Person } from "./people";
 import type { Core, Thing } from "./project";
 
-const toPerson = (t: Thing): Person => ({ id: t.id, name: t.name, relation: t.data.relation, aliases: t.data.aliases ?? [], notes: t.data.notes ?? "", archived: t.archived });
+export const toPerson = (t: Thing): Person => ({ id: t.id, name: t.name, relation: t.data.relation, aliases: t.data.aliases ?? [], notes: t.data.notes ?? "", archived: t.archived });
 
 /** Who each merged person is now: their id to the other's. */
 function mergedInto(things: Thing[]): Map<string, string> {

@@ -1,10 +1,9 @@
 /**
- * Made-up ledger for trying the UI without a database (/?demo=1 or no DATABASE_URL).
+ * Made-up ledger for the demo user (seedDemo saves it).
  * Names and amounts are invented; the shape follows what the importers write.
  */
 import { acc, shareOf, type AccountDef } from "./accounts";
 import type { BalanceKey, Snapshot } from "./balances";
-import type { Group } from "./groups";
 import type { Txn } from "./report";
 import type { Account, Kind } from "./types";
 
@@ -18,7 +17,6 @@ export const DEMO_ACCOUNTS: AccountDef[] = [
   acc({ name: "Index Funds", kind: "invested", ledger: true, balance: true, source: "deposits", balanceTarget: true, note: "Investments", hint: "Deposits are added. Calibrate now and then to catch market gains or losses." }),
   acc({ name: "Fixed Term", kind: "savings", ledger: true, ledgerTarget: true, balanceAs: "Rainy Day" }),
 ];
-
 
 type Seed = [day: number, name: string, account: Account, amount: number, kind: Kind, category: string | null, review?: boolean, notes?: string, to?: string];
 
@@ -90,21 +88,10 @@ export function demoTxns(): Txn[] {
         needsReview: review ?? false,
         notes: notes ?? "",
         matched: kind === "Move" && !to && !review,
-        group: null,
-        trip: month === "2026-10" && DEMO_TRIP_ROWS.includes(name) ? DEMO_TRIP_ID : null,
-        ...(name === "Corner Foods" ? { receiptItems: 8 } : {}),
       });
     }
   }
   return out.sort((a, b) => b.date.localeCompare(a.date));
-}
-
-const DEMO_TRIP_ID = "demo-trip";
-const DEMO_TRIP_ROWS = ["Lakeside hotel", "Train tickets", "From a friend"];
-
-/** Related rows in the demo: none yet (trips are tags). */
-export function demoGroups(): Group[] {
-  return [];
 }
 
 /** Made-up balance snapshots for the demo: one per account in early August, a few later calibrations. */

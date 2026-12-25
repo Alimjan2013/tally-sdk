@@ -2,26 +2,10 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { dbStore } from "../src/core/db/core";
 import { runStep } from "../src/core/pipeline";
 import { neonStore } from "../src/core/db/neon-store";
-import type { LedgerRow } from "../src/core/types";
 import { testDb } from "./helpers/pglite";
 import { HOUSE_ANSWERS } from "./helpers/household";
+import { line as row } from "./helpers/rows";
 
-const row = (importId: string, date: string, amount: number, extra: Partial<LedgerRow> = {}): LedgerRow => ({
-  importId,
-  account: "Everyday",
-  date,
-  name: `Shop ${importId}`,
-  amount,
-  currency: "EUR",
-  amountHome: amount,
-  fee: 0,
-  bankType: "Card Payment",
-  kind: "Spend",
-  category: "Groceries",
-  share: 1,
-  needsReview: false,
-  ...extra,
-});
 
 /** No network: exchange rates are never needed in these tests (all EUR). */
 const noFetch = (async () => new Response("{}", { status: 500 })) as unknown as typeof fetch;

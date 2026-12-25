@@ -1,6 +1,6 @@
 /**
  * Subscriptions and fixed costs: the payments the judgment engine found coming back every
- * month (the recurring table), with what they really cost you.
+ * month, with what they really cost you.
  *
  * Every amount here is your net cost: the bank amount × your share (a joint-account bill
  * counts half). Prices (what the shop charged) are kept apart so a price rise shows even
@@ -10,7 +10,7 @@ import { DAY, addMonth, daysBefore, daysBetween, r2 } from "./util";
 import { bankText, mainPayments, merchantKey, myAmount, NO_TAGS, sameMerchantKey, YEAR_AND_A_MONTH, atLeastHalf, type CategoryTags, type Txn } from "./report";
 import { ruleCovers } from "./merchant-rules";
 
-/** A row of the recurring table (tally.recurring.list). */
+/** A payment that comes back, as tally.recurring.list gives it. */
 export interface RecurringLike {
   id: string;
   /** Left out: every month. */

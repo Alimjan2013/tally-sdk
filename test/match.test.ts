@@ -66,6 +66,7 @@ describe("matchTransfers", () => {
       { ...row("joint-to-partner", "Our Home", "2026-08-01", -72.5, "Spend"), settlement: true },
     ]);
     expect(r.pairs).toEqual([["joint-settle", "everyday-in"]]);
+    expect(r.paybacks).toEqual(["everyday-in"]);
     expect(r.unmatched).toEqual([]);
   });
 

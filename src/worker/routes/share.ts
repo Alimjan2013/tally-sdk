@@ -8,8 +8,7 @@
  * - Guests can add and fix costs and payments, add and rename people. They can't touch a cost that is the
  *   owner's bank row, remove people, or change the owner's name. Money to or from the owner stays a claim
  *   until the owner's bank shows it.
- * - The page is meant to live on its own host (the app keeps its API token in localStorage on its own
- *   origin): list that origin in SHARE_ORIGINS for CORS.
+ * - The page is meant to live on its own host: list that origin in SHARE_ORIGINS for CORS.
  */
 import { aiKey } from "../../core/ai";
 import { Hono, type Context } from "hono";

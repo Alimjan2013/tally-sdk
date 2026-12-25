@@ -1,6 +1,6 @@
 import { PGlite } from "@electric-sql/pglite";
 import { describe, expect, it } from "vitest";
-import type { Db } from "../src/core/db/client";
+import { pgliteDb } from "../src/core/db/client";
 import { applyMigrations } from "../src/core/db/migrate";
 
 import { MIGRATIONS as files } from "../src/core/db/migrations";
@@ -8,11 +8,7 @@ import { MIGRATIONS as files } from "../src/core/db/migrations";
 describe("applyMigrations", () => {
   it("builds the schema from nothing, then does nothing the second time", async () => {
     const pg = new PGlite();
-    const db: Db = {
-      query: async (t, p = []) => (await pg.query(t, p as any[])).rows as any[],
-      batch: async (st) => { const out: any[][] = []; await pg.transaction(async (tx) => { for (const s of st) out.push((await tx.query(s.text, (s.params ?? []) as any[])).rows as any[]); }); return out; },
-      transaction: async (st) => { await pg.transaction(async (tx) => { for (const s of st) await tx.query(s.text, (s.params ?? []) as any[]); }); },
-    };
+    const db = pgliteDb(pg);
     const first = await applyMigrations(db, files);
     expect(first).toEqual(Object.keys(files).sort());
     // A new database knows nothing about anyone: no accounts, no rules.
@@ -22,11 +18,7 @@ describe("applyMigrations", () => {
 
   it("a database that ran the old migrations skips the squashed schema; one that stopped halfway is refused", async () => {
     const pg = new PGlite();
-    const db: Db = {
-      query: async (t, p = []) => (await pg.query(t, p as any[])).rows as any[],
-      batch: async () => [],
-      transaction: async (st) => { await pg.transaction(async (tx) => { for (const s of st) await tx.query(s.text, (s.params ?? []) as any[]); }); },
-    };
+    const db = pgliteDb(pg);
     await pg.exec("create table schema_migrations (version text primary key, applied_at timestamptz not null default now()); insert into schema_migrations values ('0017_about_is_a_judgment')");
     // Only the squashed baseline: this fake database has no tables for the later migrations to change.
     const baseline = { "0000_schema": files["0000_schema"]! };

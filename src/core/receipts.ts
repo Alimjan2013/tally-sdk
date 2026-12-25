@@ -1,10 +1,10 @@
 /**
  * Receipts: a photo goes to an AI model, which reads the line items (translated to
- * English), then the items are saved (receipt_items), linked to the matching bank row.
+ * English), then the items are saved with the receipt, linked to the matching bank row.
  */
 import { formatMoney } from "./currency";
 import { askObject, type AiOptions, type UserContent } from "./ai";
-import { DAY, addDays, dayOf, isDay } from "./util";
+import { DAY, addDays, dayOf, isDay, r2 } from "./util";
 import { FILE_KEY } from "./files";
 import { z } from "zod";
 import { rowNameFor } from "./row-name";
@@ -131,8 +131,6 @@ async function askModel(opts: AiOptions, content: UserContent): Promise<Receipt>
 
 type ImagePart = { type: "image"; image: Uint8Array; mediaType: string };
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
-
 /**
  * Clean up the model's answer. Money in is always negative (refunds, transfers received), so
  * `incoming` and a negative total mean the same thing everywhere after this. A date more than
@@ -153,8 +151,8 @@ export function tidy(r: Receipt, now = Date.now()): Receipt {
     reference: r.reference?.trim().slice(0, 80) || null,
     dueDate: r.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(r.dueDate) ? r.dueDate : null,
     currency: (r.currency || "").toUpperCase().replace("$", "USD").replace("€", "EUR").slice(0, 3),
-    total: r.total == null ? null : round2(sign * r.total),
-    items: r.items.map((i) => ({ ...i, item: i.item.trim(), price: round2(sign * i.price), discount: i.discount || (i.price < 0 && /alennus|etu|kampanja|discount/i.test(i.original)) })),
+    total: r.total == null ? null : r2(sign * r.total),
+    items: r.items.map((i) => ({ ...i, item: i.item.trim(), price: r2(sign * i.price), discount: i.discount || (i.price < 0 && /alennus|etu|kampanja|discount/i.test(i.original)) })),
   };
 }
 
@@ -281,14 +279,14 @@ export function validateSave(body: any): SaveRequest | string {
   for (const i of body.items) {
     if (!i || typeof i.item !== "string" || !i.item.trim()) return "every item needs a description";
     if (typeof i.price !== "number" || !Number.isFinite(i.price) || Math.abs(i.price) > 10_000) return `bad price for "${i.item}"`;
-    items.push({ item: i.item.trim().slice(0, 200), price: round2(i.price), discount: !!i.discount, subCategory: SUB_CATEGORIES.includes(i.subCategory) ? i.subCategory : "Other" });
+    items.push({ item: i.item.trim().slice(0, 200), price: r2(i.price), discount: !!i.discount, subCategory: SUB_CATEGORIES.includes(i.subCategory) ? i.subCategory : "Other" });
   }
   const store = typeof body.store === "string" ? body.store.trim().slice(0, 100) : undefined;
-  const total = typeof body.total === "number" && Number.isFinite(body.total) ? round2(body.total) : null;
+  const total = typeof body.total === "number" && Number.isFinite(body.total) ? r2(body.total) : null;
   if (body.sharedBy != null && body.sharedBy !== "" && parseSharedBy(body.sharedBy) === undefined) return "sharedBy must be a whole number from 1 to 20";
   const sharedBy = parseSharedBy(body.sharedBy);
   const currency = typeof body.currency === "string" && /^[A-Za-z]{3}$/.test(body.currency) ? body.currency.toUpperCase() : ""; // "": the home currency
-  const eurTotal = typeof body.eurTotal === "number" && Number.isFinite(body.eurTotal) ? Math.abs(round2(body.eurTotal)) : null;
+  const eurTotal = typeof body.eurTotal === "number" && Number.isFinite(body.eurTotal) ? Math.abs(r2(body.eurTotal)) : null;
   const note = typeof body.note === "string" ? body.note.trim().slice(0, 300) : "";
   const rowName = typeof body.rowName === "string" ? body.rowName.trim().slice(0, 200) : "";
   const docKind = (DOC_KINDS as readonly string[]).includes(body.docKind) ? (body.docKind as string) : undefined;
@@ -311,11 +309,9 @@ export interface RowReceipt {
 
 // ---------- removing a receipt, and bringing it back (undo) ----------
 
-/** The Share a payment has with no receipt splitting it: half on the joint account, else all. */
-
 export interface RemoveResult {
   removed: number;
-  /** Archived item pages; send them to tally.receipts.restore to undo. */
+  /** What was removed; send them to tally.receipts.restore to undo. */
   pageIds: string[];
   ledgerRow: string | null;
   /** The payment's Share after the removal, when it changed. */
@@ -336,7 +332,6 @@ export interface WaitingReceipt {
   docKind?: string;
   docRef?: string;
   dueDate?: string;
-  pageIds: string[];
   items: SaveItem[];
 }
 
@@ -358,10 +353,6 @@ export interface AutoResult {
   errors?: string[];
 }
 
-/**
- * Read a receipt and save it without any questions: linked to the one payment with the same
- * amount if there is exactly one, otherwise saved as waiting (linked after a later bank import).
- */
 export interface AutoOptions {
   mediaType?: ImageType;
   date?: string;
@@ -386,7 +377,10 @@ export interface ReceiptPort {
   fetch?: typeof fetch;
 }
 
-/** autoReceipt on any store, from a receipt already read (or read here). */
+/**
+ * Read a receipt (or take one already read) and save it without any questions: linked to the one payment with the
+ * same amount if there is exactly one, otherwise saved as waiting (linked after a later bank import).
+ */
 export async function autoReceiptWith(port: ReceiptPort, ai: AiOptions, input: ReceiptInput | { read: Receipt }, opts: AutoOptions = {}): Promise<AutoResult> {
   const receipt = typeof input === "object" && input && "read" in input ? (input as { read: Receipt }).read : await readReceipt(ai, input as ReceiptInput, opts.mediaType);
   if (!receipt.items.length && receipt.total != null)

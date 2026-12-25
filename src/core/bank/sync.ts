@@ -12,7 +12,7 @@ import type { Account, RawRow } from "../types";
 import { accountsFrom } from "../know";
 import { balanceTargets, ledgerTargets, pocketTargets, targetOf, type AccountDef } from "../accounts";
 import { type BalanceKey, type StatementBalance } from "../balances";
-import { EbError, pendingSum, pickBalance, toRawRow, type EbAccount, type EbClient, type EbSession } from "./enable-banking";
+import { b64url, EbError, pendingSum, pickBalance, toRawRow, type EbAccount, type EbClient, type EbSession } from "./enable-banking";
 
 /**
  * Where a new bank account goes by default: the balance of your account named like the bank, when the
@@ -26,8 +26,6 @@ export function defaultsFor(aspsp: string, currency: string | null | undefined, 
 
 /** Where a bank account's rows can go: your ledger accounts and their pockets (see AccountDef.pockets). */
 export const ledgerTargetsFor = (defs: AccountDef[]) => [...ledgerTargets(defs), ...pocketTargets(defs)];
-/** Which of your balances a bank account can keep up to date. */
-export const balanceTargetsFor = (defs: AccountDef[]): BalanceKey[] => balanceTargets(defs);
 /** Your accounts (account things). */
 export const accountsOf = async (db: Db): Promise<AccountDef[]> => accountsFrom((await load(db)).things);
 
@@ -35,13 +33,12 @@ export const accountsOf = async (db: Db): Promise<AccountDef[]> => accountsFrom(
 
 const enc = new TextEncoder();
 const hmacKey = (secret: string) => crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
-const toB64u = (b: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const fromB64u = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 
 export async function signState(secret: string, data: { aspsp: string; country: string; user?: string }, now = Date.now()): Promise<string> {
-  const payload = toB64u(enc.encode(JSON.stringify({ ...data, t: now })));
+  const payload = b64url(enc.encode(JSON.stringify({ ...data, t: now })));
   const sig = await crypto.subtle.sign("HMAC", await hmacKey(secret), enc.encode(payload));
-  return `${payload}.${toB64u(sig)}`;
+  return `${payload}.${b64url(new Uint8Array(sig))}`;
 }
 
 /** The state back from the bank, if tally made it in the last hour. */
@@ -168,7 +165,7 @@ export async function listConnections(db: Db): Promise<BankConnectionRow[]> {
 export async function setAccountTargets(db: Db, uid: string, ledger: string | null, balance: BalanceKey | null) {
   const targets = ledgerTargetsFor(await accountsOf(db));
   if (ledger !== null && !targets.includes(ledger)) throw new Error(`ledger account must be one of ${targets.join(", ")} or null`);
-  const balances = balanceTargetsFor(await accountsOf(db));
+  const balances = balanceTargets(await accountsOf(db));
   if (balance !== null && !balances.includes(balance)) throw new Error(`balance account must be one of ${balances.join(", ")} or null`);
   const r = await db.query("update bank_accounts set ledger_account = $2, balance_account = $3 where uid = $1 returning uid", [uid, ledger, balance]);
   if (!r.length) throw new Error("no such bank account");
@@ -184,8 +181,6 @@ export async function removeConnection(db: Db, eb: EbClient | null, id: string) 
 }
 
 // ---------- sync ----------
-
-
 
 export interface SyncDeps {
   db: Db;

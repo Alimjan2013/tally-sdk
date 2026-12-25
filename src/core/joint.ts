@@ -20,7 +20,7 @@ import { setRow } from "./row-change";
 import { inSharedEvent } from "./steps/groups";
 import type { Change } from "./store";
 import { PERSON } from "./types";
-import { addDays, r2 } from "./util";
+import { addDays, r2, toCents as cents } from "./util";
 import { judge, type Ledger, type Loaded } from "./view";
 
 export const WHOSE = ["shared", "me", "partner"] as const;
@@ -39,7 +39,6 @@ export interface JointQuestion {
   topUp: { id: string; date: string; amount: number };
 }
 
-const cents = (n: number) => Math.round(n * 100);
 const dayGap = (a: string, b: string) => Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000;
 
 /** Money out of one of your own accounts, to match top-ups that carry no name. */

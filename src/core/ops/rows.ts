@@ -1,4 +1,4 @@
-/** Bank rows: list, change, import and pair transfers; related-row groups. */
+/** Bank rows: list, change, add and remove; related-row groups. */
 import { createGroup, summarizeGroup, toGroup, updateGroup, type GroupInput, type GroupSummary } from "../groups";
 import { validatePatch, type TxnPatch } from "../ledger";
 import type { Txn } from "../report";
@@ -6,7 +6,7 @@ import { knowFrom } from "../know";
 import { savingsAccount } from "../rule-engine";
 import type { RawRow } from "../types";
 import type { Change } from "../store";
-import { r2 } from "../util";
+import { UUID, r2 } from "../util";
 import { setRow, swapEvent } from "../row-change";
 import { entriesOn } from "../debts";
 import { keepsDebts, undoKeepsDebts } from "../undo";
@@ -15,8 +15,6 @@ import { decisions, judge, judgeFields, thingInsert, thingsOf, undoBatch } from 
 import { inSharedEvent } from "../steps/groups";
 import { REMOVED } from "../project";
 import { alreadyHave } from "../steps/import";
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The fields that say what a row is. */
 const ANSWER = new Set(["kind", "category", "to", "review"]);

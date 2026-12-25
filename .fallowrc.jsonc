@@ -11,11 +11,9 @@
   "production": { "deadCode": true },
   "rules": {
     "unused-types": "warn",
-    "circular-dependencies": "warn",
-    "boundary-violation": "off",
-    "policy-violation": "off"
+    "circular-dependencies": "warn"
   },
   "audit": { "failOnWarnings": true },
-  // The old rules, kept on purpose as an oracle the rule engine is compared with. Examples each stand alone, so they repeat their setup.
+  // Examples each stand alone, so they repeat their setup.
   "duplicates": { "ignore": ["examples/*.ts"] }
 }

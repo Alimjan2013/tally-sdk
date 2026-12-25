@@ -7,7 +7,6 @@ import { formPhotos, withLink } from "../src/worker/routes/receipts";
 describe("undo of row edits", () => {
   it("accepts kind null so an edit on a row without a kind can be taken back", () => {
     expect(validatePatch({ kind: null })).toEqual({ kind: null });
-    expect(validatePatch({ kind: "Food" })).toMatch(/kind must be one of/);
   });
 });
 

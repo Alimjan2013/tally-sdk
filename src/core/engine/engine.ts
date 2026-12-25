@@ -23,13 +23,13 @@ export interface AskerOptions extends Pick<AiOptions, "model" | "baseUrl" | "fet
   names?: string[];
 }
 
-/** Choice value for "not a purchase": the row stays a question about money between accounts or people. */
 /** " (paid 120 CNY)" for a line the bank booked in another currency than its home value. */
 const paidIn = (r: Txn) => (r.origCurrency && r.origAmount != null && r.origAmount !== r.amountHome ? ` (paid ${r.origAmount} ${r.origCurrency})` : "");
 
 /** What a linked receipt says was bought: it renamed the row. */
 const bought = (r: Txn) => (r.receiptItems && r.name !== bankText(r) ? r.name : null);
 
+/** Choice value for "not a purchase": the row stays a question about money between accounts or people. */
 export const NOT_A_PURCHASE = "Not a purchase";
 
 const DECISIONS_CONTEXT = `Bank payments of one person. Bank text is often not in English and may carry card processor prefixes (PTL*, SumUp *, Zettle_*) and reference codes. Each question is about one payment: pick the spending category it belongs to. Pick "${NOT_A_PURCHASE}" only for money moved between own accounts, savings or payments to a person.`;

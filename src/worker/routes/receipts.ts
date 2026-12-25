@@ -100,7 +100,6 @@ receiptsRoutes.post("/receipts/read", async (c) => {
 receiptsRoutes.post("/receipts", async (c) => {
   const req = validateSave(await c.req.json().catch(() => null));
   if (typeof req === "string") return c.json({ error: req }, 400);
-  if (req.ledgerRow && !st(c).isId(req.ledgerRow)) return c.json({ error: "bad ledgerRow id" }, 400);
   if (req.fileKey && !(await isMyFile(c.env, req.fileKey))) return c.json({ error: "That photo isn't yours." }, 403);
   if (req.ledgerRow && !(await st(c).rows.get(req.ledgerRow))) return c.json({ error: "No such payment." }, 400);
   const result = await st(c).receipts.save({ ...req, source: req.source ?? "web" });

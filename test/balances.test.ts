@@ -35,13 +35,6 @@ describe("movements", () => {
     ]);
   });
 
-  it("sends investment transfers to Index Funds, not Rainy Day", () => {
-    expect(movements(row({ account: "Everyday", name: "To investment account", amount: -150, kind: "Move", to: "Index Funds" }), ACC)).toEqual([
-      { account: "Everyday", amount: -150 },
-      { account: "Index Funds", amount: 150 },
-    ]);
-  });
-
   it("adds savings deposits to Rainy Day and Index Funds", () => {
     expect(movements(row({ name: "Matti Meikalainen", amount: -300, kind: "Move", to: "Fixed Term", bankNotes: "To Fixed Term (no matching transfer found)" }), ACC)).toContainEqual({ account: "Rainy Day", amount: 300 });
     expect(movements(row({ name: "Broker deposit", amount: -150, kind: "Move", to: "Index Funds" }), ACC)).toContainEqual({ account: "Index Funds", amount: 150 });

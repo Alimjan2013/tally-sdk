@@ -5,7 +5,7 @@ import { ingest } from "../core/ingest";
 import { dayOf } from "../core/util";
 import type { StatementBalance } from "../core/balances";
 import type { RawRow } from "../core/types";
-import { dbFor, storeFor, usesStore, type StoreEnv } from "../core/store-env";
+import { dbFor, storeFor, type StoreEnv } from "../core/store-env";
 import { ebClient, type EbEnv } from "../core/bank/enable-banking";
 import { listConnections, syncBanks } from "../core/bank/sync";
 import { checkBalances, checkBankAccounts, checkBills, checkConnections, checkConversions, listAlerts, recordSteps, saveFound } from "../core/alerts";
@@ -36,7 +36,6 @@ export const importRaw = (env: IngestEnv, raw: RawRow[], closing: StatementBalan
 
 /** Bank sync (Enable Banking): new rows and balances from every connected bank. Needs the Neon store. */
 export async function syncNow(env: IngestEnv) {
-  if (!usesStore(env)) throw new Error("Bank sync needs the database (DATABASE_URL).");
   return syncBanks({
     db: dbFor(env),
     eb: ebClient(env),
@@ -59,7 +58,6 @@ export async function billsNow(env: IngestEnv, now = new Date()) {
  * What it finds shows at the top of the Inbox until it is fixed or you've seen it.
  */
 export async function checksNow(env: IngestEnv, now = new Date()) {
-  if (!usesStore(env)) throw new Error("The daily check needs the Neon store.");
   const db = dbFor(env);
   const store = neonStore(db);
   const today = dayOf(now, (await store.know()).timeZone);

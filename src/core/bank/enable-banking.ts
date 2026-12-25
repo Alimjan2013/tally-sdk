@@ -15,7 +15,7 @@ export interface EbEnv {
 
 export const ebReady = (env: EbEnv) => !!env.EB_APP_ID && !!env.EB_PRIVATE_KEY;
 
-const b64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+export const b64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const b64urlText = (s: string) => b64url(new TextEncoder().encode(s));
 
 function derLength(n: number): number[] {
@@ -94,15 +94,14 @@ export function ebClient(env: EbEnv, f: typeof fetch = fetch) {
         psu_type: "personal",
       }),
     createSession: (code: string) => call<EbSession>("POST", "/sessions", { code }),
-    getSession: (id: string) => call<{ status: string; access?: { valid_until: string } }>("GET", `/sessions/${id}`),
     deleteSession: (id: string) => call<unknown>("DELETE", `/sessions/${id}`),
     balances: (uid: string) => call<{ balances: EbBalance[] }>("GET", `/accounts/${uid}/balances`).then((r) => r.balances ?? []),
-    /** All booked transactions from date_from on (follows continuation keys). */
-    async transactions(uid: string, dateFrom: string, dateTo?: string): Promise<EbTransaction[]> {
+    /** Transactions from date_from on, pending ones too (follows continuation keys, at most 50 pages). */
+    async transactions(uid: string, dateFrom: string): Promise<EbTransaction[]> {
       const out: EbTransaction[] = [];
       let key: string | undefined;
       for (let page = 0; page < 50; page++) {
-        const q = new URLSearchParams({ date_from: dateFrom, ...(dateTo ? { date_to: dateTo } : {}), ...(key ? { continuation_key: key } : {}) });
+        const q = new URLSearchParams({ date_from: dateFrom, ...(key ? { continuation_key: key } : {}) });
         const r = await call<{ transactions: EbTransaction[]; continuation_key?: string }>("GET", `/accounts/${uid}/transactions?${q}`);
         out.push(...(r.transactions ?? []));
         key = r.continuation_key || undefined;

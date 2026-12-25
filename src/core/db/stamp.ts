@@ -5,10 +5,7 @@
  */
 import { version } from "../../../package.json";
 
-/**
- * A stamp of the core: changes whenever a fact, judgment or thing is added, changed, undone or removed.
- * It starts with this package's version, so what an older release saved is built again on the next read.
- */
+/** It starts with this package's version, so what an older release saved is built again on the next read. */
 export const STAMP = `concat_ws('|', '${version}',
   (select count(*) || ',' || coalesce(max(updated_at)::text, '') from facts),
   (select count(*) || ',' || coalesce(max(created_at)::text, '') || ',' || coalesce(max(undone_at)::text, '') from judgments),

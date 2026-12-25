@@ -5,7 +5,7 @@ import { validatePerson } from "../../core/people";
 import { validateTrip } from "../../core/trips";
 import type { PlaceAnswer } from "../../core/ops/places";
 import type { SplitInput } from "../../core/debts";
-import { engineStore, fail, UUID_RE, type AppType } from "../context";
+import { fail, UUID_RE, type AppType, st } from "../context";
 import { route } from "../route";
 import { view } from "../views";
 
@@ -34,32 +34,32 @@ const settleAfter = (db: Db) => neonStore(db).step("settle").catch((e: Error) =>
  *   joint       who topped up the Revolut Joint account, by month (last 12 months)
  * }
  */
-peopleRoutes.get("/people", async (c) => c.json(await view(engineStore(c.env), "people")));
+peopleRoutes.get("/people", async (c) => c.json(await view(st(c), "people")));
 
 /** POST /api/people {name, relation?, aliases?, notes?} */
 route(peopleRoutes, "post", "/people", {
   body: (raw) => validatePerson(raw, true),
-}, async (c, input) => ({ person: await engineStore(c.env).people.create(input) }));
+}, async (c, input) => ({ person: await st(c).people.create(input) }));
 
 /** PATCH /api/people/:id  any of {name, relation, aliases, notes, archived} */
 route(peopleRoutes, "patch", "/people/:id", { body: (raw) => validatePerson(raw, false) }, async (c, input, id) => {
-  const db = engineStore(c.env).db;
+  const db = st(c).db;
   const person = await neonStore(db).people.update(id, input);
   return { person, settle: input.aliases ? await settleAfter(db) : null };
 });
 
 /** POST /api/people/:id/merge {into} -> they are the same person as `into`. */
-route(peopleRoutes, "post", "/people/:id/merge", { body: (raw: any) => (uuid(raw?.into) ? { into: raw.into as string } : "into is required") }, (c, { into }, id) => engineStore(c.env).people.merge(id, into));
+route(peopleRoutes, "post", "/people/:id/merge", { body: (raw: any) => (uuid(raw?.into) ? { into: raw.into as string } : "into is required") }, (c, { into }, id) => st(c).people.merge(id, into));
 
 /** DELETE /api/people/:id/merge -> a person of their own again. */
 route(peopleRoutes, "delete", "/people/:id/merge", {}, async (c, _in, id) => {
-  await engineStore(c.env).people.split(id);
+  await st(c).people.split(id);
   return { ok: true };
 });
 
 /** PUT /api/transactions/:id/split {people: [{personId, weight}], myWeight} -> split a cost you paid. Empty people = all yours again. */
 route(peopleRoutes, "put", "/transactions/:id/split", { body: splitInput }, async (c, input, id) => {
-  const db = engineStore(c.env).db;
+  const db = st(c).db;
   return { ...(await neonStore(db).debts.split(id, input)), settle: input.people.length ? await settleAfter(db) : null };
 });
 
@@ -68,13 +68,13 @@ route(peopleRoutes, "put", "/transactions/:id/split", { body: splitInput }, asyn
 /** POST /api/trips {name, start?, end?, notes?} -> a new trip tag. */
 route(peopleRoutes, "post", "/trips", {
   body: (raw) => validateTrip(raw, true),
-}, async (c, input) => ({ trip: await engineStore(c.env).trips.create(input) }));
+}, async (c, input) => ({ trip: await st(c).trips.create(input) }));
 
 /** PATCH /api/trips/:id any of {name, start, end, notes} */
-route(peopleRoutes, "patch", "/trips/:id", { body: (raw) => validateTrip(raw, false) }, async (c, input, id) => ({ trip: await engineStore(c.env).trips.update(id, input) }));
+route(peopleRoutes, "patch", "/trips/:id", { body: (raw) => validateTrip(raw, false) }, async (c, input, id) => ({ trip: await st(c).trips.update(id, input) }));
 
 /** DELETE /api/trips/:id -> the trip goes; its rows only lose the tag. */
-route(peopleRoutes, "delete", "/trips/:id", {}, (c, _in, id) => engineStore(c.env).trips.delete(id));
+route(peopleRoutes, "delete", "/trips/:id", {}, (c, _in, id) => st(c).trips.delete(id));
 
 /** PUT /api/trips/:id/rows {ids} -> tag these rows with the trip. PUT /api/trips/none/rows {ids} takes the tag off. Returns the old tags. */
 route(peopleRoutes, "put", "/trips/:id/rows", {
@@ -82,15 +82,15 @@ route(peopleRoutes, "put", "/trips/:id/rows", {
   ids: [],
 }, (c, ids, id) => {
   if (id !== "none" && !UUID_RE.test(id)) throw new Error("bad id");
-  return engineStore(c.env).trips.tag(id === "none" ? null : id, ids);
+  return st(c).trips.tag(id === "none" ? null : id, ids);
 });
 
 /** GET /api/trips -> every trip, newest first (for pickers and the trip filter). */
-peopleRoutes.get("/trips", async (c) => c.json(await view(engineStore(c.env), "trips")));
+peopleRoutes.get("/trips", async (c) => c.json(await view(st(c), "trips")));
 
 /** PUT /api/trips/:id/split {people, myWeight} -> split every cost tagged with the trip the same way. */
 route(peopleRoutes, "put", "/trips/:id/split", { body: splitInput }, async (c, input, id) => {
-  const db = engineStore(c.env).db;
+  const db = st(c).db;
   return { ...(await neonStore(db).trips.split(id, input)), settle: input.people.length ? await settleAfter(db) : null };
 });
 
@@ -102,7 +102,7 @@ peopleRoutes.post("/debts", async (c) => {
   const body: any = await c.req.json().catch(() => ({}));
   if (typeof body.personId !== "string" || !UUID_RE.test(body.personId)) return c.json({ error: "personId is required" }, 400);
   try {
-    const db = engineStore(c.env).db;
+    const db = st(c).db;
     if (typeof body.txnId === "string") {
       if (!UUID_RE.test(body.txnId)) return c.json({ error: "bad txnId" }, 400);
       return c.json(await neonStore(db).debts.assign(body.txnId, body.personId));
@@ -127,15 +127,15 @@ route(peopleRoutes, "post", "/people/:id/write-off", {
     if (category != null && (typeof category !== "string" || category.length > 100)) return "category must be a name";
     return { amount: amount ?? undefined, category: category ?? null };
   },
-}, (c, input, id) => engineStore(c.env).debts.writeOff(id, input));
+}, (c, input, id) => st(c).debts.writeOff(id, input));
 
 /** DELETE /api/debts/:id -> take an entry back (a split comes off the row; a repayment's row goes back as it was). */
-route(peopleRoutes, "delete", "/debts/:id", {}, (c, _in, id) => engineStore(c.env).debts.remove(id));
+route(peopleRoutes, "delete", "/debts/:id", {}, (c, _in, id) => st(c).debts.remove(id));
 
 // ---------- money that is with other people ----------
 
 /** GET /api/places -> {total, people, questions, same}: who has money of yours, and what to ask about it. */
-route(peopleRoutes, "get", "/places", {}, (c) => engineStore(c.env).places.list());
+route(peopleRoutes, "get", "/places", {}, (c) => st(c).places.list());
 
 function placeAnswer(raw: any): { ids: string[]; answer: PlaceAnswer } | string {
   const { ids, as, category, personId } = raw ?? {};
@@ -147,10 +147,10 @@ function placeAnswer(raw: any): { ids: string[]; answer: PlaceAnswer } | string 
 }
 
 /** POST /api/places {ids, as, category?, personId?} -> what these payments with a person were; `batch` undoes it. */
-route(peopleRoutes, "post", "/places", { body: placeAnswer }, (c, { ids, answer }) => engineStore(c.env).places.answer(ids, answer));
+route(peopleRoutes, "post", "/places", { body: placeAnswer }, (c, { ids, answer }) => st(c).places.answer(ids, answer));
 
 /** DELETE /api/places/:id -> takes an answer back (`id` is its batch). */
 route(peopleRoutes, "delete", "/places/:id", {}, async (c, _in, id) => {
-  await engineStore(c.env).places.undo(id);
+  await st(c).places.undo(id);
   return { ok: true };
 });

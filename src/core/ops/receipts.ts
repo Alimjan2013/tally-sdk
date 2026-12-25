@@ -1,7 +1,7 @@
 /** Receipts, invoices and bookings: saved, linked to a bank row, removed, restored. */
 import { entriesOn } from "../debts";
 import { homeCurrency } from "../currency";
-import { addDays, isDay, r2 } from "../util";
+import { UUID, addDays, isDay, r2 } from "../util";
 import { shareOf } from "../accounts";
 import { type RemoveResult, type RowReceipt, type SaveRequest, type WaitingReceipt } from "../receipts";
 import { fxRate, GUESSED_DAYS_BEFORE, itemsSum, parseSharedBy, scaleTo, shareFor } from "../steps/receipts";
@@ -14,8 +14,6 @@ import type { ScoredRow } from "../engine/receipt-match";
 import { docItems, linkChanges, live, renameFields, suggestionsFor, waitingOf, withNote } from "../steps/receipts";
 import type { rowOps } from "./rows";
 import { setRow } from "../row-change";
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function receiptOps(io: Ledger, f: typeof fetch | undefined, { getTxn }: Pick<ReturnType<typeof rowOps>, "getTxn">) {
   const docsOn = (l: Loaded, rowId: string) => l.documents.filter((d) => live(d) && d.txnId === rowId);

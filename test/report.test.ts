@@ -5,21 +5,9 @@ import { validatePatch } from "../src/core/ledger";
 import { buildReport, categoryParts, findRecurring, merchantKey, myAmount, sameMerchantKey, type Txn } from "../src/core/report";
 import { ruleFor } from "../src/core/merchant-rules";
 import { shareCents } from "../src/core/util";
+import { txn } from "./helpers/rows";
 
-const t = (p: Partial<Txn>): Txn => ({
-  id: Math.random().toString(36),
-  date: "2026-10-05",
-  name: "x",
-  account: "Everyday",
-  amountHome: -10,
-  kind: "Spend",
-  category: null,
-  share: 1,
-  needsReview: false,
-  notes: "",
-  matched: false,
-  ...p,
-});
+const t = (p: Partial<Txn>) => txn(Math.random().toString(36), "2026-10-05", -10, "x", p);
 
 describe("buildReport", () => {
   it("counts your share, ignores transfers and exchanges, nets paybacks", () => {

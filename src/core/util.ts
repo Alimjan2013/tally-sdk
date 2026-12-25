@@ -75,3 +75,6 @@ export function halfEven(x: number): number {
   if (Math.abs(d - 0.5) < 1e-9) return f % 2 === 0 ? f : f + 1;
   return Math.round(x);
 }
+
+/** What a row id looks like. */
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

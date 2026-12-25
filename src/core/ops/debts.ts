@@ -1,5 +1,5 @@
 /** What people owe you, on the database: splits, repayments, manual entries (see core/debts.ts). */
-import { r2 } from "../util";
+import { r2, toCents as cents } from "../util";
 import { withPeople } from "../everyone";
 import type { Ledger, Loaded } from "../view";
 import { judgeFields, undoBatch, undoJudgment } from "../view";
@@ -15,8 +15,6 @@ import { accountsFrom } from "../know";
 import { inSharedEvent } from "../steps/groups";
 
 const IN_EVENT = "That row is part of a shared event; take it out of the event first.";
-
-const cents = (n: number) => Math.round(n * 100);
 
 export function debtOps(io: Ledger) {
   async function listDebts(): Promise<Debt[]> {

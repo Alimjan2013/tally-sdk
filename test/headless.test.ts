@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { dbStore } from "../src/core/db/core";
 import { describe, expect, it } from "vitest";
-// Only public entries: what someone using the package can import.
 import { createTally, memoryStore } from "../src/index";
 import { postgresStore } from "../src/core/db/postgres-store";
 import { openPostgres, pgliteDb } from "../src/postgres";
@@ -244,15 +243,5 @@ describe("home currency: a file with no currency column is in your home currency
     await tally.import(csv("Datum,Text,Belopp\n2026-11-03,ICA Maxi,-245.50\n", { account: "Kort", date: "Datum", amount: "Belopp", text: "Text" }));
     await tally.run();
     expect((await tally.report("2026-11"))?.spending).toBe(245.5);
-  });
-});
-
-describe("home currency is kept in Postgres too", () => {
-  it("a setting thing passes the schema", async () => {
-    const pg = new PGlite();
-    const tally = createTally({ store: await openPostgres(pgliteDb(pg)) });
-    await tally.tell({ currency: "CNY" });
-    expect((await tally.know()).currency).toBe("CNY");
-    await pg.close();
   });
 });

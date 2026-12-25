@@ -12,12 +12,11 @@ import type { Txn } from "../report";
 import type { Change } from "../store";
 import { judge, type Loaded } from "../view";
 import { setRow } from "../row-change";
-import { docWindow, pickRow, scoreRows, type DocKind, type MatchDoc, type ScoredRow } from "../engine/receipt-match";
+import { pickRow, scoreRows, type DocKind, type MatchDoc, type ScoredRow } from "../engine/receipt-match";
 import type { StepContext } from "./context";
+import { r2 } from "../util";
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
-
-export const itemsSum = (items: { price: number }[]) => round2(items.reduce((s, i) => s + i.price, 0));
+export const itemsSum = (items: { price: number }[]) => r2(items.reduce((s, i) => s + i.price, 0));
 
 /** Units of your home currency per 1 unit of `currency` on `date` (ECB rates via frankfurter.app), or null if unknown. */
 export async function fxRate(currency: string, home: string, date: string, f: typeof fetch = fetch): Promise<number | null> {
@@ -38,11 +37,11 @@ export function scaleTo<T extends { price: number }>(items: T[], eurTotal: numbe
   const sum = items.reduce((s, i) => s + i.price, 0);
   if (!items.length || !sum) return items;
   eurTotal = Math.sign(sum) * Math.abs(eurTotal); // money in stays negative
-  const out = items.map((i) => ({ ...i, price: round2((i.price * eurTotal) / sum) }));
-  const diff = round2(eurTotal - itemsSum(out));
+  const out = items.map((i) => ({ ...i, price: r2((i.price * eurTotal) / sum) }));
+  const diff = r2(eurTotal - itemsSum(out));
   if (diff) {
     const big = out.reduce((b, i, n) => (Math.abs(i.price) > Math.abs(out[b].price) ? n : b), 0);
-    out[big] = { ...out[big], price: round2(out[big].price + diff) };
+    out[big] = { ...out[big], price: r2(out[big].price + diff) };
   }
   return out;
 }
@@ -95,7 +94,6 @@ export function waitingOf(l: Loaded): Waiting[] {
         docKind: d.docKind || undefined,
         docRef: d.docRef || undefined,
         dueDate: d.dueDate || undefined,
-        pageIds: [d.id],
         items,
       };
     })
@@ -122,8 +120,7 @@ export async function docFor(r: WaitingReceipt, home: string, f?: typeof fetch):
 /** Rows a document could be paid by, best first. */
 export async function suggestionsFor(l: Loaded, r: WaitingReceipt, f?: typeof fetch, taken?: Set<string>): Promise<ScoredRow[]> {
   const doc = await docFor(r, homeCurrency(l.things), f);
-  const { from, to } = docWindow(doc);
-  return scoreRows(l.rows.filter((t) => t.date >= from && t.date <= to), doc, taken);
+  return scoreRows(l.rows, doc, taken);
 }
 
 /** Puts a waiting document on a bank row: one decision (undo takes it all back). */

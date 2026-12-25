@@ -40,8 +40,8 @@ describe("personal Revolut", () => {
   });
 
   it("gives every row a stable import id", () => {
-    const again = parseRevolut(load("revolut-personal.csv"));
-    expect(again.map((r) => r.importId)).toEqual(rows.map((r) => r.importId));
+    // Written out: an id that changes shape brings every old line in a second time.
+    expect(rows[0]!.importId).toBe("revolut|Revolut|Current|2026-08-01 10:00:00|-42.30|Greengrocer");
     expect(new Set(rows.map((r) => r.importId)).size).toBe(rows.length);
   });
 });
