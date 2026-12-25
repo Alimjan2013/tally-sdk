@@ -1,5 +1,18 @@
 # @is-ali/tally-sdk
 
+## 0.8.0
+
+### Minor Changes
+
+- Breaking: `receipts.link` returns `{ row, batch }`. Pass `batch` to `decisions.undo` to take the link back. ([#19](https://github.com/Alimjan2013/tally-sdk/pull/19))
+
+### Patch Changes
+
+- Bank sync: a closing balance dated yesterday is saved as it is, without taking off today's payments. ([#19](https://github.com/Alimjan2013/tally-sdk/pull/19))
+- Import: the same amount in another currency is no longer skipped as a duplicate. ([#19](https://github.com/Alimjan2013/tally-sdk/pull/19))
+- Shared events: only what the owner wrote down links to their bank rows by itself. Adds database migration 0011. ([#19](https://github.com/Alimjan2013/tally-sdk/pull/19))
+- Subscriptions: one whose bank text gained a word keeps its charges. Monthly totals can go up. ([#19](https://github.com/Alimjan2013/tally-sdk/pull/19))
+
 ## 0.7.1
 
 ### Patch Changes
