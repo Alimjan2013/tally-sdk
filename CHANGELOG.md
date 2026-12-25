@@ -6,6 +6,8 @@
 
 - Removed code nothing used, and the Worker's test endpoint `POST /api/engine/decisions-check`. ([#21](https://github.com/Alimjan2013/tally-sdk/pull/21))
 
+- `memoryStore`: payments saved together keep their order.
+
 ## 0.8.0
 
 ### Minor Changes

@@ -160,7 +160,8 @@ export function memoryStore(seed: Partial<Core> = {}, o: { now?: () => Date; id?
     apply: async (changes, seen) => {
       if (seen && ("version" in seen ? Number(seen.version) : at.get(seen)) !== writes) throw new Changed();
       const next = copy(core);
-      for (const ch of changes) step(next, ch, now().toISOString());
+      const time = now().toISOString(); // one write has one time, as in a database, so lines saved together keep their order
+      for (const ch of changes) step(next, ch, time);
       core = next;
       return { version: String(++writes) };
     },
