@@ -39,7 +39,7 @@ export default createWorker({
 | `AI_CALLS_PER_DAY`, `AI_CALLS_PER_DAY_TOTAL` | model calls for one user (100), and for everyone but the first user (500) |
 | `RECEIPT_SENDERS` | the first user's own addresses for receipts by email; others use their account's verified address |
 | `SHARE_ORIGINS`, `SHARE_SCANS_PER_DAY` | the shared-event page's host; receipt scans a day for all links of one owner (30) |
-| `MCP_URL` | the address of the [MCP server](#an-ai-that-reads-your-tally-mcp). Leave it out and there is none |
+| `MCP_URL` | the address of the [MCP server](#an-ai-that-keeps-your-tally-mcp). Leave it out and there is none |
 | `BACKUPS` | an R2 bucket for backups and receipt files |
 
 Bank sync also needs `EB_APP_ID` and `EB_PRIVATE_KEY` from Enable Banking. `WorkerEnv` in `src/worker/entry.ts` lists every setting.
@@ -76,9 +76,20 @@ const tally = createTally({ store: await openPostgres(db, id) });
 
 A write sent from any other origin is refused, a sibling subdomain included. For that the server must know its own address: behind a proxy, and in Next.js, set `PUBLIC_ORIGIN: "https://money.example"`. The cookies are `Secure`, so outside `localhost` you need https.
 
-## An AI that reads your tally (MCP)
+## An AI that keeps your tally (MCP)
 
-Set `MCP_URL` to `/mcp` on your server's public address, e.g. `https://money.example/mcp`, and any MCP client can ask about a tally: compare months, find payments and subscriptions, follow net worth, see what is behind a person's balance, what waits for an answer, and why something was filed the way it was. The tools only read. They are in `src/worker/mcp/tools.ts`.
+Set `MCP_URL` to `/mcp` on your server's public address, e.g. `https://money.example/mcp`, and any MCP client can ask about a tally: compare months, find payments and subscriptions, follow net worth, see what is behind a person's balance, what waits for an answer, and why something was filed the way it was. Those tools are in `src/worker/mcp/tools.ts` and only read. The ones in `src/worker/mcp/edits.ts` change something: file payments, split bills, answer questions, settle a balance, remember a rule or a habit, add a payment or a receipt.
+
+**Reading is what an app gets.** Its user allows changes, or cuts it off, for each app, at any time:
+
+| Route | |
+|---|---|
+| `GET /api/ai` | the apps with their `access`, the last 50 changes, the habits |
+| `PUT /api/ai/access {client, access}` | `read`, `edit` or `off`; works at once, also for a token given out before |
+| `POST /api/ai/changes/:id/undo` | takes one change back, all of it |
+| `PUT /api/ai/habits {habits}` | what every AI is told about how the books are kept |
+
+**A change is worked out on a copy first** (`src/core/together.ts`). So `preview` can say what it does to payments, balances and months without saving; a call saves all of it or nothing; and one undo takes back all of it, or says what rests on it by now. Each says why, and that stays with the payment. No tool links a bank, deletes an account or an original, or touches sign-in.
 
 A client brings a bearer token; the app's cookie is never enough.
 

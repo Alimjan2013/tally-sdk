@@ -54,6 +54,8 @@ const STREETS = [
   /\d{1,4}(?:栋|幢|号楼)(?:\d{1,3}单元)?\d{0,5}室?/g,
 ];
 
+const OUR_ID = /([\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12})/i;
+
 const digits = (s: string) => s.replace(/\D/g, "").length;
 /** 2026-11-02, 02-11-2026, 20261102 (and a time run on to it): a day the answer needs. */
 const isDate = (s: string) => /^(?:20\d\d[ -]?(?:0[1-9]|1[0-2])[ -]?(?:[0-2]\d|3[01])(?:\d{4}|\d{6})?|(?:[0-2]\d|3[01])[ -](?:0[1-9]|1[0-2])[ -]20\d\d)$/.test(s);
@@ -159,7 +161,9 @@ export function withoutNumbers<T>(v: T): T {
     return plain.length > 8 ? `…${plain.slice(-4)}` : "[number]";
   };
   // Twice: an address or a name can hold a detail that was swapped before it.
-  const clean = (s: string) => m.mask(s).replace(PLACEHOLDER, left).replace(PLACEHOLDER, left);
+  const one = (s: string) => m.mask(s).replace(PLACEHOLDER, left).replace(PLACEHOLDER, left);
+  // An id of ours inside a text ("no payment has the id ...") is what the next question needs.
+  const clean = (s: string) => s.split(OUR_ID).map((x, i) => (i % 2 ? x : one(x))).join("");
   const walk = (x: unknown): unknown =>
     typeof x === "string" ? clean(x) : Array.isArray(x) ? x.map(walk) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([k, y]) => [k, walk(y)])) : x;
   return walk(v) as T;

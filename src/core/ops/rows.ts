@@ -11,7 +11,7 @@ import { UUID, r2 } from "../util";
 import { setRow, swapEvent } from "../row-change";
 import { entriesOn } from "../debts";
 import { keepsDebts, undoKeepsDebts } from "../undo";
-import type { Ledger } from "../view";
+import type { Ledger, Loaded } from "../view";
 import { decisions, judge, judgeFields, thingInsert, thingsOf, undoBatch } from "../view";
 import { inSharedEvent } from "../steps/groups";
 import { REMOVED } from "../project";
@@ -30,9 +30,84 @@ export function rowOps(io: Ledger) {
     return countedRows(await io.load()).filter((r) => (!range.from || r.date >= range.from) && (!range.to || r.date <= range.to));
   }
 
+  /** What changing a row writes, all in this batch. */
+  function rowChanges(l: Loaded, id: string, change: TxnPatch, batch: string): Change[] {
+    const given = Object.fromEntries(Object.entries(change).filter(([, v]) => v !== undefined));
+    const patch = Object.keys(given).length ? validatePatch(given) : {};
+    if (typeof patch === "string") throw new Error(patch);
+    const before = l.rows.find((r) => r.id === id);
+    if (!before) throw new Error("not found");
+    if (patch.group && !UUID.test(patch.group)) throw new Error("bad group id");
+    if (patch.trip && !UUID.test(patch.trip)) throw new Error("bad trip id");
+    keepsDebts(l, before, patch);
+    const next: Record<string, unknown> = {};
+    if (patch.name !== undefined && patch.name !== before.name) next.name = patch.name;
+    if (patch.kind !== undefined) next.kind = patch.kind;
+    if ("category" in patch) next.category = patch.category ?? null;
+    // Only a Move has a "to": another kind clears it.
+    // "@savings": the savings account your words for this row point to (your "savings" rules).
+    if ("to" in patch) next.to = patch.to === "@savings" ? savingsAccount(`${before.bankName ?? before.name} ${before.notes}`, knowFrom(l.things)) : (patch.to ?? null);
+    else if (patch.kind !== undefined && patch.kind !== "Move" && before.to) next.to = null;
+    if (patch.needsReview !== undefined) next.review = patch.needsReview ? true : null;
+    if (patch.share !== undefined) next.share = patch.share;
+    if (patch.notes !== undefined) next.notes = patch.notes || null;
+    if (patch.group !== undefined || patch.trip !== undefined) {
+      let events: string[] = l.current("fact", id, "events")?.value ?? [];
+      if (patch.group !== undefined) events = swapEvent(l, events, "group", patch.group);
+      if (patch.trip !== undefined) events = swapEvent(l, events, "trip", patch.trip);
+      next.events = events.length ? events : null;
+    }
+    const stmts: Change[] = [];
+    if (patch.amountHome !== undefined) {
+      const fact = l.core.facts.find((f) => f.id === id)!;
+      if (fact.amount != null) throw new Error("The bank gave this payment's amount; only a line in another currency can be given one.");
+      // The judgment is about the line as the bank sent it, before a rule turned its sign.
+      stmts.push(judge({ id, field: "eur", value: r2(patch.amountHome) * (l.current("fact", id, "sign")?.value === -1 ? -1 : 1), by: "you", batch }));
+    }
+    // Putting a row back to "needs review" (Undo in the Inbox) takes back your last answer about it.
+    if (patch.needsReview === true) {
+      const last = decisions(l).find((d) => d.txnId === id && d.step === "you" && !d.undone && d.applied && "kind" in d.result);
+      if (last) {
+        undoKeepsDebts(l, [last.id], ["kind", "to"]);
+        stmts.push(undoBatch(last.id));
+        // Only the answer goes: a name or note given with it stays, whatever happens to this change (so no batch).
+        for (const j of last.judgments) if (!ANSWER.has(j.field) && l.current("fact", id, j.field)?.id === j.id) stmts.push(judge({ id, field: j.field, value: j.value, by: "you" }));
+      }
+    }
+    // Your answer about what the row is: one decision (rules are learned from these).
+    const answer = (patch.kind !== undefined || "category" in patch || "to" in patch) && patch.needsReview !== true;
+    if (answer) {
+      // An answer settles the row, unless you say it still needs a look.
+      if (patch.needsReview === undefined && before.needsReview) next.review = null;
+      const now = countedRows(l).find((r) => r.id === id)!;
+      const kind = next.kind ?? now.kind;
+      const said = { kind, category: "category" in next ? next.category : now.category, to: "to" in next ? next.to : kind === "Move" ? (now.to ?? null) : null };
+      const { kind: _k, category: _c, to: _t, ...rest } = next;
+      stmts.push(...judgeFields({ id, by: "you", batch, confidence: 1, reason: "Your answer" }, said), ...setRow(l, before, rest, "you", { batch }));
+    } else stmts.push(...setRow(l, before, next, "you", { batch }));
+    if (patch.category && !thingsOf(l, "category").some((t) => t.name === patch.category)) stmts.push(thingInsert({ type: "category", key: patch.category, name: patch.category }));
+    return stmts;
+  }
+
+  /** Changes several rows, all or none. A batch for each, in the same order, so one of them can be undone alone. */
+  async function updateMany(list: { id: string; change: TxnPatch }[]): Promise<{ batches: string[] }> {
+    if (new Set(list.map((x) => x.id)).size < list.length) throw new Error("A payment is in this list twice.");
+    const l = await io.load();
+    const batches = list.map(() => crypto.randomUUID());
+    const added = new Set<string>();
+    const changes = list.flatMap(({ id, change }, i) => rowChanges(l, id, change, batches[i]!)).filter((c) => {
+      // A category that is new is made once.
+      if (c.op !== "putThing") return true;
+      return !added.has(c.thing.name) && !!added.add(c.thing.name);
+    });
+    await io.write(changes);
+    return { batches };
+  }
+
   return {
     getTxn,
     rows,
+    updateMany,
     async categoryOptions() {
       const l = await io.load();
       return [...new Set([...thingsOf(l, "category").map((t) => t.name), ...countedRows(l).map((r) => r.category).filter((c): c is string => !!c)])].sort();
@@ -40,64 +115,8 @@ export function rowOps(io: Ledger) {
 
     /** Changes a row. `undo(batch)` takes the whole change back (an answer you took off with `needsReview: true` stays off). */
     async updateTxn(id: string, change: TxnPatch): Promise<Txn & { batch: string }> {
-      const given = Object.fromEntries(Object.entries(change).filter(([, v]) => v !== undefined));
-      const patch = Object.keys(given).length ? validatePatch(given) : {};
-      if (typeof patch === "string") throw new Error(patch);
-      const l = await io.load();
-      const before = l.rows.find((r) => r.id === id);
-      if (!before) throw new Error("not found");
-      if (patch.group && !UUID.test(patch.group)) throw new Error("bad group id");
-      if (patch.trip && !UUID.test(patch.trip)) throw new Error("bad trip id");
-      keepsDebts(l, before, patch);
-      const next: Record<string, unknown> = {};
-      if (patch.name !== undefined && patch.name !== before.name) next.name = patch.name;
-      if (patch.kind !== undefined) next.kind = patch.kind;
-      if ("category" in patch) next.category = patch.category ?? null;
-      // Only a Move has a "to": another kind clears it.
-      // "@savings": the savings account your words for this row point to (your "savings" rules).
-      if ("to" in patch) next.to = patch.to === "@savings" ? savingsAccount(`${before.bankName ?? before.name} ${before.notes}`, knowFrom(l.things)) : (patch.to ?? null);
-      else if (patch.kind !== undefined && patch.kind !== "Move" && before.to) next.to = null;
-      if (patch.needsReview !== undefined) next.review = patch.needsReview ? true : null;
-      if (patch.share !== undefined) next.share = patch.share;
-      if (patch.notes !== undefined) next.notes = patch.notes || null;
-      if (patch.group !== undefined || patch.trip !== undefined) {
-        let events: string[] = l.current("fact", id, "events")?.value ?? [];
-        if (patch.group !== undefined) events = swapEvent(l, events, "group", patch.group);
-        if (patch.trip !== undefined) events = swapEvent(l, events, "trip", patch.trip);
-        next.events = events.length ? events : null;
-      }
-      const stmts: Change[] = [];
-      const batch = crypto.randomUUID();
-      if (patch.amountHome !== undefined) {
-        const fact = l.core.facts.find((f) => f.id === id)!;
-        if (fact.amount != null) throw new Error("The bank gave this payment's amount; only a line in another currency can be given one.");
-        // The judgment is about the line as the bank sent it, before a rule turned its sign.
-        stmts.push(judge({ id, field: "eur", value: r2(patch.amountHome) * (l.current("fact", id, "sign")?.value === -1 ? -1 : 1), by: "you", batch }));
-      }
-      // Putting a row back to "needs review" (Undo in the Inbox) takes back your last answer about it.
-      if (patch.needsReview === true) {
-        const last = decisions(l).find((d) => d.txnId === id && d.step === "you" && !d.undone && d.applied && "kind" in d.result);
-        if (last) {
-          undoKeepsDebts(l, [last.id], ["kind", "to"]);
-          stmts.push(undoBatch(last.id));
-          // Only the answer goes: a name or note given with it stays, whatever happens to this change (so no batch).
-          for (const j of last.judgments) if (!ANSWER.has(j.field) && l.current("fact", id, j.field)?.id === j.id) stmts.push(judge({ id, field: j.field, value: j.value, by: "you" }));
-        }
-      }
-      // Your answer about what the row is: one decision (rules are learned from these).
-      const answer = (patch.kind !== undefined || "category" in patch || "to" in patch) && patch.needsReview !== true;
-      if (answer) {
-        // An answer settles the row, unless you say it still needs a look.
-        if (patch.needsReview === undefined && before.needsReview) next.review = null;
-        const now = countedRows(l).find((r) => r.id === id)!;
-        const kind = next.kind ?? now.kind;
-        const said = { kind, category: "category" in next ? next.category : now.category, to: "to" in next ? next.to : kind === "Move" ? (now.to ?? null) : null };
-        const { kind: _k, category: _c, to: _t, ...rest } = next;
-        stmts.push(...judgeFields({ id, by: "you", batch, confidence: 1, reason: "Your answer" }, said), ...setRow(l, before, rest, "you", { batch }));
-      } else stmts.push(...setRow(l, before, next, "you", { batch }));
-      if (patch.category && !thingsOf(l, "category").some((t) => t.name === patch.category)) stmts.push(thingInsert({ type: "category", key: patch.category, name: patch.category }));
-      await io.write(stmts);
-      return { ...(await getTxn(id))!, batch };
+      const { batches } = await updateMany([{ id, change }]);
+      return { ...(await getTxn(id))!, batch: batches[0]! };
     },
 
     /**

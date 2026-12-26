@@ -20,6 +20,7 @@ import { importsRoutes } from "./routes/imports";
 import { logoRoutes } from "./routes/logo";
 import { groupRoutes } from "./routes/groups";
 import { settingsRoutes } from "./routes/settings";
+import { aiRoutes } from "./routes/ai";
 
 /**
  * JSON API for the web UI. Every request works on one user's data: the API token is the owner,
@@ -95,6 +96,7 @@ api.route("/", peopleRoutes);
 api.route("/", importsRoutes);
 api.route("/", groupRoutes);
 api.route("/", settingsRoutes);
+api.route("/", aiRoutes);
 
 api.onError((err, c) => {
   if (err instanceof HTTPException) return err.res ? err.getResponse() : c.json({ error: err.message }, err.status);

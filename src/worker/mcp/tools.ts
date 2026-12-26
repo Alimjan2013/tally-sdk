@@ -6,6 +6,7 @@
 import { z } from "zod";
 import { listAlerts } from "../../core/alerts";
 import { listConnections } from "../../core/bank/sync";
+import { listAiChanges } from "../../core/db/ai-apps";
 import type { NeonStore } from "../../core/db/neon-store";
 import { loadWorth } from "../../core/db/reports";
 import { findRows, lastPayments, readMonth } from "../../core/db/read-model";
@@ -13,17 +14,15 @@ import { addMonths, monthEnd } from "../../core/monthly-report";
 import { categoryParts, isExpense, isMove, isPayback, myAmount, type MonthReport, type Txn } from "../../core/report";
 import { addDays, fromCents, toCents } from "../../core/util";
 import { view } from "../views";
+import { cut, DAY } from "./shared";
 
 /** What reports call a payment with no category. */
 const NO_CATEGORY = "Uncategorised";
 /** Money paid back that belongs to no category someone spends in. */
 const PAID_BACK = "Paid back, in no category";
-const DAY = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD");
 const MONTH = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "YYYY-MM");
 
 const sum = (list: number[]) => fromCents(list.reduce((s, x) => s + toCents(x), 0));
-/** The first `most`, and how many that leaves out: a cut list must never look whole. */
-const cut = <T>(list: T[], most: number) => ({ list: list.slice(0, most), left_out: Math.max(0, list.length - most) });
 
 type Names = Map<string, string>;
 const eventNames = async (store: NeonStore): Promise<Names> => {
@@ -363,13 +362,17 @@ export const READ_TOOLS: Tool[] = [
     name: "history",
     title: "Why something is the way it is",
     description:
-      "What was decided about payments, by whom, why, and what it was before. Give payment_id for one payment. Give month and since to see why a month that was over still changed: the answers given after `since` and the payments that came in late. It can't show a change in how tally itself counts.",
+      "What was decided about payments, by whom, why, and what it was before. Give payment_id for one payment. Give month and since to see why a month that was over still changed: the answers given after `since` and the payments that came in late. Give nothing for the latest changes made by an AI, with the change_id that undoes each. It can't show a change in how tally itself counts.",
     input: {
       payment_id: z.uuid().optional(),
       month: MONTH.optional().describe("The month the payments are dated in."),
       since: DAY.optional().describe("Needed with month: only what happened from this day on."),
     },
     async run(store, { payment_id, month, since }) {
+      if (!payment_id && !month && !since)
+        return {
+          changes_by_ai: (await listAiChanges(store.db, 30)).map((c) => ({ change_id: c.id, at: c.at, by: c.app, why: c.why, payments: c.did.payments.length + c.did.added.length, months: c.did.months, ...(c.undone ? { undone: c.undone } : {}) })),
+        };
       if (!payment_id === !month) throw new Error("Give either payment_id, or month and since.");
       if (month && !since) throw new Error("Give `since` too: everything ever said about a month is too much.");
       const found = await store.history(payment_id ? { rowId: payment_id } : { from: `${month}-01`, to: monthEnd(month!), since });
@@ -400,13 +403,14 @@ export const READ_TOOLS: Tool[] = [
   tool({
     name: "setup",
     title: "How the user keeps their books",
-    description: "The user's categories, rules, trips and groups, home currency and time zone. Read it before you suggest a category or judge a payment: their rules are how they want things filed.",
+    description: "The user's categories, rules, habits in their own words, trips and groups, home currency and time zone. Read it before you suggest a category or file a payment: their rules and habits are how they want it done.",
     input: {},
     async run(store) {
-      const [settings, categories, { rules }, items, { trips }, { groups }, know] = await Promise.all([view(store, "settings"), store.categories.list(), view(store, "rules"), view(store, "rule-items"), view(store, "trips"), view(store, "groups"), store.know()]);
+      const [settings, categories, { rules }, items, { trips }, { groups }, know, habits] = await Promise.all([view(store, "settings"), store.categories.list(), view(store, "rules"), view(store, "rule-items"), view(store, "trips"), view(store, "groups"), store.know(), store.habits.list()]);
       return {
         today: await store.today(),
         ...settings,
+        ...(habits.length ? { habits } : {}),
         categories,
         categories_kept_apart: know.tags?.apart ?? [],
         rules_by_shop: rules.map((r) => ({ shop: r.merchant, kind: r.kind, category: r.category, ...(r.to ? { to: r.to } : {}), ...(r.share != null ? { share: r.share } : {}) })),
