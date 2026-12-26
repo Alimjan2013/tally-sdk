@@ -1,5 +1,11 @@
 # @is-ali/tally-sdk
 
+## 0.16.0
+
+### Minor Changes
+
+- A card's own bill is optional: a repayment above the purchases tally knows is one question in `places.list()`. ([#44](https://github.com/Alimjan2013/tally-sdk/pull/44))
+
 ## 0.15.0
 
 ### Minor Changes
