@@ -1,5 +1,12 @@
 # @is-ali/tally-sdk
 
+## 0.21.0
+
+### Minor Changes
+
+- An AI connected over MCP can change your books, once you allow that app to. Every change can be undone as one. ([#57](https://github.com/Alimjan2013/tally-sdk/pull/57))
+- A payment added by hand is no longer doubled when the bank's own line comes in later. ([#57](https://github.com/Alimjan2013/tally-sdk/pull/57))
+
 ## 0.20.0
 
 ### Minor Changes
