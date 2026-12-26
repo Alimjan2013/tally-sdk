@@ -45,6 +45,7 @@ const person = defineEntity<Person, PersonInput>({
 });
 export const validatePerson = person.validate;
 
+const nameTaken = (p: Person) => `There is already someone called ${p.name}${p.archived ? " (archived)" : ""}. Give this person another name.`;
 const same = (n: string) => n.trim().toLowerCase();
 
 /** Two people with one name can't be told apart in a list or a balance. Someone merged into this person is no other. */
@@ -53,7 +54,7 @@ async function nameIsFree(io: Ledger, name: string | undefined, id?: string, als
   const now = all.find((p) => p.id === id);
   if (name === undefined || (now && same(now.name) === same(name))) return;
   const other = all.find((p) => p.id !== id && same(p.name) === same(name));
-  if (other) throw new Error(`There is already someone called ${other.name}${other.archived ? " (archived)" : ""}. Give this person another name.`);
+  if (other) throw new Error(nameTaken(other));
 }
 
 export async function createPerson(io: Ledger, input: PersonInput): Promise<Person> {
@@ -64,6 +65,10 @@ export async function createPerson(io: Ledger, input: PersonInput): Promise<Pers
 export async function updatePerson(io: Ledger, id: string, input: PersonInput): Promise<Person> {
   const p = (await withPeople(io, [id])).people.find((x) => x.id === id);
   await nameIsFree(io, input.name, id, p?.also);
+  // Someone only the bank names is a person too: their payments would silently become this one's.
+  const renamed = p && input.name !== undefined && same(input.name) !== same(p.name);
+  const bank = renamed && bankPeople(await io.load()).find((x) => same(x.name) === same(input.name!));
+  if (bank) throw new Error(nameTaken(bank));
   // Going by the name of someone merged into them: `was` is what they are called again if the two are split.
   const taken = (n: string) => p?.also?.some((x) => same(x.name) === same(n));
   if (p && input.name !== undefined && taken(input.name) && !taken(p.name)) {
@@ -74,6 +79,12 @@ export async function updatePerson(io: Ledger, id: string, input: PersonInput): 
   const own = new Set<string>((await io.load()).things.find((t) => t.id === id)?.data.aliases);
   const theirs = new Set(p?.also?.flatMap((x) => [x.name, ...x.aliases]).filter((a) => !own.has(a)));
   await person.update(io, id, input.aliases ? { ...input, aliases: input.aliases.filter((a) => !theirs.has(a)) } : input);
+  // A bank that prints their old name still means them.
+  const l = await io.load();
+  if (p && input.name !== undefined && p.name !== input.name && bankPeople(l).some((x) => x.name === p.name)) {
+    const t = l.things.find((x) => x.id === id)!;
+    await io.write([thingUpdate(id, { data: { ...t.data, aliases: [...(t.data.aliases ?? []), p.name] } })]);
+  }
   return (await io.load()).people.find((x) => x.id === id)!;
 }
 

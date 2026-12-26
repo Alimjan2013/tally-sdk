@@ -67,6 +67,26 @@ describe("one list of people", () => {
     await expect(tally.people.update(robin.id, { name: "Sam Example" })).rejects.toThrow("already someone called Sam Example");
   });
 
+  it("refuses the name of someone only the bank names, until the two are merged", async () => {
+    const { tally, named, money } = await start();
+    const [robin, sam] = [await named("Robin"), await named("Sam Example")];
+    const before = await money();
+    await expect(tally.people.update(robin.id, { name: "sam example" })).rejects.toThrow("already someone called Sam Example");
+    expect(await money()).toEqual(before);
+    await tally.people.merge(sam.id, robin.id);
+    expect((await tally.people.update(robin.id, { name: "Sam Example" })).name).toBe("Sam Example");
+  });
+
+  it("keeps someone's payments when they get another name, and lets them have the old one back", async () => {
+    const { tally, named, money } = await start();
+    const { id } = await tally.people.create({ name: "Robin" });
+    expect((await tally.people.update(id, { name: "Rob" })).aliases).toEqual(["Robin"]);
+    expect(await money()).toEqual({ Rob: 80, "Sam Example": -80 });
+    await tally.people.update(id, { name: "Robin" });
+    expect(await named("Robin")).toMatchObject({ id });
+    expect(await money()).toEqual({ Robin: 80, "Sam Example": -80 });
+  });
+
   it("a name both had stays with the one they were merged into", async () => {
     const { tally } = await start();
     const [robin, sam] = [await tally.people.create({ name: "Bob", aliases: ["Robin"] } as any), await tally.people.create({ name: "Sam", aliases: ["Sam Example", "Robin"] } as any)];
