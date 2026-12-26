@@ -48,6 +48,25 @@ describe("one list of people", () => {
     expect((await named("Sam Example")).aliases).toEqual(["Sam Example", "S. Example"]);
   });
 
+  it("can go by the name of someone merged into them, and gets the old one back when split", async () => {
+    const { tally, named, money } = await start();
+    const [robin, sam] = [await named("Robin"), await named("Sam Example")];
+    const before = await money();
+    await tally.people.merge(sam.id, robin.id);
+    expect(await tally.people.update(robin.id, { name: "sam example" })).toMatchObject({ id: robin.id, name: "sam example", aliases: ["Robin", "Sam Example"] });
+    expect(await money()).toEqual({ "sam example": 0 });
+    await expect(tally.people.create({ name: "Sam Example" })).rejects.toThrow("already someone called");
+    await tally.people.split(sam.id);
+    expect(await money()).toEqual(before);
+    // Undone by hand first, or renamed to something else: a split leaves the name alone.
+    await tally.people.merge(sam.id, robin.id);
+    await tally.people.update(robin.id, { name: "Sam Example" });
+    await tally.people.update(robin.id, { name: "Rob" });
+    await tally.people.split(sam.id);
+    expect((await tally.people.list()).map((p) => p.name)).toEqual(["Liisa", "Rob", "Sam Example"]);
+    await expect(tally.people.update(robin.id, { name: "Sam Example" })).rejects.toThrow("already someone called Sam Example");
+  });
+
   it("a name both had stays with the one they were merged into", async () => {
     const { tally } = await start();
     const [robin, sam] = [await tally.people.create({ name: "Bob", aliases: ["Robin"] } as any), await tally.people.create({ name: "Sam", aliases: ["Sam Example", "Robin"] } as any)];
