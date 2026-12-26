@@ -1,5 +1,11 @@
 # @is-ali/tally-sdk
 
+## 0.12.0
+
+### Minor Changes
+
+- Reading a receipt also returns the saved ones that look the same, so an app can warn before it is saved twice. ([#32](https://github.com/Alimjan2013/tally-sdk/pull/32))
+
 ## 0.11.0
 
 ### Minor Changes
