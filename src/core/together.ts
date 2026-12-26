@@ -67,6 +67,17 @@ export function traceOf(before: Core, after: Core): Trace {
   };
 }
 
+/** Two traces of one change made in steps, the earlier first. */
+export function mergeTraces(a: Trace, b: Trace): Trace {
+  const things = new Map(a.things.map((t) => [(t.after ?? t.before)!.id, t]));
+  for (const t of b.things) {
+    const id = (t.after ?? t.before)!.id;
+    things.set(id, { before: things.has(id) ? things.get(id)!.before : t.before, after: t.after });
+  }
+  const mine = new Set(a.said);
+  return { said: [...a.said, ...b.said], unsaid: [...a.unsaid, ...b.unsaid.filter((id) => !mine.has(id))], facts: [...a.facts, ...b.facts], things: [...things.values()].filter((t) => t.before || t.after) };
+}
+
 const isPlain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 /** `now` with what went from `before` to `after` put back; what changed since then stays. */
 function putBack(now: unknown, after: unknown, before: unknown): unknown {
@@ -137,11 +148,18 @@ export function undoTrace(core: Core, trace: Trace): { changes: Change[]; again:
   // What it made goes too, unless something else uses it by now.
   const then = applyTo(core, changes, new Date().toISOString());
   const said = then.judgments.filter((j) => !j.undone);
-  for (const { before, after } of trace.things) {
-    if (before || !after || !same(then.things.find((t) => t.id === after.id), after)) continue;
-    const uses = (v: unknown) => ((s) => s.includes(`"${after.id}"`) || s.includes(JSON.stringify(after.name)))(JSON.stringify(v) ?? "");
-    if (!said.some((j) => j.subjectId === after.id || uses(j.value)) && !then.things.some((t) => t.id !== after.id && uses(t.data))) changes.push({ op: "removeThing", id: after.id });
+  let made = trace.things.flatMap(({ before, after }) => (!before && after && same(then.things.find((t) => t.id === after.id), after) ? [after] : []));
+  // Things made together may use each other (an account and its rules): only what stays counts as a use.
+  for (let stay = true; stay; ) {
+    const goes = new Set(made.map((t) => t.id));
+    const used = made.filter((x) => {
+      const uses = (v: unknown) => ((s) => s.includes(`"${x.id}"`) || s.includes(JSON.stringify(x.name)))(JSON.stringify(v) ?? "");
+      return said.some((j) => j.subjectId === x.id || uses(j.value)) || then.things.some((t) => !goes.has(t.id) && uses(t.data));
+    });
+    stay = used.length > 0;
+    made = made.filter((x) => !used.includes(x));
   }
+  for (const x of made) changes.push({ op: "removeThing", id: x.id });
 
   // What people owe rests on what a payment is, so that can't go from under an entry made since.
   const next = viewOf(applyTo(core, changes, new Date().toISOString()));
@@ -170,6 +188,8 @@ export interface Effect {
   /** Payments that are new, or gone. */
   added: { id: string; date: string; name: string; amount: number | null; kind: string | null; category: string | null; yours: number }[];
   removed: { id: string; date: string; name: string; amount: number | null }[];
+  /** How many more were added than are listed: an import can bring a thousand. */
+  more?: number;
   balances: { name: string; was: number; now: number }[];
   months: { month: string; spent?: { was: number; now: number }; income?: { was: number; now: number }; saved?: { was: number; now: number }; kept?: { was: number; now: number } }[];
 }
@@ -217,5 +237,28 @@ export function effectOf(before: Core, after: Core, today: string): Effect {
       const m = changedOnly({ spent: pair(x?.spending, y?.spending), income: pair(x?.income, y?.income), saved: pair(x?.saved, y?.saved), kept: pair(x?.kept, y?.kept) });
       return Object.keys(m).length ? [{ month, ...m }] : [];
     }),
+  };
+}
+
+/** What a change made in steps did as a whole: from before the first step to after the last. Money that ended where it began is left out. `isNew`: every payment the first steps added, listed or not. */
+export function mergeEffects(a: Effect, b: Effect, isNew: ReadonlySet<string>): Effect {
+  const later = new Map(b.payments.map((p) => [p.id, p.now]));
+  const first = new Map(a.payments.map((p) => [p.id, p]));
+  type Pair = { was: number; now: number };
+  const join = (x?: Pair, y?: Pair) => ((p) => (p && toCents(p.was) !== toCents(p.now) ? p : undefined))(x && y ? { was: x.was, now: y.now } : (x ?? y));
+  const [balances, months] = [new Map(a.balances.map((x) => [x.name, x])), new Map(a.months.map((x) => [x.month, x]))];
+  for (const y of b.balances) balances.set(y.name, { name: y.name, was: balances.get(y.name)?.was ?? y.was, now: y.now });
+  for (const y of b.months) {
+    const x = months.get(y.month);
+    const m = { month: y.month, spent: join(x?.spent, y.spent), income: join(x?.income, y.income), saved: join(x?.saved, y.saved), kept: join(x?.kept, y.kept) };
+    months.set(y.month, Object.fromEntries(Object.entries(m).filter(([, v]) => v !== undefined)) as Effect["months"][number]);
+  }
+  return {
+    payments: [...a.payments.filter((p) => !later.has(p.id)), ...b.payments.filter((p) => !isNew.has(p.id)).map((p) => ({ ...p, was: { ...p.was, ...first.get(p.id)?.was }, now: { ...first.get(p.id)?.now, ...p.now } }))],
+    added: [...a.added.map((p) => { const n = later.get(p.id); return n ? { ...p, kind: n.kind === undefined ? p.kind : n.kind, category: n.category === undefined ? p.category : n.category, yours: n.yours ?? p.yours } : p; }), ...b.added],
+    removed: [...a.removed, ...b.removed],
+    balances: [...balances.values()].filter((x) => toCents(x.was) !== toCents(x.now)),
+    months: [...months.values()].filter((m) => Object.keys(m).length > 1).sort((x, y) => (x.month < y.month ? -1 : 1)),
+    ...(a.more || b.more ? { more: (a.more ?? 0) + (b.more ?? 0) } : {}),
   };
 }

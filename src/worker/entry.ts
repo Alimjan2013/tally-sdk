@@ -11,6 +11,7 @@ import { aiFor, checksNow, importRaw, pipelineNow, syncNow } from "./ingest";
 import { ensureDemo, ensureSchema } from "./migrate";
 import { withLink } from "./routes/receipts";
 import { shareRoutes } from "./routes/share";
+import { uploadRoutes } from "./routes/upload";
 import { mcpRoutes, type McpEnv } from "./mcp/server";
 import { whoIsCalling } from "../auth";
 import { JOB, recordJob } from "../core/alerts";
@@ -245,6 +246,8 @@ export function createWorker(opts: WorkerOptions = {}) {
   opts.routes?.(app);
   /** The no-login page of a shared event (routes/share.ts): a link, no account. */
   app.route("/share", shareRoutes as any);
+  /** The no-login upload page (routes/upload.ts): a link an AI gave its user. */
+  app.route("/upload", uploadRoutes as any);
   app.route("/api", api as any);
   // An account's first sign-in is the app's to handle: it knows the email, which finds a person added ahead of time.
   app.route("/", mcpRoutes<WorkerEnv>(async (env, who) => {

@@ -89,6 +89,15 @@ Set `MCP_URL` to `/mcp` on your server's public address, e.g. `https://money.exa
 | `POST /api/ai/changes/:id/undo` | takes one change back, all of it |
 | `PUT /api/ai/habits {habits}` | what every AI is told about how the books are kept |
 
+**A file goes in through a link.** With `UPLOAD_PAGE` set to a page of your app, the `upload_link` tool gives the user `UPLOAD_PAGE#<secret>`: one import, for 30 minutes, without signing in. Your page keeps the secret in the fragment and sends it as `X-Upload-Token` to these routes on the Worker. They bring files in and tell nothing but how many of their lines are new. Only a hash of the secret is stored; cutting the app off ends its links. The import is one change of that app, with one undo.
+
+| Route | |
+|---|---|
+| `GET /upload` | which app asked and what for, until when, the files tally reads |
+| `POST /upload/preview {files}` | what each file is and how many lines are new; writes nothing |
+| `POST /upload/statement {name, text, bank, …}` | one file in, as `POST /api/import/statement` |
+| `POST /upload/finish {from}` | links what came in, and closes the link |
+
 **A change is worked out on a copy first** (`src/core/together.ts`). So `preview` can say what it does to payments, balances and months without saving; a call saves all of it or nothing; and one undo takes back all of it, or says what rests on it by now. Each says why, and that stays with the payment. No tool links a bank, deletes an account or an original, or touches sign-in.
 
 A client brings a bearer token; the app's cookie is never enough.

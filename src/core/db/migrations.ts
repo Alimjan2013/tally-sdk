@@ -527,4 +527,35 @@ grant select, insert, update, delete on ai_changes to tally_user;
 
 insert into schema_migrations (version) values ('0012_ai_apps') on conflict do nothing;
 `,
+  "0013_upload_links": String.raw`-- A link an AI hands its user, to put a statement or a bill straight into their own tally (core/db/uploads.ts).
+create table upload_links (
+  owner_id   uuid not null default nullif(current_setting('tally.user_id', true), '')::uuid references users (id) on delete cascade,
+  id         uuid primary key default gen_random_uuid(),
+  token_hash text not null unique,
+  client     text not null,
+  why        text not null,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null,
+  used_at    timestamptz,
+  calls      integer not null default 0
+);
+create index upload_links_owner on upload_links (owner_id, created_at);
+alter table upload_links enable row level security;
+create policy owner_only on upload_links to tally_user using (owner_id = nullif(current_setting('tally.user_id', true), '')::uuid) with check (owner_id = nullif(current_setting('tally.user_id', true), '')::uuid);
+grant select, insert, update, delete on upload_links to tally_user;
+
+-- Whose link this is, while it works: not used, not too old, and not asked more often than any import needs.
+-- Security definer: it reads upload_links without RLS, counts the call, and returns nothing else.
+create or replace function open_upload(hash text)
+returns table (owner_id uuid, id uuid, client text, why text, expires_at timestamptz)
+language sql volatile security definer set search_path = public as $f$
+  update upload_links l set calls = l.calls + 1
+  where l.token_hash = hash and l.used_at is null and l.expires_at > now() and l.calls < 300
+  returning l.owner_id, l.id, l.client, l.why, l.expires_at
+$f$;
+revoke all on function open_upload(text) from public;
+grant execute on function open_upload(text) to tally_guest;
+
+insert into schema_migrations (version) values ('0013_upload_links') on conflict do nothing;
+`,
 };

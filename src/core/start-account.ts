@@ -13,7 +13,7 @@ import { sameOrig } from "./match";
 import { paidTo } from "./names";
 import { accountOf, isJoint, type AccountDef } from "./accounts";
 import { accountsFrom, knowFrom } from "./know";
-import { currentOf, type Core, type Thing } from "./project";
+import { currentOf, REMOVED, type Core, type Thing } from "./project";
 import { bankText, buildReport, categoryTags, isExpense, type MonthReport, type Txn } from "./report";
 import { decideRow, rawOf } from "./rules";
 import { setRow } from "./row-change";
@@ -94,7 +94,13 @@ function choiceRule(name: string, c: Choice, category: string) {
 
 const asThing = (name: string, id: string, order: number, when: object, then: object) => ({ type: "rule" as const, key: `${name}:${id}`, name: `${name}:${id}`, data: { list: "row", order, when, then } });
 
-const hasLines = (core: Core, name: string) => core.facts.some((f) => f.type === "bank" && f.account === name);
+/** Lines that were taken back again don't make it an account in use. */
+function hasLines(core: Core, name: string) {
+  const lines = core.facts.filter((f) => f.type === "bank" && f.account === name);
+  if (!lines.length) return false;
+  const current = currentOf(core.judgments.filter((j) => j.field === "ignore"));
+  return lines.some((f) => current("fact", f.id, "ignore")?.value !== REMOVED);
+}
 
 /**
  * What the account a source brings is called here: the source's name for it, unless an account of yours had that name

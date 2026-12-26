@@ -5,6 +5,7 @@
  */
 import { z } from "zod";
 import { undoAiChange } from "../../core/db/ai-apps";
+import { createUpload, UPLOAD_MINUTES } from "../../core/db/uploads";
 import type { NeonStore } from "../../core/db/neon-store";
 import { SUB_CATEGORIES } from "../../core/receipts";
 import { bankText, merchantKey, type Txn } from "../../core/report";
@@ -346,11 +347,15 @@ export const EDIT_TOOLS: EditTool[] = [
 /** What changed, as the AI reads it. */
 export function told(e: Effect) {
   const { list, left_out } = cut(e.payments, 60);
+  const [added, removed] = [cut(e.added, 60), cut(e.removed, 60)];
+  const moreAdded = (added.left_out ?? 0) + (e.more ?? 0);
   return {
     ...(list.length ? { payments: list } : {}),
     ...(left_out ? { payments_left_out: left_out } : {}),
-    ...(e.added.length ? { added: e.added } : {}),
-    ...(e.removed.length ? { removed: e.removed } : {}),
+    ...(added.list.length ? { added: added.list } : {}),
+    ...(moreAdded ? { added_left_out: moreAdded } : {}),
+    ...(removed.list.length ? { removed: removed.list } : {}),
+    ...(removed.left_out ? { removed_left_out: removed.left_out } : {}),
     ...(e.balances.length ? { balances: e.balances } : {}),
     // What the user will see move in tally.
     months: e.months,
@@ -363,4 +368,16 @@ export const UNDO = {
   description: "Takes back one change an AI made, all of it, by the change_id it was given (or from the history tool). It says so when something later rests on it.",
   input: z.strictObject({ change_id: z.uuid() }),
   run: async (store: NeonStore, { change_id }: { change_id: string }) => ({ undone: true, changed: told(await undoAiChange(store, change_id)) }),
+};
+
+export const UPLOAD = {
+  name: "upload_link",
+  title: "Give a link to upload a bill",
+  description: `A link for the user to put bank statements and bills into tally themselves: a bank's CSV or PDF, or the bill Alipay or WeChat Pay mails (the zip as it came; its password is asked on the page). Use it when a file has the payments, instead of asking for the file here or typing its lines over. Give the user the link exactly as it is, and only them: whoever has it can add payments. It works for one import, for ${UPLOAD_MINUTES} minutes. The page shows what is new before anything is saved. When they say it is done, the history tool lists the import first in changes_by_ai, with its change_id for undo; then look at to_do.`,
+  input: z.strictObject({ why: z.string().min(3).max(200).describe("Which file and what for, for the user, in their language: the page shows it, and it is kept with the import.") }),
+  run: async (store: NeonStore, by: { client: string; why: string }, page: string) => {
+    const { token, expiresAt } = await createUpload(store.db, by);
+    // In the fragment: a browser keeps that to itself, so the secret is in no server's log.
+    return { url: `${page}#${token}`, works_until: expiresAt };
+  },
 };
