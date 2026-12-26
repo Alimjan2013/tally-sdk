@@ -7,14 +7,17 @@ import { z } from "zod";
 import { listAlerts } from "../../core/alerts";
 import { listConnections } from "../../core/bank/sync";
 import type { NeonStore } from "../../core/db/neon-store";
+import { loadWorth } from "../../core/db/reports";
 import { findRows, lastPayments, readMonth } from "../../core/db/read-model";
 import { addMonths, monthEnd } from "../../core/monthly-report";
-import { categoryParts, myAmount, type MonthReport, type Txn } from "../../core/report";
+import { categoryParts, isExpense, isMove, isPayback, myAmount, type MonthReport, type Txn } from "../../core/report";
 import { addDays, fromCents, toCents } from "../../core/util";
 import { view } from "../views";
 
 /** What reports call a payment with no category. */
 const NO_CATEGORY = "Uncategorised";
+/** Money paid back that belongs to no category someone spends in. */
+const PAID_BACK = "Paid back, in no category";
 const DAY = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD");
 const MONTH = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "YYYY-MM");
 
@@ -28,6 +31,8 @@ const eventNames = async (store: NeonStore): Promise<Names> => {
   return new Map([...trips, ...groups].map((e) => [e.id, e.name]));
 };
 
+const movedTo = (r: Txn) => (r.to === r.account ? "exchanged inside the account" : r.to ? `${(r.amountHome ?? 0) < 0 ? "to" : "from"} ${r.to === "person" ? "a person" : r.to}` : "between own accounts");
+
 /** A payment as a model reads it: only what is there, so a list stays short. */
 function payment(r: Txn, events: Names, home: string) {
   const event = [r.trip, r.group].flatMap((id) => (id ? [events.get(id) ?? id] : []));
@@ -39,12 +44,14 @@ function payment(r: Txn, events: Names, home: string) {
     account: r.account,
     amount: r.amountHome,
     ...(r.origCurrency && r.origCurrency !== home && r.origAmount != null ? { charged: `${r.origAmount} ${r.origCurrency}` } : {}),
-    /** What it adds to or takes off your totals. */
-    yours: myAmount(r),
+    // A line with no account is an old receipt nothing in the bank was found for: it is in no total.
+    ...(r.account ? {} : { only_a_receipt: true }),
+    // What it adds to or takes off spending or income. Money that only moved does neither.
+    ...(isMove(r) ? { moved: movedTo(r) } : {}),
+    ...(r.kind && (!isMove(r) || r.counted?.amount) ? { yours: myAmount(r) } : {}),
     ...(r.counted?.lent ? { with_others: r.counted.lent } : {}),
     kind: r.kind,
     category: r.category,
-    ...(r.to ? { to: r.to } : {}),
     ...(r.share !== 1 ? { share: r.share } : {}),
     ...(r.needsReview ? { needs_answer: true } : {}),
     ...(event.length ? { event } : {}),
@@ -66,11 +73,28 @@ const totals = (m: MonthReport | undefined) =>
     ...(m.needsReview ? { payments_waiting_for_an_answer: m.needsReview } : {}),
   };
 
+/** Every category's part of a month's spending, below 0 where more came back than went out. They add up to `spent`. */
+function costs(m: MonthReport | undefined) {
+  if (!m) return [];
+  const below = m.belowZero ?? [];
+  const rest = sum([m.outsideCategories, ...below.map((c) => -c.amount)]);
+  return [...m.byCategory, ...below, ...(rest ? [{ category: PAID_BACK, amount: rest }] : [])];
+}
+
 /** The payments that make up each category of a month, biggest first. */
-function byCategory(rows: Txn[]) {
-  const parts = categoryParts(rows);
+async function behind(store: NeonStore, month: { rows: Txn[] }, report: MonthReport | undefined) {
+  const { rows } = month;
+  // Money back in a group comes off what the group cost, in whatever month that was.
+  const groups = [...new Set(rows.flatMap((r) => (isPayback(r) && r.group ? [r.group] : [])))];
+  const more = await Promise.all(groups.map((event) => findRows(store.db, store, { from: "1970-01-01", to: "9999-12-31", event })));
+  const parts = categoryParts([...new Map([...rows, ...more.flatMap((m) => m.rows)].map((r) => [r.id, r])).values()]);
+  const known = new Set(costs(report).map((c) => c.category));
   const out = new Map<string, { row: Txn; cost: number }[]>();
-  for (const row of rows) for (const p of parts.get(row.id) ?? []) out.set(p.category, [...(out.get(p.category) ?? []), { row, cost: -p.amount }]);
+  for (const row of rows) {
+    // With no cost of its category in this month, it is that category's all the same, if the report says so.
+    const own = parts.get(row.id) ?? (isPayback(row) && myAmount(row) ? [{ category: row.category && known.has(row.category) ? row.category : PAID_BACK, amount: myAmount(row) }] : []);
+    for (const p of own) out.set(p.category, [...(out.get(p.category) ?? []), { row, cost: -p.amount }]);
+  }
   for (const list of out.values()) list.sort((a, b) => Math.abs(b.cost) - Math.abs(a.cost));
   return out;
 }
@@ -91,28 +115,28 @@ export const READ_TOOLS: Tool[] = [
     name: "month_overview",
     title: "A month, alone or next to another",
     description:
-      "What a month came to: income, spent, saved, paid for others, kept, spending by category and the biggest payments. With compare_to it also says which categories differ most between the two months and which payments are behind that. The current month is still running, so say so when you compare it.",
+      "What a month came to: income, spent, saved, paid for others, kept, spending by category (these add up to spent; below 0 means more came back than went out) and the biggest payments. With compare_to it also says which categories differ most between the two months and which payments are behind that; the differences add up to spent_difference. The current month is still running, so say so when you compare it.",
     input: { month: MONTH.optional().describe("Default: the current month."), compare_to: MONTH.optional().describe("An other month, often the one before.") },
     async run(store, { month, compare_to }) {
       const today = await store.today();
       const m = month ?? today.slice(0, 7);
       const now = await readMonth(store.db, store, m);
       const report = (x: string) => now.summary.report.months.find((r) => r.month === x);
-      const mine = byCategory(now.rows);
+      const mine = await behind(store, now, report(m));
       const biggest = [...mine.values()].flat().sort((a, b) => b.cost - a.cost);
       const out = {
         currency: now.summary.currency,
         ...(m === today.slice(0, 7) ? { still_running: `until ${monthEnd(m)}, today is ${today}` } : {}),
         totals: totals(report(m)) ?? { month: m, note: "No payments in this month." },
-        by_category: report(m)?.byCategory ?? [],
-        ...(report(m)?.outsideCategories ? { money_back_in_no_category: report(m)!.outsideCategories } : {}),
+        // They add up to `spent`; below 0 where more came back than went out.
+        by_category: costs(report(m)),
         biggest: brief(biggest, 10),
       };
       if (!compare_to) return out;
       const before = await readMonth(store.db, store, compare_to);
-      const theirs = byCategory(before.rows);
-      const cost = (x: string, c: string) => report(x)?.byCategory.find((k) => k.category === c)?.amount ?? 0;
-      const differ = [...new Set([m, compare_to].flatMap((x) => report(x)?.byCategory.map((c) => c.category) ?? []))]
+      const theirs = await behind(store, before, report(compare_to));
+      const cost = (x: string, c: string) => costs(report(x)).find((k) => k.category === c)?.amount ?? 0;
+      const differ = [...new Set([m, compare_to].flatMap((x) => costs(report(x)).map((c) => c.category)))]
         .map((category) => ({ category, [m]: cost(m, category), [compare_to]: cost(compare_to, category), difference: sum([cost(m, category), -cost(compare_to, category)]) }))
         .filter((c) => c.difference)
         .sort((a, b) => Math.abs(b.difference) - Math.abs(a.difference));
@@ -129,7 +153,7 @@ export const READ_TOOLS: Tool[] = [
     name: "find_payments",
     title: "Find payments",
     description:
-      "Search the payments by words, amount, dates, account, category or event; everything given has to match. Use it to find the payment a refund belongs to (same amount, earlier), to check whether a payment came in, or to add up a trip or a category. Totals cover every match, also those the list leaves out. An amount has no sign and also matches the original currency.",
+      "Search the payments by words, amount, dates, account, category or event; everything given has to match. Use it to find the payment a refund belongs to (same amount, earlier), to check whether a payment came in, or to add up a trip or a category. Totals cover every match, also those the list leaves out. An amount has no sign and also matches the original currency. Banks shorten and change names: when a search finds too little, try one word of the name, or the amount. A payment with `moved` is neither income nor spending.",
     input: {
       text: z.string().min(1).max(100).optional().describe("Part of the name, the bank's text, the notes or the category."),
       amount: z.number().positive().optional(),
@@ -147,12 +171,17 @@ export const READ_TOOLS: Tool[] = [
       const to = q.to ?? addDays(await store.today(), 7);
       const from = q.from ?? `${addMonths(to.slice(0, 7), -12)}-01`;
       if (from > to) throw new Error("`from` is after `to`.");
-      const [{ rows, summary }, events] = await Promise.all([
+      const [subscriptions, { rows, summary }, events] = await Promise.all([
+        q.text ? view(store, "subscriptions") : null,
         findRows(store.db, store, { from, to, text: q.text, amount: q.amount, within: q.within, account: q.account, category: q.category === NO_CATEGORY ? "" : q.category, event: q.event, needsReview: q.needs_answer }),
         eventNames(store),
       ]);
       const { list, left_out } = cut(rows, q.limit ?? 30);
-      const cost = (r: Txn) => (r.kind === "Spend" ? -myAmount(r) : 0);
+      const found = new Set(rows.map((r) => r.id));
+      const renamed = (subscriptions?.items ?? [])
+        .filter((s) => [s.name, s.merchant].some((n) => n.toLowerCase().includes(q.text!.toLowerCase())))
+        .flatMap((s) => s.charges.filter((c) => !found.has(c.id) && c.date >= from && c.date <= to).map((c) => ({ subscription: s.name, id: c.id, date: c.date, price: c.price, yours: c.mine })));
+      const cost = (r: Txn) => (isExpense(r) || isPayback(r) ? -myAmount(r) : 0);
       const cats = new Map<string, number[]>();
       for (const r of rows) if (cost(r)) cats.set(r.category ?? NO_CATEGORY, [...(cats.get(r.category ?? NO_CATEGORY) ?? []), cost(r)]);
       return {
@@ -163,6 +192,8 @@ export const READ_TOOLS: Tool[] = [
         spent_by_category: [...cats].map(([category, list]) => ({ category, amount: sum(list) })).sort((a, b) => b.amount - a.amount),
         payments: list.map((r) => payment(r, events, summary.currency)),
         ...(left_out ? { left_out } : {}),
+        // The same subscription, printed another way by the bank. In no total above.
+        ...(renamed.length ? { same_subscription_under_another_name: renamed } : {}),
       };
     },
   }),
@@ -212,10 +243,12 @@ export const READ_TOOLS: Tool[] = [
     name: "to_do",
     title: "What waits for the user",
     description:
-      "Everything tally wants an answer to, with its own best guess: payments it couldn't file, money with people that nothing explains, joint payments, receipts without a payment, new subscriptions, bills that are due and problems it found. Judge what the evidence settles and ask the user only about the rest, the biggest amounts first.",
+      "Everything tally wants an answer to, with its own best guess: payments it couldn't file, money with people that nothing explains, joint payments, receipts without a payment, new subscriptions, subscriptions that should have been charged by now, bills that are due and problems it found. Judge what the evidence settles and ask the user only about the rest, the biggest amounts first.",
     input: { limit: z.number().int().min(1).max(100).optional().describe("Payments to list. Default 40.") },
     async run(store, { limit }) {
-      const [inbox, alerts, places, open, events] = await Promise.all([
+      const [subscriptions, today, inbox, alerts, places, open, events] = await Promise.all([
+        view(store, "subscriptions"),
+        store.today(),
         view(store, "inbox"),
         listAlerts(store.db),
         store.places.list(),
@@ -234,6 +267,7 @@ export const READ_TOOLS: Tool[] = [
         joint_payments: inbox.joint,
         receipts_without_payment: inbox.documents.map((d) => ({ id: d.receiptId, date: d.date, shop: d.store, total: d.total, currency: d.currency, kind: d.kind, due: d.dueDate })),
         subscriptions_to_confirm: inbox.recurring.map((r) => ({ id: r.id, name: r.name, amount: r.amount, every: r.every, price_changed: r.priceChanged })),
+        subscriptions_not_charged_yet: subscriptions.upcoming.filter((u) => u.date < today).map((u) => ({ name: u.name, expected: u.date, amount: u.amount })),
         bills_due_and_problems: alerts.map((a) => ({ title: a.title, text: a.text, since: a.firstSeen })),
       };
     },
@@ -265,6 +299,62 @@ export const READ_TOOLS: Tool[] = [
             ...(bank ? { bank_sync: { bank: bank.bank, last: bank.last, lines_until: bank.syncedUntil, bank_balance: bank.balance, bank_balance_at: bank.balanceAt, status: bank.status, error: bank.error } } : { bank_sync: null }),
           };
         }),
+      };
+    },
+  }),
+
+  tool({
+    name: "net_worth",
+    title: "What the user is worth, over time",
+    description:
+      "What everything together was worth at the start and the end of a stretch of days, and the days it moved most. from_payments is what bank lines explain; from_balance_checks is the rest: a balance set right by hand, or investments that changed in value. Use it for why it rose or fell, then month_overview or find_payments for the payments of those days.",
+    input: { from: DAY.describe("The first day whose changes count."), to: DAY.optional().describe("Default: today.") },
+    async run(store, { from, to }) {
+      const today = await store.today();
+      const end = to && to < today ? to : today;
+      if (from > end) throw new Error("`from` is after `to`, or in the future.");
+      if (Date.parse(end) - Date.parse(from) > 800 * 86_400_000) throw new Error("At most 800 days at a time.");
+      const [{ points, knownFrom }, { currency }] = await Promise.all([loadWorth(store, addDays(from, -1), end, store.fetch), view(store, "settings")]);
+      const days = points.slice(1).map((p, i) => ({ date: p.date, change: sum([p.total, -points[i]!.total]), from_payments: p.flow, from_balance_checks: sum([p.total, -points[i]!.total, -p.flow]) }));
+      const [start, last] = [points[0]!, points.at(-1)!];
+      return {
+        currency,
+        start: { day: start.date, worth: start.total },
+        end: { day: last.date, worth: last.total },
+        change: sum([last.total, -start.total]),
+        from_payments: sum(days.map((d) => d.from_payments)),
+        from_balance_checks: sum(days.map((d) => d.from_balance_checks)),
+        month_ends: points.filter((p) => p.date === monthEnd(p.date.slice(0, 7))).map((p) => ({ day: p.date, worth: p.total })),
+        biggest_days: [...days].filter((d) => d.change).sort((a, b) => Math.abs(b.change) - Math.abs(a.change)).slice(0, 10),
+        ...(knownFrom && knownFrom <= start.date ? {} : { estimated_before: knownFrom ?? "all of it", note: "Before that day some accounts had no balance check, so their part is worked back from their payments." }),
+      };
+    },
+  }),
+
+  tool({
+    name: "subscriptions",
+    title: "Subscriptions and fixed costs",
+    description: "What comes back every month or year: the user's part of it, the next charges of the coming 60 days, price changes, the last charges, and the ones gone quiet. `late` means it was expected by now and no bank line shows it yet.",
+    input: {},
+    async run(store) {
+      const [s, { currency }, today] = await Promise.all([view(store, "subscriptions"), view(store, "settings"), store.today()]);
+      return {
+        currency,
+        a_month_in_all: s.monthlyTotal,
+        a_year_in_all: s.yearlyTotal,
+        next: s.upcoming.map((u) => ({ date: u.date, name: u.name, amount: u.amount, ...(u.date < today ? { late: true } : {}) })),
+        subscriptions: s.items.map((i) => ({
+          name: i.name,
+          every: i.every,
+          yours: i.charge,
+          price: i.price,
+          category: i.category,
+          account: i.account,
+          ...(i.status === "suggested" ? { not_confirmed_by_user: true } : {}),
+          ...(i.quiet ? { gone_quiet_since: i.lastDate } : {}),
+          last_charges: i.charges.slice(-4).reverse().map((c) => ({ id: c.id, date: c.date, price: c.price })),
+        })),
+        price_changes: s.priceChanges.map(({ name, date, from, to }) => ({ name, date, from, to })),
       };
     },
   }),
@@ -302,7 +392,7 @@ export const READ_TOOLS: Tool[] = [
           ...(c.changed.length > 20 ? { changed_left_out: c.changed.length - 20 } : {}),
         })),
         ...(left_out ? { left_out } : {}),
-        ...(since ? { came_in_late: cut(added, 60) } : {}),
+        ...(since ? { came_in_late: { payments: added.length, sum_of_amounts: sum(added.map((r) => r.amountHome ?? 0)), ...cut([...added].sort((a, b) => Math.abs(b.amountHome ?? 0) - Math.abs(a.amountHome ?? 0)), 60) } } : {}),
       };
     },
   }),

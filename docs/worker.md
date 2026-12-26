@@ -78,7 +78,7 @@ A write sent from any other origin is refused, a sibling subdomain included. For
 
 ## An AI that reads your tally (MCP)
 
-Set `MCP_URL` to `/mcp` on your server's public address, e.g. `https://money.example/mcp`, and any MCP client can ask about a tally: compare months, find payments, see what is behind a person's balance, what waits for an answer, and why something was filed the way it was. The tools only read. They are in `src/worker/mcp/tools.ts`.
+Set `MCP_URL` to `/mcp` on your server's public address, e.g. `https://money.example/mcp`, and any MCP client can ask about a tally: compare months, find payments and subscriptions, follow net worth, see what is behind a person's balance, what waits for an answer, and why something was filed the way it was. The tools only read. They are in `src/worker/mcp/tools.ts`.
 
 A client brings a bearer token; the app's cookie is never enough.
 

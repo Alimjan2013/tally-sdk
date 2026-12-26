@@ -22,7 +22,7 @@ const INSTRUCTIONS = `tally is the user's own bookkeeping: every payment from th
 How it counts
 - "yours" and every total are the user's own cost, after shares and money paid back; "amount" is what the bank moved. Lead with the user's own cost.
 - Money is in one of three places: with the user, outside (spent or earned), or with another person. Money sent to a friend that they still hold is not spent.
-- kept = income - spent - saved - paid for others. Money moved between the user's own accounts is neither spent nor earned.
+- kept = income - spent: what the month left, whether it was then saved, lent or left on the account. Money taken out of savings is no income. Money moved between the user's own accounts is neither spent nor earned.
 - Amounts are signed: below 0 left the account.
 
 How to work

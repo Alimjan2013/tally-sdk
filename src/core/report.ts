@@ -171,6 +171,8 @@ export interface MonthReport {
    * ≤ 0. Always: the byCategory amounts + outsideCategories = spending, to the cent.
    */
   outsideCategories: number;
+  /** The categories paid back past 0, amounts below 0. With byCategory they are every category's part of `spending`; a report saved before this existed has none. */
+  belowZero?: { category: string; amount: number }[];
   needsReview: number;
 }
 
@@ -263,8 +265,8 @@ function monthReport(month: string, rows: Txn[], parts: Map<string, CategoryPart
     }
   }
   const spending = -expenses - reimb;
-  const byCategory = [...cats]
-    .map(([category, amount]) => ({ category, amount: -amount }))
+  const costs = [...cats].map(([category, amount]) => ({ category, amount: -amount }));
+  const byCategory = costs
     // A category paid back in full (or paid back in a later month) has nothing left to show.
     .filter((c) => c.amount > 0)
     .sort((a, b) => b.amount - a.amount);
@@ -281,6 +283,7 @@ function monthReport(month: string, rows: Txn[], parts: Map<string, CategoryPart
     apart: fromCents(-apart),
     household: { total: fromCents(-jointTotal), mine: fromCents(-jointMine) },
     byCategory: byCategory.map((c) => ({ category: c.category, amount: fromCents(c.amount) })),
+    belowZero: costs.filter((c) => c.amount < 0).map((c) => ({ category: c.category, amount: fromCents(c.amount) })),
     outsideCategories: fromCents(spending - byCategory.reduce((a, c) => a + c.amount, 0)),
     needsReview,
   };

@@ -47,6 +47,11 @@ describe("personal details in text", () => {
     ["Example Oy 1111111", "Example Oy <NUMBER_1>"],
     ["Bus OYJ 1111111", "Bus OYJ <NUMBER_1>"],
     ["Sent to Esimerkkikatu 12 B 34", "Sent to <ADDRESS_1>"],
+    ["Apteekki, Esimerkkiaukio 1, 00100 Helsinki", "Apteekki, <ADDRESS_1>"],
+    ["Hotel Example, ref QWXZKV", "Hotel Example, ref <NUMBER_1>"],
+    ["PNR QWXZKV", "PNR <NUMBER_1>"],
+    ["BOOKING AMSTERDAM, REF SALARY", "BOOKING AMSTERDAM, REF SALARY"],
+    ["ref market day", "ref market day"],
     ["Sent to 12 Baker Street", "Sent to <ADDRESS_1>"],
     ["Hotel, Calle Mayor 5", "Hotel, <ADDRESS_1>"],
     ["送到示例市样例区幸福路12号3单元501室", "<ADDRESS_1>"],
@@ -150,6 +155,7 @@ describe("withoutNumbers: for a reader whose answer can't be put back", () => {
   it("keeps names, dates, amounts and ids, and the end of a long number", () => {
     const kept = { id: "0b8a5b2e-55d9-4f43-9a3c-7d7f1f6f9e10", at: "2026-11-30T10:15:20.123Z", day: "2026-11-30", name: "Liisa Esimerkki", price: "¥1,234.50", n: 12345678901234, none: null, yes: true };
     expect(withoutNumbers(kept)).toEqual(kept);
+    expect(withoutNumbers("Hotel Example, ref QWXZKV")).toBe("Hotel Example, ref [number]");
     expect(withoutNumbers(["card 4111 1111 1111 1234", { to: "liisa@example.test" }])).toEqual(["card …1234", { to: "[email]" }]);
   });
 });
