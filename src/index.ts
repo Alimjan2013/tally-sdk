@@ -37,6 +37,7 @@ export type { BillQuestion, StartPreview } from "./core/start-account";
 export type { PersonEntry, PersonMoney, PlaceAnswer, PlaceQuestion, PlacesView } from "./core/ops/places";
 export type { AutoDecision, Recurring, Suggestion } from "./core/ops/decisions";
 export type { ScoredRow } from "./core/engine/receipt-match";
+export type { SavedReceipt } from "./core/receipts";
 export type { GroupSummary } from "./core/groups";
 export type { RuleItem, RuleList } from "./core/know";
 export type { JointSplit, Person, Relation } from "./core/people";
