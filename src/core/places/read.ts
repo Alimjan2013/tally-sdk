@@ -34,6 +34,8 @@ export const unknownName = (text: string) => text.replace(/^\s*(?:transfer|payme
 const TOP_UP_DAYS = 5;
 /** The joint account pays you back for a shared purchase within so many days. */
 const PAID_BACK_DAYS = 3;
+/** You type that transfer yourself: 20.20 for 20.21. */
+const TYPED_CENTS = 5;
 /** Someone you split a cost with whom tally has no name for. */
 export const NOBODY = "?";
 
@@ -58,8 +60,7 @@ export function readLines(l: Loaded): Line[] {
     const booked = debts.get(t.id)?.[0];
     if (booked) return nameOf.get(booked.personId) ?? NOBODY;
     const name = unknownName(bankText(t));
-    const named = namedOn(bankText(t), notesOf(t.id), others);
-    return others.find((p) => p.name === name || p.aliases.includes(name))?.name ?? (named.length === 1 ? named[0]!.name : name);
+    return others.find((p) => p.name === name || p.aliases.includes(name))?.name ?? namedIn(t) ?? name;
   };
 
   // Your own money put into the joint account for its other owner: they hold it, whichever account it is in.
@@ -74,6 +75,23 @@ export function readLines(l: Loaded): Line[] {
   // What you paid for the two of you from an account of your own and got back whole from the joint one.
   const paidWhole = (back: Txn) =>
     l.rows.find((c) => c.account && !isJoint(c.account, know.accounts) && isExpense(c) && c.share === 1 && c.amountHome === back.amountHome && Math.abs(daysBetween(c.date, back.date)) <= PAID_BACK_DAYS);
+
+  // The other way round: the purchase is already down as shared, and the joint account's transfer as a move. The other
+  // owner's part is back with you. Each transfer pays back one purchase.
+  const toMeFromJoint = l.rows.filter((b) => b.account && isJoint(b.account, know.accounts) && isTransfer(b) && (b.amountHome ?? 0) < 0 && toMe(b));
+  const usedUp = new Set<string>();
+  const paidBack = (c: Txn) => {
+    if (!c.account || !isExpense(c)) return false;
+    const gap = (b: Txn) => Math.abs(toCents(b.amountHome!) - toCents(c.amountHome!));
+    const back = toMeFromJoint.find((b) => !usedUp.has(b.id) && c.share === shareOf(b.account, know.accounts) && gap(b) <= TYPED_CENTS && Math.abs(daysBetween(c.date, b.date)) <= PAID_BACK_DAYS);
+    if (back) usedUp.add(back.id);
+    return !!back;
+  };
+  /** Whom the bank or its note names, when it is one person you told tally about. */
+  const namedIn = (t: Txn) => {
+    const named = namedOn(bankText(t), notesOf(t.id), others);
+    return named.length === 1 ? named[0]!.name : undefined;
+  };
 
   const rows = l.rows.filter((t) => (t.account ? accountOf(t.account, know.accounts) : t.kind) && t.amountHome != null);
   const hidden = unseen(creditLines(l, rows), owedAtStart(l));
@@ -109,13 +127,17 @@ export function readLines(l: Loaded): Line[] {
     const mine = part(whole, t.share);
     const parts: Part[] = [{ cents: mine, place: { in: "outside", category: t.category, ...(isExpense(t) || isPayback(t) ? {} : { income: true }) }, why: "said" }];
     let rest = cents - mine;
-    for (const d of (debts.get(t.id) ?? []).filter((d) => d.kind === "split" || d.kind === "lent")) {
+    const split = (debts.get(t.id) ?? []).filter((d) => d.kind === "split" || d.kind === "lent");
+    for (const d of split) {
       const theirs = Math.abs(rest) < toCents(Math.abs(d.amount)) ? rest : -toCents(d.amount);
       if (!theirs) continue;
       parts.push({ cents: theirs, place: { in: "with", who: nameOf.get(d.personId) ?? NOBODY }, why: "split" });
       rest -= theirs;
     }
-    if (rest) parts.push({ cents: rest, place: { in: "with", who: (joint && partner) || NOBODY }, why: "split" });
+    // A split among several leaves a cent or so to nobody: it stays with you, as in splitParts.
+    if (Math.abs(rest) <= split.length) parts[0]!.cents += rest;
+    else if (!joint && paidBack(t)) parts.push({ cents: rest, place: { in: "mine" }, why: "came-back" });
+    else parts.push({ cents: rest, place: { in: "with", who: (joint && partner) || namedIn(t) || NOBODY }, why: "split" });
     return parts;
   };
 
