@@ -1,5 +1,11 @@
 # @is-ali/tally-sdk
 
+## 0.23.0
+
+### Minor Changes
+
+- MCP: `createWorker({ mcpChangeView })` gives AI chats a card to save or undo a change (MCP Apps). ([#61](https://github.com/Alimjan2013/tally-sdk/pull/61))
+
 ## 0.22.0
 
 ### Minor Changes
