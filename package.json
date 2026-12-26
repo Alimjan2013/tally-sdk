@@ -1,6 +1,6 @@
 {
   "name": "@is-ali/tally-sdk",
-  "version": "0.19.1",
+  "version": "0.20.0",
   "type": "module",
   "description": "Bank statements in, what your life really costs out: files payments by your rules, pairs transfers, splits costs with friends and reports each month. A TypeScript library, no UI.",
   "exports": {
