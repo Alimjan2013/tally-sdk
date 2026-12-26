@@ -1,5 +1,12 @@
 # @is-ali/tally-sdk
 
+## 0.18.0
+
+### Minor Changes
+
+- `tally.history()` tells what was changed on a payment, by whom, why, and what it was before. ([#48](https://github.com/Alimjan2013/tally-sdk/pull/48))
+- An AI can read your tally over MCP: compare months, find payments, explain balances. Off until you set `MCP_URL`. ([#48](https://github.com/Alimjan2013/tally-sdk/pull/48))
+
 ## 0.17.0
 
 ### Minor Changes
