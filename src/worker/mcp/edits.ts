@@ -35,6 +35,8 @@ export interface EditTool<S extends z.ZodRawShape = z.ZodRawShape> {
   title: string;
   description: string;
   input: z.ZodObject<S>;
+  /** Shown to the user as a card with Save or Undo. Only for a tool that changes nothing the second time: a card stays in the chat, and Save can be tapped again. */
+  card?: true;
   /** Works on the copy. What it returns is told beside what changed. */
   run: (tally: Tally, input: any) => Promise<Record<string, unknown> | void>;
 }
@@ -77,6 +79,7 @@ export const EDIT_TOOLS: EditTool[] = [
   edit({
     name: "change_payments",
     title: "Change payments",
+    card: true,
     description:
       "File or correct payments, one or up to 200 at once: kind, category, the user's share, name, a note, the trip or group. Each entry says what changes for its payments; the rest stays. A refund is kind Spend in the category of what was bought, so it comes off spending. Filing a payment also answers it in to_do. For money sent to or from a person use answer_questions instead, and split_payments for a bill shared with someone.",
     input: {
@@ -120,6 +123,7 @@ export const EDIT_TOOLS: EditTool[] = [
   edit({
     name: "split_payments",
     title: "Split a bill with people",
+    card: true,
     description:
       "Share costs the user paid with other people: each owes their part, and only the user's part counts as spent. Replaces the split a payment had; an empty `with` makes it all the user's again. Parts are weights: half each is 1 and 1; for exact amounts give the amounts themselves as parts. On a joint account my_parts is for the two of them together.",
     input: {
@@ -144,6 +148,7 @@ export const EDIT_TOOLS: EditTool[] = [
   edit({
     name: "answer_questions",
     title: "Answer what tally asks",
+    card: true,
     description:
       "Settle what to_do lists. money_with_people: what payments to or from a person were. joint_payments: whose cost a joint payment was. receipts: which payment a waiting receipt belongs to. subscriptions: whether a repeating payment is one. Answer only what the user said or the evidence settles, and say which in `why`.",
     input: {

@@ -54,6 +54,8 @@ export interface WorkerOptions {
   crons?: { bankSync?: string; notionMirror?: string; monthly?: string };
   /** The optional weekly Notion copy (mirrorToNotion from the plugin). */
   mirror?: Mirror;
+  /** The card an AI's chat shows for a change (MCP Apps): one HTML file with everything in it. Without it a chat shows text only. */
+  mcpChangeView?: string;
   /** The app's own routes on the Worker (a privacy page, ...). */
   routes?: (app: Hono<{ Bindings: WorkerEnv }>) => void;
 }
@@ -253,7 +255,7 @@ export function createWorker(opts: WorkerOptions = {}) {
   app.route("/", mcpRoutes<WorkerEnv>(async (env, who) => {
     const user = who.by === "token" ? OWNER_ID : await userOfLogin(rootDb(env), who.id);
     return user && usesStore(env) ? storeFor(forUser(env, user)) : null;
-  }));
+  }, opts.mcpChangeView));
 
   /**
    * An email to the receipt address (Cloudflare Email Routing). From a user: read, saved and linked,

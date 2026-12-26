@@ -75,6 +75,33 @@ beforeEach(async () => {
   ids = new Map((await now().rows.list()).map((r) => [r.name, r.id]));
 });
 
+describe("the card", () => {
+  const card = createWorker({ mcpChangeView: "<p>card</p>" }).app;
+  const say = async (on: typeof app, method: string, params: unknown) => {
+    const res = await on.request(MCP_URL, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-06-18", authorization: "Bearer t" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }, env);
+    const text = await res.text();
+    return JSON.parse(/^data: (.*)$/m.exec(text)?.[1] ?? text).result;
+  };
+  const uiOf = (tools: any[]) => tools.filter((t) => t._meta?.ui).map((t) => t.name);
+
+  it("is there for the tools that can be repeated safely, and only when the app has one", async () => {
+    const { tools } = await say(card, "tools/list", {});
+    expect(uiOf(tools).sort()).toEqual(["answer_questions", "change_payments", "split_payments"]);
+    const { contents } = await say(card, "resources/read", { uri: tools.find((t: any) => t.name === "change_payments")._meta.ui.resourceUri });
+    expect(contents[0]).toMatchObject({ mimeType: "text/html;profile=mcp-app", text: "<p>card</p>" });
+    expect(uiOf((await say(app, "tools/list", {})).tools)).toEqual([]);
+  });
+
+  it("gets the same as the text says; saving a second time changes nothing", async () => {
+    const args = { changes: [{ payment_ids: [id("Taxi")], kind: "Spend", category: "Other" }], why };
+    const seen = await say(card, "tools/call", { name: "change_payments", arguments: { ...args, preview: true } });
+    expect(seen.structuredContent).toEqual(JSON.parse(seen.content[0].text));
+    expect(seen.structuredContent).toMatchObject({ saved: false, would_change: true, currency: "EUR", changed: { payments: [{ name: "Taxi", now: { category: "Other" } }] } });
+    expect((await say(card, "tools/call", { name: "change_payments", arguments: args })).structuredContent).toMatchObject({ saved: true, changed: seen.structuredContent.changed });
+    expect((await say(card, "tools/call", { name: "change_payments", arguments: args })).structuredContent.changed).toEqual({ months: [] });
+  });
+});
+
 describe("who may change things", () => {
   it("a connected app reads until its user allows more, and is told how", async () => {
     const claude = await tokenFor("auth-owner");

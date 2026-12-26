@@ -100,6 +100,8 @@ Set `MCP_URL` to `/mcp` on your server's public address, e.g. `https://money.exa
 
 **A change is worked out on a copy first** (`src/core/together.ts`). So `preview` can say what it does to payments, balances and months without saving; a call saves all of it or nothing; and one undo takes back all of it, or says what rests on it by now. Each says why, and that stays with the payment. No tool links a bank, deletes an account or an original, or touches sign-in.
 
+**A change can be a card in the chat.** Give `createWorker({ mcpChangeView })` one HTML file with its script and styles inside, and a client that knows [MCP Apps](https://modelcontextprotocol.io/extensions/apps/build) (Claude, ChatGPT) draws it for `change_payments`, `split_payments` and `answer_questions`. The page gets the tool's answer as `structuredContent` (`saved`, `change_id`, `currency`, `changed`); it saves a preview by calling the same tool without `preview`, and undoes with `undo`. It is a clearer way to say yes, not a lock: an app that may change things can also save without it.
+
 A client brings a bearer token; the app's cookie is never enough.
 
 - `API_TOKEN`: for the first user's own scripts and clients.
