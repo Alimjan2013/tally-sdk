@@ -52,10 +52,16 @@ interface Caller {
   client: string;
   access: AiAccess;
   uploadPage?: string;
+  /** The card a chat shows for a change, as one HTML file. Leave it out and there is only text. */
+  changeView?: string;
   later: (p: Promise<unknown>) => void;
 }
 
 const MAY_NOT = "The user lets you read their tally, not change it. Tell them what you would change. If they want you to do it, they can allow it in tally: Settings, AI apps, then \"Read and change\" beside your name. Then try again; there is no need to connect again.";
+
+/** The change card (MCP Apps, io.modelcontextprotocol/ui): what a client that can draw it shows for every tool that changes something. */
+const CHANGE_VIEW = "ui://tally/change";
+const VIEW_TYPE = "text/html;profile=mcp-app";
 
 /** One server for one request: it can reach this user's store and nothing else. */
 function serverFor(store: NeonStore, caller: Caller) {
@@ -69,14 +75,18 @@ function serverFor(store: NeonStore, caller: Caller) {
         return { isError: true, content: [{ type: "text" as const, text: withoutNumbers((e as Error).message) }] };
       }
     });
+  const view = caller.changeView;
+  // No csp: everything is in the file, so it may load from nowhere.
+  if (view) server.registerResource("Change", CHANGE_VIEW, { mimeType: VIEW_TYPE }, async () => ({ contents: [{ uri: CHANGE_VIEW, mimeType: VIEW_TYPE, text: view, _meta: { ui: { prefersBorder: true } } }] }));
   // Listed for everyone: a client keeps the list it got when it connected, and the user may allow changes later.
-  const change = (name: string, about: { title: string; description: string; input: any }, run: (input: any) => Promise<unknown>, clean: (out: unknown) => unknown = withoutNumbers) =>
-    server.registerTool(name, { title: about.title, description: about.description, inputSchema: about.input, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } }, async (input: unknown) => {
+  const change = (name: string, about: { title: string; description: string; input: any }, run: (input: any) => Promise<unknown>, clean: (out: unknown) => unknown = withoutNumbers, drawn = false) =>
+    server.registerTool(name, { ...(drawn && view ? { _meta: { ui: { resourceUri: CHANGE_VIEW } } } : {}), title: about.title, description: about.description, inputSchema: about.input, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } }, async (input: unknown) => {
       try {
         if (caller.access !== "edit") throw new Error(MAY_NOT);
         const out = await run(input);
         caller.later(warmSoon(store));
-        return { content: [{ type: "text" as const, text: JSON.stringify(clean(out)) }] };
+        const said = clean(out) as Record<string, unknown>;
+        return { content: [{ type: "text" as const, text: JSON.stringify(said) }], ...(drawn && view ? { structuredContent: said } : {}) };
       } catch (e) {
         return { isError: true, content: [{ type: "text" as const, text: withoutNumbers((e as Error).message) }] };
       }
@@ -85,7 +95,7 @@ function serverFor(store: NeonStore, caller: Caller) {
     change(t.name, t, async ({ why, preview, ...input }) => {
       const { id, did, result } = await aiChange(store, { client: caller.client, tool: t.name, why }, !!preview, (tally) => t.run(tally, input));
       return { ...(id ? { saved: true, change_id: id } : { saved: false, ...(preview ? { would_change: true } : { note: "Nothing was different from what is there." }) }), ...result, changed: told(did) };
-    });
+    }, withoutNumbers, true);
   change(UNDO.name, UNDO, (input) => UNDO.run(store, input));
   // As it is: a secret can look like a number to hide.
   const page = caller.uploadPage;
@@ -116,7 +126,7 @@ export async function bearerOf(env: Pick<Env, "API_TOKEN" | "NEON_AUTH_URL"> & M
 }
 
 /** `storeOf`: the store of whoever the token speaks for, or null for an account that has no tally yet. */
-export function mcpRoutes<E extends Env & McpEnv>(storeOf: (env: E, who: NonNullable<Awaited<ReturnType<typeof bearerOf>>>) => Promise<NeonStore | null>) {
+export function mcpRoutes<E extends Env & McpEnv>(storeOf: (env: E, who: NonNullable<Awaited<ReturnType<typeof bearerOf>>>) => Promise<NeonStore | null>, changeView?: string) {
   const app = new Hono<{ Bindings: E }>();
   const metadataUrl = (mcp: string) => `${new URL(mcp).origin}/.well-known/oauth-protected-resource${new URL(mcp).pathname}`;
 
@@ -147,7 +157,7 @@ export function mcpRoutes<E extends Env & McpEnv>(storeOf: (env: E, who: NonNull
           // No execution context (tests, scripts): it runs all the same.
         }
       };
-      return await createMcpHandler(() => serverFor(store, { client, access, uploadPage: c.env.UPLOAD_PAGE, later })).fetch(c.req.raw);
+      return await createMcpHandler(() => serverFor(store, { client, access, uploadPage: c.env.UPLOAD_PAGE, changeView, later })).fetch(c.req.raw);
     } catch (e) {
       if (e instanceof AuthUnavailable) return c.json({ error: e.message }, e.status);
       throw e;
