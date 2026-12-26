@@ -371,7 +371,7 @@ export const READ_TOOLS: Tool[] = [
     async run(store, { payment_id, month, since }) {
       if (!payment_id && !month && !since)
         return {
-          changes_by_ai: (await listAiChanges(store.db, 30)).map((c) => ({ change_id: c.id, at: c.at, by: c.app, why: c.why, payments: c.did.payments.length + c.did.added.length, months: c.did.months, ...(c.undone ? { undone: c.undone } : {}) })),
+          changes_by_ai: (await listAiChanges(store.db, 30)).map((c) => ({ change_id: c.id, at: c.at, by: c.app, why: c.why, payments: c.did.payments.length + c.did.added.length + (c.did.more ?? 0), months: c.did.months, ...(c.undone ? { undone: c.undone } : {}) })),
         };
       if (!payment_id === !month) throw new Error("Give either payment_id, or month and since.");
       if (month && !since) throw new Error("Give `since` too: everything ever said about a month is too much.");

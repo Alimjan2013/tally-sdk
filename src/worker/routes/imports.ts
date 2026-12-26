@@ -13,6 +13,8 @@ import { ingestRows, linkImported } from "../../core/ingest";
 import { billsNow, ingestDeps } from "../ingest";
 import { st, type AppType } from "../context";
 import { route } from "../route";
+import type { NeonStore } from "../../core/db/neon-store";
+import type { Env } from "../context";
 
 export const importsRoutes = new Hono<AppType>();
 
@@ -21,13 +23,13 @@ export const importsRoutes = new Hono<AppType>();
 const MAX_CSV = 2_000_000;
 const MAX_FILES = 20;
 /** `elsewhere`: for each card a wallet's bill names, whether that card's own lines are already in tally (then they are left out). */
-type ImportFile = { name: string; text: string; bank?: string; elsewhere?: Record<string, boolean>; days?: Days };
+export type ImportFile = { name: string; text: string; bank?: string; elsewhere?: Record<string, boolean>; days?: Days };
 interface Days {
   from: string;
   to: string;
 }
 
-function readFiles(body: any): ImportFile[] | string {
+export function readFiles(body: any): ImportFile[] | string {
   const files = body?.files;
   if (!Array.isArray(files) || !files.length) return "send { files: [{ name, text }] }";
   if (files.length > MAX_FILES) return `at most ${MAX_FILES} files at once`;
@@ -44,6 +46,8 @@ function readFiles(body: any): ImportFile[] | string {
   }
   return out;
 }
+
+export const fromDay = (b: any): { from: string } | string => (typeof b?.from === "string" && /^\d{4}-\d{2}-\d{2}$/.test(b.from) ? { from: b.from } : "from (YYYY-MM-DD) is required");
 
 /** Where a source's lines go here: its own account (accountFor), or the one of its name. */
 const accountOfSource = (core: Core, bank: string | null) => {
@@ -92,13 +96,15 @@ async function knowFor(core: Core, banks: string[]) {
  * count until you start the account. A file that can't be read has only `error`. `missing` lists the months without a
  * bill, for a source that gives one a month. `leftOut` says which of a card bill's lines are no new spending. Writes nothing.
  */
-route(importsRoutes, "post", "/import/preview", { ids: [], body: readFiles }, async (c, files) => {
-  const told = await st(c).know();
+route(importsRoutes, "post", "/import/preview", { ids: [], body: readFiles }, (c, files) => previewFiles(st(c), files));
+
+export async function previewFiles(store: NeonStore, files: ImportFile[]) {
+  const told = await store.know();
   const banks = files.map((f) => f.bank ?? detectSource(f.name, f.text, told)?.id ?? null);
-  const core = await st(c).store.load();
+  const core = await store.store.load();
   const know = await knowFor(core, banks.filter((b) => b !== null));
-  const rules = await st(c).rules.list();
-  const today = await st(c).today();
+  const rules = await store.rules.list();
+  const today = await store.today();
   const missing = [...new Set(banks)].flatMap((id) => {
     const source = id && getSource(id);
     if (!source || !source.monthly) return [];
@@ -123,7 +129,7 @@ route(importsRoutes, "post", "/import/preview", { ids: [], body: readFiles }, as
       try {
         const { rows, cards } = linesOf({ ...f, bank }, know.accounts, accountOfSource(core, bank));
         // Already there: the same import id, or the same line from the bank sync.
-        const existing = await st(c).rows.alreadyHave(rows);
+        const existing = await store.rows.alreadyHave(rows);
         const p = previewLines(bank, rows, f.text, know, existing, f.name, rules);
         const source = getSource(bank);
         const more = { ...(cards.length ? { cards } : {}), ...(source?.doPeriod?.(f.text) ?? {}), ...(source?.doLeftOut ? { leftOut: source.doLeftOut(f.text) } : {}), waits: know.accounts.find((a) => a.name === accountOfSource(core, bank))?.countsFrom === null };
@@ -134,7 +140,7 @@ route(importsRoutes, "post", "/import/preview", { ids: [], body: readFiles }, as
       }
     })),
   };
-});
+}
 
 /**
  * POST /api/import/statement  body: { name, text, bank, elsewhere?, days?: { from, to } }
@@ -143,12 +149,13 @@ route(importsRoutes, "post", "/import/preview", { ids: [], body: readFiles }, as
  * request small; call /api/import/finish after the last one. `days` imports only those days of the file: a year of
  * a wallet's lines is more writing than one request may do, so send it a month at a time.
  */
-route(importsRoutes, "post", "/import/statement", { ids: [], body: (b) => readFiles({ files: [b] }) }, async (c, files) => {
-  const f = files[0];
+route(importsRoutes, "post", "/import/statement", { ids: [], body: (b) => readFiles({ files: [b] }) }, (c, files) => importStatement(c.env, files[0]!));
+
+export async function importStatement(env: Env, f: ImportFile) {
   if (!f.bank) throw new Error("bank is required");
   const source = getSource(f.bank)!;
   // One store for all of it: each step reads what the one before wrote.
-  const deps = ingestDeps(c.env);
+  const deps = ingestDeps(env);
   const { accounts } = deps.store;
   const account = source.currency ? await accounts.nameFor(source.account, source.currency) : source.account;
   const { rows: all, cards } = linesOf({ ...f, bank: f.bank }, await accounts.list(), account);
@@ -163,7 +170,7 @@ route(importsRoutes, "post", "/import/statement", { ids: [], body: (b) => readFi
     await accounts.received(account, part && part.from <= part.to ? part : null, Object.fromEntries(cards.map((x) => [x.name, x.elsewhere])));
   }
   return result;
-});
+}
 
 /**
  * POST /api/import/finish  body: { from: "YYYY-MM-DD" }
@@ -175,13 +182,15 @@ route(
   importsRoutes,
   "post",
   "/import/finish",
-  { ids: [], body: (b) => (typeof b?.from === "string" && /^\d{4}-\d{2}-\d{2}$/.test(b.from) ? { from: b.from as string } : "from (YYYY-MM-DD) is required") },
-  async (c, { from }) => {
-    const linked = await linkImported(ingestDeps(c.env), from);
-    await billsNow(c.env).catch((e) => console.error("bills not checked", e));
-    return linked;
-  },
+  { ids: [], body: fromDay },
+  (c, { from }) => finishImport(c.env, from),
 );
+
+export async function finishImport(env: Env, from: string) {
+  const linked = await linkImported(ingestDeps(env), from);
+  await billsNow(env).catch((e) => console.error("bills not checked", e));
+  return linked;
+}
 
 const account = (b: any) => (typeof b?.account === "string" && b.account ? { account: b.account as string } : "account is required");
 

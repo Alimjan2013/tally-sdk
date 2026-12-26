@@ -40,9 +40,10 @@ describe("layers", () => {
     expect(hits, "ask through askObject or askChoices (core/ai.ts): they swap names, numbers and addresses for placeholders").toEqual([]);
   });
 
-  it("rootDb (every user's data) is used only by the Worker's API, its entry and the share page", () => {
+  it("rootDb (every user's data) is used only by the Worker's API, its entry and the share and upload pages", () => {
     // routes/share.ts only reaches the database as the tally_guest role (resolveShare, asGuest): one event, nothing else.
-    const allowed = /worker\/(api|entry|routes\/share)\.ts/;
+    // routes/upload.ts too: it asks as that role whose link it is (openUpload), then works as that user.
+    const allowed = /worker\/(api|entry|routes\/(share|upload))\.ts/;
     const hits = sdkSrc.filter((f) => !allowed.test(rel(f))).flatMap((f) => lines([f], /\brootDb\(/));
     expect(hits, "use dbFor(env) / storeFor(env) / forUser(env, id)").toEqual([]);
   });

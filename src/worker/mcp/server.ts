@@ -13,12 +13,14 @@ import type { NeonStore } from "../../core/db/neon-store";
 import type { Env } from "../context";
 import { accessOf, aiChange, OWN_TOKEN, type AiAccess } from "../../core/db/ai-apps";
 import { warmSoon } from "../views";
-import { EDIT_TOOLS, told, UNDO } from "./edits";
+import { EDIT_TOOLS, told, UNDO, UPLOAD } from "./edits";
 import { READ_TOOLS } from "./tools";
 
 export interface McpEnv {
   /** The address of the MCP server, e.g. https://money.example/mcp. Leave it out and there is none. */
   MCP_URL?: string;
+  /** The address of your upload page (docs/worker.md), e.g. https://money.example/u. Leave it out and no AI can give out upload links. */
+  UPLOAD_PAGE?: string;
 }
 
 const INSTRUCTIONS = `tally is the user's own bookkeeping: every payment from their banks, and what each one really cost them.
@@ -49,6 +51,7 @@ What to be careful with
 interface Caller {
   client: string;
   access: AiAccess;
+  uploadPage?: string;
   later: (p: Promise<unknown>) => void;
 }
 
@@ -67,13 +70,13 @@ function serverFor(store: NeonStore, caller: Caller) {
       }
     });
   // Listed for everyone: a client keeps the list it got when it connected, and the user may allow changes later.
-  const change = (name: string, about: { title: string; description: string; input: any }, run: (input: any) => Promise<unknown>) =>
+  const change = (name: string, about: { title: string; description: string; input: any }, run: (input: any) => Promise<unknown>, clean: (out: unknown) => unknown = withoutNumbers) =>
     server.registerTool(name, { title: about.title, description: about.description, inputSchema: about.input, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } }, async (input: unknown) => {
       try {
         if (caller.access !== "edit") throw new Error(MAY_NOT);
         const out = await run(input);
         caller.later(warmSoon(store));
-        return { content: [{ type: "text" as const, text: JSON.stringify(withoutNumbers(out)) }] };
+        return { content: [{ type: "text" as const, text: JSON.stringify(clean(out)) }] };
       } catch (e) {
         return { isError: true, content: [{ type: "text" as const, text: withoutNumbers((e as Error).message) }] };
       }
@@ -84,6 +87,9 @@ function serverFor(store: NeonStore, caller: Caller) {
       return { ...(id ? { saved: true, change_id: id } : { saved: false, ...(preview ? { would_change: true } : { note: "Nothing was different from what is there." }) }), ...result, changed: told(did) };
     });
   change(UNDO.name, UNDO, (input) => UNDO.run(store, input));
+  // As it is: a secret can look like a number to hide.
+  const page = caller.uploadPage;
+  if (page) change(UPLOAD.name, UPLOAD, ({ why }) => UPLOAD.run(store, { client: caller.client, why }, page), (out) => out);
   return server;
 }
 
@@ -141,7 +147,7 @@ export function mcpRoutes<E extends Env & McpEnv>(storeOf: (env: E, who: NonNull
           // No execution context (tests, scripts): it runs all the same.
         }
       };
-      return await createMcpHandler(() => serverFor(store, { client, access, later })).fetch(c.req.raw);
+      return await createMcpHandler(() => serverFor(store, { client, access, uploadPage: c.env.UPLOAD_PAGE, later })).fetch(c.req.raw);
     } catch (e) {
       if (e instanceof AuthUnavailable) return c.json({ error: e.message }, e.status);
       throw e;
