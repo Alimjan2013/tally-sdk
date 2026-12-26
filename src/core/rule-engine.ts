@@ -176,11 +176,11 @@ export function matches(w: When, r: Pick<RawRow, "account" | "amount" | "bankTyp
   return true;
 }
 
+/** The savings account a text names (your savings rules), or null. */
+export const namedSavings = (text: string, know: Pick<Know, "savings">): string | null => know.savings.find(([pattern]) => re(pattern).test(text))?.[1] ?? null;
+
 /** The savings account a row's text points to; "Savings" when the pack doesn't say which. */
-export function savingsAccount(text: string, know: Pick<Know, "savings">): string {
-  for (const [pattern, account] of know.savings) if (re(pattern).test(text)) return account;
-  return "Savings";
-}
+export const savingsAccount = (text: string, know: Pick<Know, "savings">): string => namedSavings(text, know) ?? "Savings";
 
 /** The first matching rule's decision, or null if no rule matches. */
 export function decide(r: RawRow, know: Know, joint: boolean): Decision | null {

@@ -2,7 +2,9 @@
 import { homeCurrency } from "../currency";
 import { accountData, accountWith, rowBalanceNames, type AccountDef, type AccountInput } from "../accounts";
 import { fetchRates, makeSnapshot, oldestBase, summarize, type BalanceRow, type Snapshot, type StatementBalance } from "../balances";
-import { accountsFrom } from "../know";
+import { accountsFrom, knowFrom } from "../know";
+import { bankText } from "../report";
+import { namedSavings } from "../rule-engine";
 import type { Ledger } from "../view";
 import { bankNotesOf, judge, thingInsert } from "../view";
 import { UUID } from "../util";
@@ -38,11 +40,12 @@ export function balanceOps(io: Ledger, o: { fetch?: typeof fetch; today: () => P
     const names = new Set(rowBalanceNames(await listAccounts()));
     const facts = new Map(l.core.facts.map((x) => [x.id, x]));
     const bankNotes = bankNotesOf(l);
+    const know = knowFrom(l.things);
     return l.rows
       .filter((t) => t.date > from && t.account && names.has(t.account))
       .map((t) => {
         const x = facts.get(t.id)!;
-        return { date: t.date, account: t.account!, name: t.name, amount: x.data.origAmount ?? x.amount ?? t.amountHome ?? 0, currency: t.origCurrency ?? x.currency, fee: Number(x.data.fee ?? 0), importId: x.externalId ?? "", kind: t.kind, to: t.to ?? null, bankNotes: bankNotes(t.id), amountHome: t.amountHome, home: x.currency };
+        return { date: t.date, account: t.account!, name: t.name, amount: x.data.origAmount ?? x.amount ?? t.amountHome ?? 0, currency: t.origCurrency ?? x.currency, fee: Number(x.data.fee ?? 0), importId: x.externalId ?? "", kind: t.kind, to: t.to ?? null, bankNotes: bankNotes(t.id), amountHome: t.amountHome, home: x.currency, names: namedSavings(bankText(t), know) };
       }) as BalanceRow[];
   }
 

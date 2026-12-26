@@ -235,6 +235,19 @@ describe("on Neon (PGlite)", () => {
     expect((await store.balances.summary("2026-11-06")).summary.netWorthHome).toBe(1000);
   });
 
+  it("takes money put straight from savings into someone's pocket off once, whenever you check the savings", async () => {
+    // The test user's savings rule: "savings vault" is Rainy Day.
+    const store = neonStore(await testDb());
+    await store.accounts.save({ name: "Revolut", balance: true, source: "statement", pockets: ["Kitty"] });
+    const savings = async () => (await store.balances.summary("2026-11-20")).summary.accounts.find((a) => a.account === "Rainy Day")!.balance;
+    await store.balances.addSnapshot({ account: "Rainy Day", balance: 1000, date: "2026-11-01" });
+    await store.import([lrow("k", "2026-11-08", 80, "From Savings Vault", { account: "Revolut", notes: "Revolut Kitty" })]);
+    expect(await savings()).toBe(920);
+    // The real balance, typed in later, has the 80 off already.
+    const check = await store.balances.addSnapshot({ account: "Rainy Day", balance: 925, date: "2026-11-15" });
+    expect([check.gap, await savings()]).toEqual([5, 925]);
+  });
+
   it("counts money moved into a fund in another currency in the report's net worth", async () => {
     const store = neonStore(await testDb());
     const rates = (async () => Response.json({ rates: { USD: 2 }, date: "2026-11-30" })) as unknown as typeof fetch;

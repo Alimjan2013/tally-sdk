@@ -47,6 +47,14 @@ describe("movements", () => {
     expect(movements(row({ account: "Everyday", amount: 1, currency: "USD" }), ACC, EUR)).toEqual([]);
   });
 
+  it("takes money put straight from savings into someone's pocket off the savings", () => {
+    const defs = [...ACC, { ...ACC.find((a) => a.name === "Everyday")!, name: "Revolut", pockets: ["Kitty"] }];
+    const into = { account: "Revolut", name: "From Savings Vault", amount: 80, bankNotes: "Revolut Kitty", names: "Rainy Day" };
+    expect(movements(row(into), defs, EUR)).toEqual([{ account: "Rainy Day", amount: -80 }]);
+    // Topped up from the main account, whose own line says so; spent from the pocket; the fund's own line; a pocket that is yours.
+    for (const other of [{ names: null }, { amount: -80 }, { kind: "Move" as const, to: "Rainy Day" }, { bankNotes: "Revolut Savings" }]) expect(movements(row({ ...into, ...other }), defs, EUR)).toEqual([]);
+  });
+
   it("counts an account's fee and only Travel Money's EUR side", () => {
     expect(movements(row({ account: "Everyday", amount: -10, fee: 0.5 }), ACC, EUR)).toEqual([{ account: "Everyday", amount: -10.5 }]);
     expect(movements(row({ account: "Travel Money", name: "Converted 400.00 EUR to 3,000.00 DKK", amount: -400, kind: "Move", to: "Travel Money" }), ACC, EUR)).toEqual([{ account: "Travel Money", amount: -400 }]);
