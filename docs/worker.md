@@ -16,7 +16,7 @@ export default createWorker({
 ```
 
 - `fetch` serves the JSON API at `/api`, plus `POST /import/:bank` (a statement CSV), `/bank/callback`, `/match`, `/backup(s)`, `/admin/users`, `/admin/logins`, `/admin/mirror-notion` and `/health`. The API routes are in `src/worker/routes`.
-- `scheduled` runs, for each user, bank sync, the pipeline, net worth and the daily check; also the Notion copy, the monthly report and the backup.
+- `scheduled` runs, for each user, bank sync, the pipeline and the daily check; also the Notion copy, the monthly report and the backup.
 - `email` reads receipts sent to your Email Routing address. Don't export it if you don't want mail.
 
 `/backup(s)` and `/admin/*` reach every user's rows, so they take only the API token, never a signed-in account.

@@ -4,44 +4,27 @@
 import { dayOf, daysBefore } from "../util";
 import { fetchRates } from "../balances";
 import { buildMonthlyReport, monthEnd, addMonths, type MonthlyReport } from "../monthly-report";
-import { recordFromSummary, worthSeries, type RecordedDay } from "../networth";
+import { worthSeries } from "../networth";
 import { summarizeSubscriptions } from "../subscriptions";
 import type { NeonStore } from "./neon-store";
 
-
-/** Saves today's net worth (your share of every account). The bank-sync cron calls this twice a day. */
-export async function recordNetWorth(store: NeonStore, day?: string, f?: typeof fetch) {
-  const { summary } = await store.balances.summary(day ?? (await store.today()), f);
-  const r = recordFromSummary(summary);
-  await store.db.query(
-    `insert into net_worth_daily (date, total_eur, accounts, missing) values ($1, $2, $3, $4)
-     on conflict (owner_id, date) do update set total_eur = excluded.total_eur, accounts = excluded.accounts, missing = excluded.missing, updated_at = now()`,
-    [r.date, r.total, JSON.stringify(r.accounts), r.missing],
-  );
-  return r;
-}
-
-export async function recordedDays(store: NeonStore, from: string, to: string): Promise<RecordedDay[]> {
-  const rows = await store.db.query(`select date::text, total_eur::float8 as total from net_worth_daily where date between $1 and $2 order by date`, [from, to]);
-  return rows.map((r) => ({ date: r.date, total: Number(r.total) }));
-}
-
-/** Daily net worth from `from` to `to`: recorded days as saved, the rest rebuilt. */
+/** Daily net worth from `from` to `to`: worked out from the balance checks and rows as they are now. */
 export async function loadWorth(store: NeonStore, from: string, to: string, f?: typeof fetch) {
-  const [{ snaps, rows }, recorded, defs, know] = await Promise.all([store.balances.history(from), recordedDays(store, from, to), store.accounts.list(), store.know()]);
+  const [{ snaps, rows }, defs, know] = await Promise.all([store.balances.history(from), store.accounts.list(), store.know()]);
   const rates = await fetchRates(know.currency, defs, f);
-  return { points: worthSeries(snaps, rows, rates.rates, from, to, defs, recorded), recordedFrom: recorded[0]?.date ?? null };
+  const points = worthSeries(snaps, rows, rates.rates, from, to, defs);
+  return { points, knownFrom: points.find((p) => p.source === "known")?.date ?? null };
 }
 
 /** Net worth at the end of the month before and at the end of `month` (or today, while it runs). */
 async function worthForMonth(store: NeonStore, month: string, today: string, f?: typeof fetch) {
   const start = daysBefore(`${month}-01`, 1);
   const end = monthEnd(month) < today ? monthEnd(month) : today;
-  const [{ snaps, rows }, recorded, defs, know] = await Promise.all([store.balances.history(start), recordedDays(store, start, end), store.accounts.list(), store.know()]);
+  const [{ snaps, rows }, defs, know] = await Promise.all([store.balances.history(start), store.accounts.list(), store.know()]);
   const rates = await fetchRates(know.currency, defs, f);
   if (!snaps.length) return null;
   // The same days as the net worth curve, so both explain the change the same way.
-  const [first, ...days] = worthSeries(snaps, rows, rates.rates, start, end, defs, recorded);
+  const [first, ...days] = worthSeries(snaps, rows, rates.rates, start, end, defs);
   return { start: first!.total, end: days.at(-1)!.total, flow: days.reduce((s, p) => s + p.flow, 0) };
 }
 

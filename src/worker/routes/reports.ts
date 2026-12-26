@@ -15,7 +15,7 @@ const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 /** GET /api/subscriptions -> monthly payments with their next charge, yearly cost, price changes and the quiet ones. */
 route(reportsRoutes, "get", "/subscriptions", { ids: [] }, (c) => view(st(c), "subscriptions"));
 
-/** GET /api/net-worth?from=YYYY-MM-DD&to=YYYY-MM-DD -> one point a day (recorded, or rebuilt for days before recording began). */
+/** GET /api/net-worth?from=YYYY-MM-DD&to=YYYY-MM-DD -> one point a day (known, or estimated before an account's first balance check). */
 route(reportsRoutes, "get", "/net-worth", { ids: [] }, async (c) => {
   const to = ISO_DAY.test(c.req.query("to") ?? "") ? c.req.query("to")! : await st(c).today();
   let from = ISO_DAY.test(c.req.query("from") ?? "") ? c.req.query("from")! : addDays(to, -183);

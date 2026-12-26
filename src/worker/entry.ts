@@ -19,7 +19,7 @@ import { backupNeon } from "../core/db/backup";
 import type { Db } from "../core/db/client";
 import { dbStore } from "../core/db/core";
 import { runStep } from "../core/pipeline";
-import { monthlyReportCron, recordNetWorth } from "../core/db/reports";
+import { monthlyReportCron } from "../core/db/reports";
 import { buildReply, isForwardingConfirmation, parseEmail, plain, replyText, senderAllowed, type EmailEnv } from "../core/email";
 import { trySaveFiles } from "../core/files";
 import { daysBefore } from "../core/util";
@@ -295,7 +295,7 @@ export function createWorker(opts: WorkerOptions = {}) {
     return result;
   }
 
-  /** Cron: bank sync + pipeline + net worth + daily check twice a day, Notion copy weekly, report and backup monthly. */
+  /** Cron: bank sync + pipeline + daily check twice a day, Notion copy weekly, report and backup monthly. */
   async function scheduled(event: ScheduledController, env: WorkerEnv, ctx: ExecutionContext) {
     await ensureSchema(env);
     if (event.cron === NOTION) {
@@ -327,9 +327,6 @@ export function createWorker(opts: WorkerOptions = {}) {
           sync
             .then(() => recordJob(db, JOB.engine, () => pipelineNow(uenv)))
             .then((r) => log("engine", r), (e) => console.error("engine failed", user.id, e))
-            // Today's net worth, after the new rows and balances are in (the later run replaces the earlier one).
-            .then(() => recordJob(db, JOB.netWorth, () => recordNetWorth(storeFor(uenv))))
-            .then((r) => log("net worth recorded", { date: r.date, total: r.total, missing: r.missing }), (e) => console.error("net worth not recorded", user.id, e))
             .then(() => recordJob(db, JOB.check, () => checksNow(uenv)))
             .then((r) => log("daily check", r), (e) => console.error("daily check failed", user.id, e))
             // New rows are in: build the read side now, so opening the app is a lookup.

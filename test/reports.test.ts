@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DEMO_ACCOUNTS as ACC, demoSnapshots, demoTxns } from "../src/core/demo";
 import type { BalanceRow, Snapshot } from "../src/core/balances";
 import { neonStore } from "../src/core/db/neon-store";
-import { loadWorth, makeMonthlyReport, monthlyReportCron, recordNetWorth } from "../src/core/db/reports";
+import { loadWorth, makeMonthlyReport, monthlyReportCron } from "../src/core/db/reports";
 import { buildMonthlyReport, forecastMonth, monthEnd, usualMonths, reportCsv } from "../src/core/monthly-report";
 import { summarize } from "../src/core/balances";
 import { worthSeries } from "../src/core/networth";
@@ -95,13 +95,13 @@ describe("net worth", () => {
     expect([on("2026-11-12"), on("2026-11-04"), on("2026-11-05")]).toEqual([950, 1100, 1000]);
   });
 
-  it("adds your share per day and prefers recorded days", () => {
-    const pts = worthSeries(snaps, rows, { EUR: 1 }, "2026-11-02", "2026-11-04", ACC, [{ date: "2026-11-04", total: 1234 }]);
-    // Business 1100 + half of the joint account (400, then 200 after the 3rd).
+  it("adds your share per day and says which days are estimated", () => {
+    const pts = worthSeries(snaps, rows, { EUR: 1 }, "2026-11-09", "2026-11-11", ACC);
+    // Business 1000 + half of the joint account (200 since the 3rd). Business was first checked on the 10th.
     expect(pts.map((p) => [p.total, p.source])).toEqual([
-      [1300, "rebuilt"],
-      [1200, "rebuilt"],
-      [1234, "recorded"],
+      [1100, "estimated"],
+      [1100, "known"],
+      [1100, "known"],
     ]);
   });
 });
@@ -188,7 +188,7 @@ describe("forecast and monthly report", () => {
 describe("on Neon (PGlite)", () => {
   const lrow = (importId: string, date: string, amount: number, name: string, extra: Partial<LedgerRow> = {}) => line(importId, date, amount, { name, account: "Business", category: "Subscriptions", ...extra });
 
-  it("records net worth, loads the curve, and saves the month's report on the 1st", async () => {
+  it("loads the net worth curve, and saves the month's report on the 1st", async () => {
     const db = await testDb();
     const store = neonStore(db, { fetch: (async () => new Response("{}", { status: 500 })) as any });
     await store.import([
@@ -204,13 +204,11 @@ describe("on Neon (PGlite)", () => {
     expect(subs.items[0]).toMatchObject({ name: "Spotify", monthly: 11.99, nextDate: "2026-12-03" });
     expect(subs.priceChanges).toHaveLength(1);
 
-    const saved = await recordNetWorth(store, "2026-11-30");
-    expect(saved.total).toBe(3000);
-    const { points, recordedFrom } = await loadWorth(store, "2026-10-31", "2026-11-30");
-    expect(recordedFrom).toBe("2026-11-30");
+    const { points, knownFrom } = await loadWorth(store, "2026-10-31", "2026-11-30");
+    expect(knownFrom).toBe("2026-11-10");
     // Before the salary on 1 Nov and the Spotify charge on 3 Nov, there was 3000 - 2500 + 11.99.
-    expect(points[0]).toEqual({ date: "2026-10-31", total: 511.99, source: "rebuilt", flow: 0 });
-    expect(points.at(-1)).toEqual({ date: "2026-11-30", total: 3000, source: "recorded", flow: 0 });
+    expect(points[0]).toEqual({ date: "2026-10-31", total: 511.99, source: "estimated", flow: 0 });
+    expect(points.at(-1)).toEqual({ date: "2026-11-30", total: 3000, source: "known", flow: 0 });
 
     const live = await makeMonthlyReport(store, "2026-11", new Date("2026-11-30T12:00:00Z"));
     expect(live.complete).toBe(false);
@@ -222,6 +220,19 @@ describe("on Neon (PGlite)", () => {
     expect(r.complete).toBe(true);
     expect(r.totals.income).toBe(2500);
     expect(r.netWorth).toEqual({ start: 511.99, end: 3000, change: 2488.01, flow: 2488.01, checks: 0 });
+  });
+
+  it("moves past days when you say later where a transfer went", async () => {
+    const store = neonStore(await testDb());
+    await store.accounts.save({ name: "Rainy Day", balance: true });
+    for (const [account, balance] of [["Business", 900], ["Rainy Day", 100]] as const) await store.balances.addSnapshot({ account, balance, date: "2026-11-01", expected: null, gap: null });
+    await store.import([lrow("m", "2026-11-05", -600, "To the fund", { kind: "Spend", account: "Business" })]);
+    const at = async () => (await loadWorth(store, "2026-11-05", "2026-11-06")).points.map((p) => p.total);
+    expect(await at()).toEqual([400, 400]);
+    const [row] = await store.rows.list();
+    await store.rows.update(row!.id, { kind: "Move", to: "Rainy Day" });
+    expect(await at()).toEqual([1000, 1000]);
+    expect((await store.balances.summary("2026-11-06")).summary.netWorthHome).toBe(1000);
   });
 
   it("counts money moved into a fund in another currency in the report's net worth", async () => {
