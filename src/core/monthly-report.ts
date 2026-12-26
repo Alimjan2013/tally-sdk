@@ -107,11 +107,9 @@ export interface MonthlyReport {
     grossSpending: number;
     reimbursements: number;
     saved: number;
-    /** income − spending. */
-    net: number;
     /** Paid for or lent to other people, minus what came back (MonthReport.laidOut). */
     laidOut: number;
-    /** income − spending − saved − laidOut (MonthReport.kept). */
+    /** income − spending (MonthReport.kept). */
     kept: number;
     /** Spending in the categories you keep apart (see `apart`). */
     apart: number;
@@ -119,7 +117,7 @@ export interface MonthlyReport {
     keptRate: number | null;
   };
   /** Average of up to 3 months before. Null when there are none. */
-  usual: { months: number; income: number; spending: number; saved: number; net: number; laidOut: number; kept: number; apart: number } | null;
+  usual: { months: number; income: number; spending: number; saved: number; laidOut: number; kept: number; apart: number } | null;
   categories: { category: string; amount: number; usual: number | null; change: number | null }[];
   /** Where you paid most (category of the latest payment there). */
   merchants: (ReportLine & { count: number; category?: string | null })[];
@@ -165,7 +163,7 @@ export function buildMonthlyReport({ month, rows, subscriptions, netWorth, today
   const apartLabel = tags.apart.join(" & ");
   const m: MonthReport =
     report.months.find((x) => x.month === month) ??
-    ({ month, income: 0, spending: 0, grossSpending: 0, reimbursements: 0, saved: 0, net: 0, laidOut: 0, kept: 0, apart: 0, household: { total: 0, mine: 0 }, byCategory: [], outsideCategories: 0, waiting: 0, needsReview: 0 } as MonthReport);
+    ({ month, income: 0, spending: 0, grossSpending: 0, reimbursements: 0, saved: 0, laidOut: 0, kept: 0, apart: 0, household: { total: 0, mine: 0 }, byCategory: [], outsideCategories: 0, waiting: 0, needsReview: 0 } as MonthReport);
   const prev = usualMonths(report.months, month);
   const usual = prev.length
     ? {
@@ -173,7 +171,6 @@ export function buildMonthlyReport({ month, rows, subscriptions, netWorth, today
         income: r2(avg(prev.map((p) => p.income))),
         spending: r2(avg(prev.map((p) => p.spending))),
         saved: r2(avg(prev.map((p) => p.saved))),
-        net: r2(avg(prev.map((p) => p.net))),
         laidOut: r2(avg(prev.map((p) => p.laidOut))),
         kept: r2(avg(prev.map((p) => p.kept))),
         apart: r2(avg(prev.map((p) => p.apart))),
@@ -231,7 +228,6 @@ export function buildMonthlyReport({ month, rows, subscriptions, netWorth, today
     grossSpending: m.grossSpending,
     reimbursements: m.reimbursements,
     saved: m.saved,
-    net: m.net,
     laidOut: m.laidOut,
     kept: m.kept,
     apart: m.apart,
@@ -325,7 +321,7 @@ export function reportCsv(r: MonthlyReport): string {
   lines.push(["Paid back to you", t.reimbursements, ""]);
   lines.push(["Put into savings", t.saved, r.usual?.saved ?? ""]);
   lines.push(["Paid for others (minus what came back)", t.laidOut, r.usual?.laidOut ?? ""]);
-  lines.push(["Kept (income − spending − savings − paid for others)", t.kept, r.usual?.kept ?? ""]);
+  lines.push(["Kept (income − spending)", t.kept, r.usual?.kept ?? ""]);
   if (r.apart) lines.push([r.apart.label, t.apart, r.usual?.apart ?? ""]);
   lines.push(["Household (your 50%)", r.household.mine, ""]);
   if (r.netWorth) lines.push(["Net worth at month end", r.netWorth.end, ""], ["Net worth change", r.netWorth.change, ""]);

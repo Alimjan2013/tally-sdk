@@ -80,7 +80,7 @@ describe("money in nobody has decided on", () => {
   it("is shown as waiting, not taken off spending", () => {
     const salary = row({ amountHome: 3000, needsReview: true });
     expect(myAmount(salary)).toBe(0);
-    expect(buildReport([row({ amountHome: -100 }), salary]).months[0]).toMatchObject({ spending: 100, reimbursements: 0, income: 0, net: -100, waiting: 3000, needsReview: 1 });
+    expect(buildReport([row({ amountHome: -100 }), salary]).months[0]).toMatchObject({ spending: 100, reimbursements: 0, income: 0, kept: -100, waiting: 3000, needsReview: 1 });
     expect(buildReport([row({ amountHome: -100 }), { ...salary, kind: "Earn", needsReview: false }]).months[0]).toMatchObject({ spending: 100, income: 3000, waiting: 0 });
   });
   it("a payback in a kept-apart category comes off that category's total", () => {

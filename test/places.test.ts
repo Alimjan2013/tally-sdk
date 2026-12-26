@@ -231,7 +231,7 @@ describe("the question at the close of a month", () => {
 
   const december = async (tally: ReturnType<typeof createTally>) => {
     const m = (await tally.report("2026-12"))!;
-    return { spent: m.spending, earned: m.income, kept: m.kept };
+    return { spent: m.spending, earned: m.income, stayed: Math.round((m.kept - m.saved - m.laidOut) * 100) / 100 };
   };
   const personIn = async (tally: ReturnType<typeof createTally>, who: string) => (await tally.places.list()).people.find((p) => p.who === who)!;
 
@@ -253,7 +253,7 @@ describe("the question at the close of a month", () => {
     expect(now).toMatchObject({ amount: 0, small: false });
     expect(now.entries.filter((e) => e.even === batch).map((e) => e.as?.category ?? null).sort()).toEqual(["Other", null]);
     // It was with someone, now it is spent or earned: what stayed with you is the same.
-    expect(await december(tally)).toEqual({ spent, earned, kept: month.kept });
+    expect(await december(tally)).toEqual({ spent, earned, stayed: month.stayed });
     await expect(tally.places.answer([now.entries[0]!.id], { as: "mine" })).rejects.toThrow("called it even");
     await add("2026-12-20", "Robin", -2.3);
     await tally.run();
@@ -281,7 +281,7 @@ describe("the question at the close of a month", () => {
     const { batch } = await tally.places.even(id, { category: amount < 0 ? "Other" : null });
     expect((await personIn(tally, "Kim")).amount).toBe(0);
     expect((await tally.debts.balances()).find((b) => b.personId === id)?.owes).toBe(0);
-    expect(await december(tally)).toEqual({ spent, earned, kept: month.kept });
+    expect(await december(tally)).toEqual({ spent, earned, stayed: month.stayed });
     await tally.places.undo(batch);
     expect([await personIn(tally, "Kim"), await december(tally)]).toEqual([was, month]);
   });

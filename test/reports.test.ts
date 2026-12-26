@@ -171,7 +171,7 @@ describe("forecast and monthly report", () => {
   it("tells the month against your usual, with net costs", () => {
     const r = buildMonthlyReport({ month: "2026-11", rows, subscriptions: subs, netWorth: { start: 1000, end: 2200 }, today: "2026-12-01", know: { tags: { apart: ["Summer House"], everyday: [] }, accounts: ACC } });
     expect(r.complete).toBe(true);
-    expect(r.totals).toMatchObject({ income: 2000, spending: 500, reimbursements: 50, net: 1500, apart: 250, keptRate: 0.75 });
+    expect(r.totals).toMatchObject({ income: 2000, spending: 500, reimbursements: 50, kept: 1500, apart: 250, keptRate: 0.75 });
     expect(r.usual).toMatchObject({ months: 2, spending: 600 });
     expect(r.categories.find((c) => c.category === "Groceries")).toMatchObject({ amount: 250, usual: 590, change: -340 });
     expect(r.apart).toEqual({ label: "Summer House", categories: ["Summer House"] });
