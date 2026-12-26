@@ -62,6 +62,8 @@ api.use("*", async (c, next) => {
   }
   c.set("store", storeFor(c.env));
   await next();
+  const who = c.get("who");
+  if (who?.by === "session") for (const cookie of who.renew ?? []) c.header("Set-Cookie", cookie, { append: true });
   // A write moved the core: build the read side again in the background, so the app's next reads are lookups.
   if (c.req.method !== "GET" && c.res.status < 400 && !c.req.query("dryRun")) {
     const store = storeFor(c.env);

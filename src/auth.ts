@@ -69,9 +69,14 @@ export class AuthUnavailable extends Error {
 
 /** The signed-in user for this cookie, asked from Neon Auth (cached for a minute per Worker). Throws `AuthUnavailable` without an answer. */
 export async function sessionUser(env: AuthEnv, cookie: string | null, f: typeof fetch = fetch): Promise<SessionUser | null> {
-  if (!env.NEON_AUTH_URL || !cookie || !/session/i.test(cookie)) return null;
+  return (await askSession(env, cookie, f)).user;
+}
+
+/** The same, with the cookie that renews the sign-in: Neon Auth sends it about once a day, with the answer that made the session longer. */
+async function askSession(env: AuthEnv, cookie: string | null, f: typeof fetch): Promise<{ user: SessionUser | null; renew: string[] }> {
+  if (!env.NEON_AUTH_URL || !cookie || !/session/i.test(cookie)) return { user: null, renew: [] };
   const hit = cache.get(cookie);
-  if (hit && Date.now() - hit.at < SESSION_TTL) return hit.user;
+  if (hit && Date.now() - hit.at < SESSION_TTL) return { user: hit.user, renew: [] };
   const res = await f(`${env.NEON_AUTH_URL.replace(/\/$/, "")}/get-session`, { headers: { cookie } }).catch((e) => {
     throw new AuthUnavailable(`Sign-in can't be reached: ${(e as Error).message}`);
   });
@@ -81,10 +86,14 @@ export async function sessionUser(env: AuthEnv, cookie: string | null, f: typeof
   const user: SessionUser | null = u?.id && u.email ? { id: String(u.id), email: String(u.email).toLowerCase(), emailVerified: u.emailVerified === true, name: u.name ?? undefined } : null;
   if (cache.size > 200) cache.clear();
   cache.set(cookie, { at: Date.now(), user });
-  return user;
+  return { user, renew: user ? res.headers.getSetCookie().filter((c) => /^[^=]*session_token=/.test(c)).map(hardenCookie) : [] };
 }
 
-export type Who = { by: "token" } | { by: "session"; user: SessionUser } | null;
+/**
+ * `renew`: Set-Cookie values to put on your answer, when there are any. Without them the browser's cookie keeps its
+ * first end date, and people have to sign in again every week however often they open the app.
+ */
+export type Who = { by: "token" } | { by: "session"; user: SessionUser; renew?: string[] } | null;
 
 /** The token session's cookie. __Host-: only this exact host, Secure, Path=/ (a subdomain can't set or read it). */
 export const TOKEN_COOKIE = "__Host-tally-session";
@@ -163,15 +172,15 @@ export async function tokenSession(env: AuthEnv, req: Request): Promise<Response
 }
 
 /** Who is calling: the API token (header or token session), a signed-in account, or nobody. Throws `AuthUnavailable` when that can't be checked now. */
-export async function whoIsCalling(env: AuthEnv, req: Caller, f?: typeof fetch): Promise<Who> {
+export async function whoIsCalling(env: AuthEnv, req: Caller, f: typeof fetch = fetch): Promise<Who> {
   const h = req.headers.get("Authorization") ?? "";
   const token = h.startsWith("Bearer ") ? h.slice(7).trim() : "";
   if (token && env.API_TOKEN && (await sameSecret(token, env.API_TOKEN))) return { by: "token" };
   // Everything below is a cookie, which the browser adds on its own: never for another origin's writes.
   if (crossOriginWrite(req, env)) return null;
   if (await hasTokenSession(env, req)) return { by: "token" };
-  const user = await sessionUser(env, req.headers.get("cookie"), f);
-  return user && { by: "session", user };
+  const { user, renew } = await askSession(env, req.headers.get("cookie"), f);
+  return user && { by: "session", user, ...(renew.length && { renew }) };
 }
 
 /** Better Auth paths a sign-in page uses. Anything else is refused, signing up included: accounts are made in Neon Auth. */

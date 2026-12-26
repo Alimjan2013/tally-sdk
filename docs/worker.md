@@ -71,7 +71,7 @@ const tally = createTally({ store: await openPostgres(db, id) });
 
 - `proxyAuth(env, request, "/sign-in/email")`: your route that passes sign-in, sign-out and password reset on to Neon Auth, so the cookie is your own site's. Accounts are made in Neon Auth; turn sign-up off there to keep it to people you know.
 - `tokenSession(env, request)`: your route where a browser swaps the token for a cookie (POST) or ends it (DELETE).
-- `whoIsCalling(env, request)`: `{ by: "session", user }`, `{ by: "token" }` or `null`. Give `user` to `userForLogin`. Call it on the server for every page and every write. It takes `{ method, url, headers }` too, where a framework gives you only the headers.
+- `whoIsCalling(env, request)`: `{ by: "session", user }`, `{ by: "token" }` or `null`. Give `user` to `userForLogin`. Call it on the server for every page and every write. It takes `{ method, url, headers }` too, where a framework gives you only the headers. When a session comes with `renew`, put each of those values on your answer as a `Set-Cookie` header: they keep someone who uses the app signed in, and without them everyone signs in again after 7 days.
 
 A write sent from any other origin is refused, a sibling subdomain included. For that the server must know its own address: behind a proxy, and in Next.js, set `PUBLIC_ORIGIN: "https://money.example"`. The cookies are `Secure`, so outside `localhost` you need https.
 
