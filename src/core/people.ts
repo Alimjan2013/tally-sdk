@@ -10,7 +10,7 @@ import { thingUpdate, type Ledger } from "./view";
 import { isTransfer, type Txn } from "./report";
 import { isJoint, type AccountDef } from "./accounts";
 import { accountsFrom } from "./know";
-import { toPerson } from "./merged";
+import { peopleOf, toPerson } from "./merged";
 import { ownOutflows, topUpsBy, type OwnOutflow } from "./joint";
 
 /** "other": a landlord, a company, anyone you only lay money out for (a deposit, an advance) and get it back from. */
@@ -45,10 +45,11 @@ const person = defineEntity<Person, PersonInput>({
 });
 export const validatePerson = person.validate;
 
-/** Two people with one name can't be told apart in a list or a balance. */
-async function nameIsFree(io: Ledger, name: string | undefined, id?: string) {
-  const same = (n: string) => n.trim().toLowerCase();
-  const all = await person.list(io);
+const same = (n: string) => n.trim().toLowerCase();
+
+/** Two people with one name can't be told apart in a list or a balance. Someone merged into this person is no other. */
+async function nameIsFree(io: Ledger, name: string | undefined, id?: string, also: Person["also"] = []) {
+  const all = (await person.list(io)).filter((p) => !also.some((x) => x.id === p.id));
   const now = all.find((p) => p.id === id);
   if (name === undefined || (now && same(now.name) === same(name))) return;
   const other = all.find((p) => p.id !== id && same(p.name) === same(name));
@@ -62,7 +63,13 @@ export async function createPerson(io: Ledger, input: PersonInput): Promise<Pers
 
 export async function updatePerson(io: Ledger, id: string, input: PersonInput): Promise<Person> {
   const p = (await withPeople(io, [id])).people.find((x) => x.id === id);
-  await nameIsFree(io, input.name, id);
+  await nameIsFree(io, input.name, id, p?.also);
+  // Going by the name of someone merged into them: `was` is what they are called again if the two are split.
+  const taken = (n: string) => p?.also?.some((x) => same(x.name) === same(n));
+  if (p && input.name !== undefined && taken(input.name) && !taken(p.name)) {
+    const t = (await io.load()).things.find((x) => x.id === id)!;
+    await io.write([thingUpdate(id, { data: { ...t.data, was: p.name } })]);
+  }
   // The names of someone merged into them stay with that one, for when they are split again. One both have stays with both.
   const own = new Set<string>((await io.load()).things.find((t) => t.id === id)?.data.aliases);
   const theirs = new Set(p?.also?.flatMap((x) => [x.name, ...x.aliases]).filter((a) => !own.has(a)));
@@ -85,12 +92,28 @@ export async function mergePeople(io: Ledger, id: string, into: string): Promise
   return { id: gone.id, into: stays.id };
 }
 
-/** Takes someone out of the person they were merged into: their own name and payments again. */
+/**
+ * Takes someone out of the person they were merged into: their own name and payments again. If the other one went by
+ * that name, they get back the one they had before.
+ */
 export async function splitPerson(io: Ledger, id: string): Promise<void> {
-  const t = (await io.load()).things.find((x) => x.type === "person" && x.id === id);
+  const before = await io.load();
+  const t = before.things.find((x) => x.type === "person" && x.id === id);
   if (!t?.data.into) throw new Error("Nobody to split off.");
   const { into: _into, ...data } = t.data;
-  await io.write([thingUpdate(id, { data })]);
+  const things = before.things.map((x) => (x === t ? { ...t, data } : x));
+  const leaves = peopleOf(things).find((p) => p.id === id)!;
+  const names = new Set([leaves, ...(leaves.also ?? [])].map((x) => same(x.name)));
+  const stays = peopleOf(things).find((p) => p.id !== id && [p, ...(p.also ?? [])].some((x) => x.id === t.data.into))!;
+  const back = things.filter((x) => x.data.was && names.has(same(x.name)) && [stays, ...(stays.also ?? [])].some((y) => y.id === x.id));
+  for (const x of back) await nameIsFree(io, x.data.was, x.id);
+  await io.write([
+    thingUpdate(id, { data }),
+    ...back.map((x) => {
+      const { was, ...rest } = x.data;
+      return thingUpdate(x.id, { name: was, data: rest });
+    }),
+  ]);
 }
 
 const ORDER = ["me", "partner", "family", "friend", "other"];
