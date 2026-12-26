@@ -1,5 +1,11 @@
 # @is-ali/tally-sdk
 
+## 0.15.0
+
+### Minor Changes
+
+- Reports and lists count what you say about money with a person; `places.months()` is gone, use `report()`. ([#42](https://github.com/Alimjan2013/tally-sdk/pull/42))
+
 ## 0.14.0
 
 ### Minor Changes
