@@ -1,5 +1,15 @@
 # @is-ali/tally-sdk
 
+## 0.13.0
+
+### Minor Changes
+
+- Breaking: renaming a person to a name only the bank gives throws; merge the two first. ([#38](https://github.com/Alimjan2013/tally-sdk/pull/38))
+
+### Patch Changes
+
+- A renamed person keeps the payments where the bank prints their old name. ([#38](https://github.com/Alimjan2013/tally-sdk/pull/38))
+
 ## 0.12.2
 
 ### Patch Changes
