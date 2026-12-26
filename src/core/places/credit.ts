@@ -1,20 +1,14 @@
 /**
  * A card or a shop's credit is someone you owe: buying with it raises that, paying it off lowers it, and neither
  * needs the card's own bill when the wallet you paid from names the card. You can't pay back more than you owed, so
- * whatever you paid beyond that bought something no bill shows: it is spent, without its details, the day you paid.
+ * whatever you paid beyond that was for something tally can't see: an older debt, or things no bill shows. Only you know
+ * which, so it is asked about at the close of the month (ops/places.ts) and counts as nothing until then.
  */
 import { CARD_PURCHASE, CARD_PLAN } from "../parsers/cmb-card";
 import { REPAYMENT } from "../parsers/wallets";
 import { toCents } from "../util";
 import { isMove, type Txn } from "../report";
 import type { Loaded } from "../view";
-
-/** What you said you owed a card when you started: its repayments count against that first. */
-export interface Owed {
-  cents: number;
-  /** The day it was so. */
-  from: string;
-}
 
 export interface CreditLine {
   id: string;
@@ -26,21 +20,18 @@ export interface CreditLine {
   billed: boolean;
 }
 
-/** How much of each repayment paid for something no bill shows, by line id (> 0, in the card's currency). `owed`: by lender. */
-export function unseen(lines: CreditLine[], owed: Map<string, Owed>): Map<string, number> {
-  const out = new Map<string, number>();
+/** How much of each repayment paid for something tally can't see, by line id (> 0, in the card's currency). */
+export function unseen(lines: CreditLine[]): Map<string, { cents: number; lender: string }> {
+  const out = new Map<string, { cents: number; lender: string }>();
   for (const lender of new Set(lines.map((l) => l.lender))) {
     const list = lines.filter((l) => l.lender === lender);
-    // Until you have said what you owed it, a repayment may well be for something older: that is a question, not spending.
-    const start = owed.get(lender);
-    if (!start) continue;
     const lastBill = list.filter((l) => l.billed).map((l) => l.date).sort().at(-1) ?? "";
-    let left = start.cents;
+    let left = 0;
     // What was bought on a day comes before what was paid that day.
-    for (const l of list.filter((l) => l.date >= start.from).sort((a, b) => a.date.localeCompare(b.date) || b.cents - a.cents)) {
+    for (const l of list.sort((a, b) => a.date.localeCompare(b.date) || b.cents - a.cents)) {
       left += l.cents;
       if (left >= 0) continue;
-      if (l.date > lastBill) out.set(l.id, -left);
+      if (l.date > lastBill) out.set(l.id, { cents: -left, lender });
       left = 0;
     }
   }

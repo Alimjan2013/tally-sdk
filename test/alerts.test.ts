@@ -115,13 +115,12 @@ describe("checkBills", () => {
   const ask = (a: AccountDef, today: string) => checkBills([a, { name: "Bank sync" } as AccountDef], (id) => sources[id], today);
   const covered = [{ source: "wallet", from: "2026-01-01", to: "2026-12-23" }, { source: "bank", from: "2026-01-01", to: "2026-12-31" }, { source: "card", from: "2025-12-19", to: "2026-12-18" }];
 
-  it("asks from the 1st for what last month still lacks, and not for a card's bill that isn't made yet", () => {
+  it("asks from the 1st for what last month still lacks, and never for a card's own bill", () => {
     expect(ask(account(covered), "2026-12-31")).toEqual([]);
     const [found] = ask(account(covered), "2027-01-01");
     expect(found).toEqual({ kind: "bills_missing", subject: "Bills", ref: "2026-12", detail: { month: "2026-12", bills: [{ label: "Wallet", after: "2026-12-23" }] } });
     expect(describeAlert(found!)).toEqual({ title: "Bills: bring in Dec's bills", text: "Until they are in, Dec looks cheaper than it was. Still missing: Wallet (after 23 Dec). Nothing paid that way? Press Seen it." });
-    // January's card bill, made on the 18th, is asked for in February.
-    expect(ask(account(covered), "2027-02-01")[0]!.detail.bills).toEqual([{ label: "Wallet", after: "2026-12-23" }, { label: "Bank", after: "2026-12-31" }, { label: "Card", months: ["2027-01"] }]);
+    expect(ask(account(covered), "2027-02-01")[0]!.detail.bills).toEqual([{ label: "Wallet", after: "2026-12-23" }, { label: "Bank", after: "2026-12-31" }]);
   });
 
   it("is quiet once all are in, and for an account that doesn't count yet or has no files", () => {

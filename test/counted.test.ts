@@ -2,6 +2,9 @@
 import { expect, it } from "vitest";
 import { createTally, memoryStore } from "../src/index";
 
+/** Two answers in one millisecond have no order. */
+const later = () => new Promise((r) => setTimeout(r, 5));
+
 async function start() {
   const tally = createTally({ store: memoryStore(), today: () => "2026-12-22" });
   await tally.tell({ accounts: [{ name: "Main" }], rules: [{ id: "robin", when: { name: "robin" }, then: { kind: "Move", to: "person" } }, { id: "sam", when: { name: "sam" }, then: { kind: "Spend", review: true } }] });
@@ -33,10 +36,10 @@ it("an answer changes the month, the lists and the payment itself; taking it bac
 it("the last thing you said counts: filing the payment replaces an answer, and an answer replaces how it was filed", async () => {
   const { tally, id, month } = await start();
   await tally.places.answer([id], { as: "spent", category: "Gifts" });
-  await new Promise((r) => setTimeout(r, 5));
+  await later();
   await tally.rows.update(id, { kind: "Move", category: null, to: null });
   expect(await month()).toEqual([0, 0, 0]);
-  await new Promise((r) => setTimeout(r, 5));
+  await later();
   await tally.places.answer([id], { as: "earned", category: "Refunds" });
   expect((await tally.rows.get(id))!.kind).toBe("Earn");
 });
@@ -46,6 +49,7 @@ it("a payment you answered as spent can be split, and keeps its category", async
   const { id: kim } = await tally.people.create({ name: "Kim", relation: "friend" });
   await expect(tally.debts.split(id, { people: [{ personId: kim, weight: 1 }], myWeight: 1 })).rejects.toThrow("Only a cost");
   await tally.places.answer([id], { as: "spent", category: "Food" });
+  await later();
   await tally.debts.split(id, { people: [{ personId: kim, weight: 1 }], myWeight: 1 });
   expect([await month(), (await tally.rows.get(id))!.category]).toEqual([[40, 0, 40], "Food"]);
 });

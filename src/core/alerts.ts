@@ -19,7 +19,6 @@ import { cashNames, type AccountDef } from "./accounts";
 import { toBalanceAccounts, movements, type BalanceKey, type BalanceRow, type Snapshot } from "./balances";
 import { CONVERSION } from "./fx";
 import type { Fact } from "./project";
-import { missingMonths } from "./start-account";
 
 export const ALERT_KINDS = ["balance_gap", "balance_negative", "balance_stale", "bank_expiring", "job_failed", "bank_rows_off", "money_unseen", "bills_missing"] as const;
 export type AlertKind = (typeof ALERT_KINDS)[number];
@@ -201,18 +200,18 @@ export function checkConversions(facts: Fact[], today: string, home = DEFAULT_CU
   return [...open.values()];
 }
 
-/** What an account's file-only sources still owe for last month. A source has `after` (its last day in tally) or `months` (bills not in). */
+/** What an account's file-only sources still owe for last month: `after` is a source's last day in tally. */
 export interface MissingBill {
   label: string;
-  after?: string;
-  months?: string[];
+  after: string;
 }
 
 /**
  * From the 1st: the bills that would make last month whole, for each account whose lines come from files you bring
  * and that counts. Without them the month looks too cheap. One notice per account and month: it shrinks as the
  * files come in, ends with the last, and "Seen it" ends it for that month (nothing was paid that way).
- * A source with one bill a month (`monthly`) is asked only for bills already made by the end of that month.
+ * A card's own bill (`monthly`) is never asked for: the wallets name the card on what it bought, and a repayment
+ * beyond that is one question at the close of the month (ops/places.ts).
  */
 export function checkBills(accounts: AccountDef[], sourceOf: (id: string) => { label: string; monthly?: boolean } | undefined, today: string): Found[] {
   const monthEnd = addDays(`${today.slice(0, 7)}-01`, -1);
@@ -220,11 +219,7 @@ export function checkBills(accounts: AccountDef[], sourceOf: (id: string) => { l
     if (!a.countsFrom || a.countsFrom > monthEnd) return [];
     const bills = [...new Set((a.covered ?? []).map((p) => p.source))].flatMap((id): MissingBill[] => {
       const source = sourceOf(id);
-      if (!source) return [];
-      if (source.monthly) {
-        const months = missingMonths(a, id, [], monthEnd);
-        return months.length ? [{ label: source.label, months }] : [];
-      }
+      if (!source || source.monthly) return [];
       const after = a.covered!.filter((p) => p.source === id).map((p) => p.to).sort().at(-1)!;
       return after < monthEnd ? [{ label: source.label, after }] : [];
     });
@@ -335,7 +330,7 @@ export function describe(a: Found): { title: string; text: string } {
     case "bills_missing":
       return {
         title: `${a.subject}: bring in ${MONTHS[Number(d.month.slice(5)) - 1]}'s bills`,
-        text: `Until they are in, ${MONTHS[Number(d.month.slice(5)) - 1]} looks cheaper than it was. Still missing: ${(d.bills as MissingBill[]).map((b) => `${b.label} (${b.after ? `after ${day(b.after)}` : b.months!.map((m) => `${MONTHS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}`).join(", ")})`).join("; ")}. Nothing paid that way? Press Seen it.`,
+        text: `Until they are in, ${MONTHS[Number(d.month.slice(5)) - 1]} looks cheaper than it was. Still missing: ${(d.bills as MissingBill[]).filter((b) => b.after).map((b) => `${b.label} (after ${day(b.after)})`).join("; ")}. Nothing paid that way? Press Seen it.`,
       };
     case "job_failed":
       return {

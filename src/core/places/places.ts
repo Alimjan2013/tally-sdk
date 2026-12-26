@@ -30,6 +30,8 @@ export interface Line {
   parts: Part[];
   /** Who was at the other end, when that was a person: also when what you gave them counts as spent. */
   who?: string;
+  /** Paying off a card: what of it goes beyond the purchases tally knows (in cents of `cents`), while you haven't said what that was. */
+  unseen?: { cents: number; lender: string };
   /** You said where its money is. */
   answered?: true;
 }

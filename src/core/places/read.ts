@@ -11,11 +11,11 @@ import { bankText, isExchange, isExpense, isMove, isPayback, isSaving, isTransfe
 import { daysBetween, halfEven, toCents } from "../util";
 import { bankNotesOf, type Loaded } from "../view";
 import { cancelled } from "./came-back";
-import { creditLines, unseen, type Owed } from "./credit";
+import { creditLines, unseen } from "./credit";
 import { partsTotal, type Line, type Part } from "./places";
 
 /** What you said about a line with a person (the judged field "place"). */
-export type Said = { in: "outside"; category: string; income?: boolean } | { in: "mine" } | { in: "with"; personId?: string } | Even;
+export type Said = { in: "outside"; category: string; income?: boolean; /** Only the part of a card's repayment tally can't see. */ unseen?: true } | { in: "mine" } | { in: "with"; personId?: string } | Even;
 /** You and this person are even: nobody has anything of this line any more. */
 export type Even = { in: "mine"; even: true; personId: string };
 export const PLACE = "place";
@@ -42,10 +42,6 @@ const TYPED_CENTS = 5;
 export const NOBODY = "?";
 
 const part = (whole: number, share: number) => Math.sign(whole) * halfEven(Math.abs(whole) * share);
-
-/** What you said you owed each card when you started (setting "credit:<lender>"). */
-const owedAtStart = (l: Pick<Loaded, "things">) =>
-  new Map(l.things.filter((t) => t.type === "setting" && t.key?.startsWith("credit:") && !t.archived).map((t) => [t.key!.slice(7), t.data as Owed]));
 
 /** Your answer about a payment. What you filed it as since then (its kind) replaces it: the last thing you said counts. */
 export function answerOn(l: Pick<Loaded, "current">, id: string): Said | null {
@@ -103,13 +99,19 @@ export function readLines(l: Loaded): Line[] {
   };
 
   const rows = l.rows.filter((t) => (t.account ? accountOf(t.account, know.accounts) : t.kind) && t.amountHome != null);
-  const hidden = unseen(creditLines(l, rows), owedAtStart(l));
+  const hidden = unseen(creditLines(l, rows));
+  /** What of a card's repayment tally can't see, in cents of this line. */
+  const unseenIn = (t: Txn) => part(toCents(t.amountHome!), Math.min(1, (hidden.get(t.id)?.cents ?? 0) / Math.max(1, Math.abs(toCents(t.origAmount ?? t.amountHome!)))));
 
   const partsOf = (t: Txn, cents: number, joint: boolean): Part[] => {
     const whole = toCents(t.amountHome!);
     const v = answerOn(l, t.id);
     if (v) {
       if ("even" in v) return [{ cents, place: { in: "mine" }, why: "even" }];
+      if (v.in === "outside" && v.unseen) {
+        const extra = unseenIn(t);
+        return [...(extra ? [{ cents: extra, place: { in: "outside" as const, category: v.category }, why: "unseen" as const }] : []), { cents: cents - extra, place: { in: "mine" }, why: "said" }];
+      }
       return [{ cents, place: v.in === "with" ? { in: "with", who: (v.personId && nameOf.get(v.personId)) || whoOf(t) } : v, ...(v.in === "with" && v.personId ? {} : { why: "said" as const }) }];
     }
     const guessed = (t.about?.startsWith("person") || isWithPerson(t)) && l.current("fact", t.id, "kind")?.by === "model" && !debts.has(t.id) && l.current("fact", t.id, "share")?.by !== "you";
@@ -118,10 +120,7 @@ export function readLines(l: Loaded): Line[] {
       return [isMove(t) && !isWithPerson(t) ? { cents, place: { in: "mine" }, why: "came-back" } : { cents, place: { in: "with", who: whoOf(t) } }];
     if (isWithPerson(t)) return [{ cents, place: { in: "with", who: whoOf(t) }, why: debts.has(t.id) ? "split" : undefined }];
     if (joint && partner && whole > 0 && (forPartner.has(`${t.date} ${-whole}`) || paysTheirs(t))) return [{ cents, place: { in: "with", who: partner }, why: "split" }];
-    if (isTransfer(t) || isExchange(t) || isSaving(t) || t.kind === null) {
-      const extra = part(whole, Math.min(1, (hidden.get(t.id) ?? 0) / Math.max(1, Math.abs(toCents(t.origAmount ?? t.amountHome!)))));
-      return extra ? [{ cents: cents - extra, place: { in: "mine" }, why: "said" }, { cents: extra, place: { in: "outside", category: null }, why: "unseen" }] : [{ cents, place: { in: "mine" }, why: "said" }];
-    }
+    if (isTransfer(t) || isExchange(t) || isSaving(t) || t.kind === null) return [{ cents, place: { in: "mine" }, why: "said" }];
     // The joint account paid you back a purchase you had paid whole: its half goes off what you spent. When that money's own
     // line is here too, it already takes the whole purchase off; without such a purchase, this is your half of one tally can't see.
     const bought = joint && !t.matched && whole < 0 && isExpense(t) && toMe(t) && paidWhole(t);
@@ -156,8 +155,9 @@ export function readLines(l: Loaded): Line[] {
     if (partsTotal(parts) !== cents) throw new Error(`The parts of ${t.id} don't add up to it.`);
     const person = t.about?.startsWith("person") || isWithPerson(t);
     const answer = answerOn(l, t.id);
+    const extra = answer || l.current("fact", t.id, "kind")?.by === "you" ? 0 : unseenIn(t);
     const evenWith = answer && "even" in answer && nameOf.get(answer.personId);
-    return { id: t.id, date: t.date, cents, ...(answer ? { answered: true as const } : {}), ...(evenWith ? { who: evenWith } : person ? { who: whoOf(t) } : {}), paid: { cents: toCents(t.origAmount ?? t.amountHome!), currency: t.origCurrency ?? know.currency }, parts };
+    return { id: t.id, date: t.date, cents, ...(answer ? { answered: true as const } : {}), ...(extra ? { unseen: { cents: extra, lender: hidden.get(t.id)!.lender } } : {}), ...(evenWith ? { who: evenWith } : person ? { who: whoOf(t) } : {}), paid: { cents: toCents(t.origAmount ?? t.amountHome!), currency: t.origCurrency ?? know.currency }, parts };
   });
   settle(lines);
   return lines;
