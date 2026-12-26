@@ -1,5 +1,12 @@
 # @is-ali/tally-sdk
 
+## 0.19.0
+
+### Minor Changes
+
+- Breaking: `kept` in a report is income − spending, whatever you saved or lent; `net` was the same and is gone. ([#51](https://github.com/Alimjan2013/tally-sdk/pull/51))
+- Breaking: net worth is worked out from today's data for every day; `recordedFrom` is now `knownFrom`. ([#50](https://github.com/Alimjan2013/tally-sdk/pull/50))
+
 ## 0.18.0
 
 ### Minor Changes
