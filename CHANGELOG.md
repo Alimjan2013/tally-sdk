@@ -1,5 +1,11 @@
 # @is-ali/tally-sdk
 
+## 0.19.1
+
+### Patch Changes
+
+- Money put straight from savings into someone else's pocket now lowers the savings balance. ([#53](https://github.com/Alimjan2013/tally-sdk/pull/53))
+
 ## 0.19.0
 
 ### Minor Changes
