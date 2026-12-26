@@ -1,5 +1,11 @@
 # @is-ali/tally-sdk
 
+## 0.20.0
+
+### Minor Changes
+
+- MCP: compared months add up, net worth over time and subscriptions can be asked, short codes stay hidden. ([#55](https://github.com/Alimjan2013/tally-sdk/pull/55))
+
 ## 0.19.1
 
 ### Patch Changes
