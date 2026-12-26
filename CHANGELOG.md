@@ -1,5 +1,11 @@
 # @is-ali/tally-sdk
 
+## 0.12.2
+
+### Patch Changes
+
+- A person can go by the name of someone merged into them; splitting the two gives the old name back. ([#36](https://github.com/Alimjan2013/tally-sdk/pull/36))
+
 ## 0.12.1
 
 ### Patch Changes
