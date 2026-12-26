@@ -17,7 +17,7 @@ export interface Part {
   cents: number;
   place: Place;
   /** What says so. A part with someone else that nothing explains yet has none. */
-  why?: "came-back" | "split" | "said" | "unseen";
+  why?: "came-back" | "split" | "said" | "unseen" | "even";
 }
 
 /** A line as the model needs it. `cents` is your part of the line: half of it on a joint account. */

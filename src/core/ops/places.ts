@@ -1,7 +1,8 @@
 /** Money that is with other people: who has it, what is behind it, and the one question a month about what nothing explains. */
 import { about, homeCurrency } from "../currency";
 import { cancelled } from "../places/came-back";
-import { messageOf, openBy, PLACE, readLines, type Said } from "../places/read";
+import { debtJudgment } from "../debts";
+import { messageOf, openBy, PLACE, readLines, type Even, type Said } from "../places/read";
 import { totals, type Line, type Part } from "../places/places";
 import { bankPeople, notAPerson, withPeople } from "../everyone";
 import type { Fact } from "../project";
@@ -38,6 +39,8 @@ export interface PersonMoney {
   personId: string | null;
   /** Above 0: they have money of yours. Below 0: you have theirs. */
   amount: number;
+  /** What is left is too little for a question: `even` closes it. */
+  small: boolean;
   entries: PersonEntry[];
 }
 
@@ -74,9 +77,9 @@ const byAmount = (a: { amount: number }, b: { amount: number }) => Math.abs(b.am
 
 export function placesOf(l: Loaded, today: string): PlacesView {
   const lines = readLines(l);
-  const people = everyone(l, lines);
-  const month = today.slice(0, 7);
   const least = about(ASK_FROM, homeCurrency(l.things));
+  const people = everyone(l, lines, least);
+  const month = today.slice(0, 7);
   const waits = (x: Line) => !x.parts[0]!.why && x.date.slice(0, 7) < month && !(l.current("fact", x.id, LATER)?.value >= month);
   const questions = [...openBy(lines)].flatMap(([who, all]) => {
     const list = all.filter(waits).sort((a, b) => a.date.localeCompare(b.date));
@@ -90,13 +93,13 @@ export function placesOf(l: Loaded, today: string): PlacesView {
   return { total: fromCents(people.reduce((s, p) => s + Math.round(p.amount * 100), 0)), people, questions: first, same };
 }
 
-function everyone(l: Loaded, lines: Line[]): PersonMoney[] {
+function everyone(l: Loaded, lines: Line[], least: number): PersonMoney[] {
   const facts = new Map(l.core.facts.map((f) => [f.id, f]));
   const names = new Map(l.rows.map((t) => [t.id, t.name]));
   const notes = bankNotesOf(l);
   const out = new Map<string, PersonMoney>();
   const ids = new Map([...bankPeople(l), ...l.people].map((p) => [p.name, p.id]));
-  const of = (who: string) => out.get(who) ?? out.set(who, { who, personId: ids.get(who) ?? null, amount: 0, entries: [] }).get(who)!;
+  const of = (who: string) => out.get(who) ?? out.set(who, { who, personId: ids.get(who) ?? null, amount: 0, small: false, entries: [] }).get(who)!;
   for (const x of lines) {
     const common = { id: x.id, date: x.date, name: names.get(x.id) ?? "", line: fromCents(x.cents), paid: paidIn(x, facts.get(x.id)), message: messageOf(notes(x.id)), answered: !!l.current("fact", x.id, PLACE)?.value };
     let there = false;
@@ -112,9 +115,10 @@ function everyone(l: Loaded, lines: Line[]): PersonMoney[] {
   }
   // What you wrote down without a payment, and what you let go.
   for (const d of l.debts)
-    if (d.kind === "manual" || d.kind === "forgiven") of(l.people.find((p) => p.id === d.personId)?.name ?? "?").entries.push({ id: d.id, date: d.date, name: d.note || d.name, amount: d.amount, line: -d.amount, as: null, paid: null, message: null, answered: false, why: "written" });
+    if (d.kind === "manual" || d.kind === "forgiven") of(l.people.find((p) => p.id === d.personId)?.name ?? "?").entries.push({ id: d.id, date: d.date, name: d.note || d.name, amount: d.amount, line: -d.amount, as: null, paid: null, message: null, answered: false, why: d.kind === "forgiven" && !d.txnId ? "even" : "written" });
   for (const p of out.values()) {
     p.amount = fromCents(p.entries.reduce((s, e) => s + Math.round(e.amount * 100), 0));
+    p.small = !!p.personId && Math.abs(p.amount) >= 0.5 && Math.abs(p.amount) < least;
     p.entries.sort((a, b) => b.date.localeCompare(a.date));
   }
   // A shop's refund or a red packet names nobody; with money of yours, it is listed whatever it is.
@@ -164,10 +168,30 @@ export function placeOps(io: Ledger, today: () => Promise<string>) {
       await io.write(ids.map((id) => judge({ id, ...field, by: "you", batch })));
       return { batch };
     },
+    /**
+     * You and this person are even: the little that is left (`small`) stays with whoever has it, neither spent nor
+     * earned. It closes the payments behind it, so what comes later starts from nothing. `batch` undoes it.
+     */
+    async even(personId: string): Promise<{ batch: string }> {
+      const l = await withPeople(io, [personId]);
+      const p = placesOf(l, await today()).people.find((x) => x.personId === personId);
+      if (!p) throw new Error("No such person.");
+      if (!p.small) throw new Error("Only a small difference can be called even.");
+      const open = openBy(readLines(l)).get(p.who) ?? [];
+      // What the open payments don't explain is left over from costs you split.
+      const rest = Math.round(p.amount * 100) + open.reduce((s, x) => s + x.cents, 0);
+      const batch = crypto.randomUUID();
+      const value: Even = { in: "mine", even: true, personId };
+      await io.write([
+        ...open.map((x) => judge({ id: x.id, field: PLACE, value, by: "you", batch })),
+        ...(rest ? [debtJudgment(personId, { kind: "forgiven", amount: fromCents(-rest), note: "Called even" }, "you", batch)] : []),
+      ]);
+      return { batch };
+    },
     /** Takes an answer back. */
     async undo(batch: string) {
       const l = await io.load();
-      if (!l.core.judgments.some((j) => j.batch === batch && (j.field === PLACE || j.field === LATER) && !j.undone)) throw new Error("No such answer.");
+      if (!l.core.judgments.some((j) => j.batch === batch && (j.field === PLACE || j.field === LATER || (j.field === "debt" && j.value?.kind === "forgiven")) && !j.undone)) throw new Error("No such answer.");
       await io.write([undoBatch(batch)]);
     },
   };

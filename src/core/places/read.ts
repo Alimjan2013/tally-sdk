@@ -15,7 +15,9 @@ import { creditLines, unseen, type Owed } from "./credit";
 import { partsTotal, type Line, type Part } from "./places";
 
 /** What you said about a line with a person (the judged field "place"). */
-export type Said = { in: "outside"; category: string; income?: boolean } | { in: "mine" } | { in: "with"; personId?: string };
+export type Said = { in: "outside"; category: string; income?: boolean } | { in: "mine" } | { in: "with"; personId?: string } | Even;
+/** You and this person are even: nobody has anything of this line any more. */
+export type Even = { in: "mine"; even: true; personId: string };
 export const PLACE = "place";
 
 /** What a person wrote with the money ("happy birthday"), or null for the words an app fills in by itself. */
@@ -101,6 +103,7 @@ export function readLines(l: Loaded): Line[] {
     const said = l.current("fact", t.id, PLACE);
     if (said?.value) {
       const v = said.value as Said;
+      if ("even" in v) return [{ cents, place: { in: "mine" }, why: "even" }];
       return [{ cents, place: v.in === "with" ? { in: "with", who: (v.personId && nameOf.get(v.personId)) || whoOf(t) } : v, ...(v.in === "with" && v.personId ? {} : { why: "said" as const }) }];
     }
     const guessed = (t.about?.startsWith("person") || isWithPerson(t)) && l.current("fact", t.id, "kind")?.by === "model";
@@ -148,7 +151,8 @@ export function readLines(l: Loaded): Line[] {
     const parts = partsOf(t, cents, joint);
     if (partsTotal(parts) !== cents) throw new Error(`The parts of ${t.id} don't add up to it.`);
     const person = t.about?.startsWith("person") || isWithPerson(t);
-    return { id: t.id, date: t.date, cents, ...(person ? { who: whoOf(t) } : {}), paid: { cents: toCents(t.origAmount ?? t.amountHome!), currency: t.origCurrency ?? know.currency }, parts };
+    const evenWith = parts[0]!.why === "even" && nameOf.get((l.current("fact", t.id, PLACE)!.value as Even).personId);
+    return { id: t.id, date: t.date, cents, ...(evenWith ? { who: evenWith } : person ? { who: whoOf(t) } : {}), paid: { cents: toCents(t.origAmount ?? t.amountHome!), currency: t.origCurrency ?? know.currency }, parts };
   });
   settle(lines);
   return lines;
