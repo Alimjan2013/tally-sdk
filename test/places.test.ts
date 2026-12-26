@@ -81,6 +81,24 @@ describe("where the money of a line went", () => {
     // It paid you back for a purchase you had paid whole: your half is what that cost you.
     expect(sums(loaded([row("Shop", "2026-02-28", -40), out]))).toEqual({ earned: 0, spent: 2000, withOthers: {} });
   });
+
+  it("says nobody has the other owner's part of a purchase the joint account paid back", () => {
+    const shop = (id: string, amount: number) => row(id, "2026-03-02", amount, { share: 0.5 });
+    const back = row("Matti Example", "2026-03-01", -20.2, { account: "Our Home", kind: "Move", share: 0.5 });
+    expect(sums(loaded([shop("Shop", -20.21), back]))).toEqual({ earned: 0, spent: 1010, withOthers: {} });
+    // One transfer pays back one purchase, and only one of its amount.
+    expect(sums(loaded([shop("Shop", -20.21), shop("Again", -20.21), back])).withOthers).toEqual({ "?": 1011 });
+    expect(sums(loaded([shop("Shop", -30), back])).withOthers).toEqual({ "?": 1500 });
+  });
+
+  it("knows who has the rest of a cost when the bank names them", () => {
+    expect(sums(loaded([row("Transfer to Liisa Example", "2026-03-01", -15, { share: 0.5 })])).withOthers).toEqual({ Liisa: 750 });
+  });
+
+  it("keeps the cent a split leaves over with you", () => {
+    const l = loaded([row("Car", "2026-03-01", -100.01, { share: 0.25 })], [debt("r", "Car", "split", 25), debt("p", "Car", "split", 50)]);
+    expect(sums(l)).toEqual({ earned: 0, spent: 2501, withOthers: { Robin: 2500, Liisa: 5000 } });
+  });
 });
 
 describe("a card is someone you owe", () => {
