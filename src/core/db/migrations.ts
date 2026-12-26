@@ -497,4 +497,34 @@ grant update (added_by) on group_costs to tally_guest;
 
 insert into schema_migrations (version) values ('0011_guest_edit') on conflict do nothing;
 `,
+  "0012_ai_apps": String.raw`-- The AIs a user connected over MCP, what each may do, and what they changed with what takes it back.
+create table ai_apps (
+  owner_id   uuid not null default nullif(current_setting('tally.user_id', true), '')::uuid references users (id) on delete cascade,
+  client     text not null check (client <> ''),
+  access     text not null default 'read' check (access in ('read', 'edit', 'off')),
+  first_used timestamptz not null default now(),
+  last_used  timestamptz,
+  primary key (owner_id, client)
+);
+create table ai_changes (
+  id        uuid primary key,
+  owner_id  uuid not null default nullif(current_setting('tally.user_id', true), '')::uuid references users (id) on delete cascade,
+  client    text not null,
+  tool      text not null,
+  why       text not null,
+  did       jsonb not null,
+  trace     jsonb not null,
+  at        timestamptz not null default now(),
+  undone_at timestamptz
+);
+create index ai_changes_recent on ai_changes (owner_id, at desc);
+alter table ai_apps enable row level security;
+create policy owner_only on ai_apps to tally_user using (owner_id = nullif(current_setting('tally.user_id', true), '')::uuid) with check (owner_id = nullif(current_setting('tally.user_id', true), '')::uuid);
+grant select, insert, update, delete on ai_apps to tally_user;
+alter table ai_changes enable row level security;
+create policy owner_only on ai_changes to tally_user using (owner_id = nullif(current_setting('tally.user_id', true), '')::uuid) with check (owner_id = nullif(current_setting('tally.user_id', true), '')::uuid);
+grant select, insert, update, delete on ai_changes to tally_user;
+
+insert into schema_migrations (version) values ('0012_ai_apps') on conflict do nothing;
+`,
 };

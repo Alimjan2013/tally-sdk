@@ -15,6 +15,8 @@ export interface CategoryRole {
   answer?: CategoryAnswer | null;
 }
 
+const HABITS = "habits";
+
 export function settingsOps(io: Ledger) {
   async function rules(): Promise<MerchantRule[]> {
     return merchantRulesOf(await io.load());
@@ -24,6 +26,15 @@ export function settingsOps(io: Ledger) {
     /** What you told tally: people, rules, accounts (see core/know.ts). */
     async know() {
       return knowFrom((await io.load()).things);
+    },
+    /** How you want your books kept, in your own words: for an AI that has never talked to you. */
+    async habits(): Promise<string[]> {
+      return thingsOf(await io.load(), "setting").find((t) => t.key === HABITS)?.data.value ?? [];
+    },
+    async saveHabits(list: string[]) {
+      const value = [...new Set(list.map((h) => h.trim()).filter(Boolean))];
+      if (value.length > 50 || value.some((h) => h.length > 300)) throw new Error("At most 50 habits, each of 300 characters at most.");
+      await io.write([thingInsert({ type: "setting", key: HABITS, name: "Habits", data: { value } })]);
     },
     /** What a category is to you: kept apart, everyday, or where one of tally's own answers files money (one category per answer). */
     async saveCategory(name: string, set: CategoryRole) {

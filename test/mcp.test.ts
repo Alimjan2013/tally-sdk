@@ -98,10 +98,11 @@ describe("who gets in", () => {
 });
 
 describe("what it answers", () => {
-  it("lists tools that only read", async () => {
+  it("says which tools read and which change", async () => {
     const { tools } = await answer(await rpc("tools/list", {}, { authorization: "Bearer t" }));
-    expect(tools.map((t: any) => t.name)).toEqual(["month_overview", "find_payments", "people", "to_do", "accounts", "net_worth", "subscriptions", "history", "setup"]);
-    for (const t of tools) expect(t.annotations.readOnlyHint, t.name).toBe(true);
+    const names = (reads: boolean) => tools.filter((t: any) => t.annotations.readOnlyHint === reads).map((t: any) => t.name);
+    expect(names(true)).toEqual(["month_overview", "find_payments", "people", "to_do", "accounts", "net_worth", "subscriptions", "history", "setup"]);
+    expect(names(false)).toEqual(["change_payments", "split_payments", "answer_questions", "settle_person", "remember", "add_payment", "add_receipt", "check_balance", "undo"]);
   });
 
   it("every tool answers, and none changes anything", async () => {

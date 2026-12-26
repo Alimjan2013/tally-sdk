@@ -152,7 +152,7 @@ export function createTally(o: TallyOptions) {
       const chunk = perRow.slice(i, i + 100);
       try {
         await io.write(chunk.flatMap((r) => r.changes));
-        ids.push(...chunk.map((r) => r.id));
+        ids.push(...chunk.filter((r) => !r.known).map((r) => r.id));
       } catch (e) {
         const first = chunk[0]!.changes.find((c) => c.op === "addFact");
         errors.push(`${first?.fact.date ?? ""}…: ${(e as Error).message}`);
@@ -164,15 +164,19 @@ export function createTally(o: TallyOptions) {
   return {
     store,
 
-    /** The rows as decided: list (optionally a date range), one by id, change one; add one by hand; take some back. */
+    /** The rows as decided: list (optionally a date range), one by id, change one or many; add one by hand; take some back. */
     rows: {
-      list: rowsOps.rows, get: rowsOps.getTxn, update: rowsOps.updateTxn, alreadyHave: rowsOps.alreadyHave, remove: rowsOps.removeRows,
-      /** One payment no file has (cash): money out is negative. Nothing is decided yet, `run()` does that. */
-      async add(input: { account: string; date: string; name: string; amount: number; currency?: string; notes?: string }): Promise<Txn> {
+      list: rowsOps.rows, get: rowsOps.getTxn, update: rowsOps.updateTxn, updateMany: rowsOps.updateMany, alreadyHave: rowsOps.alreadyHave, remove: rowsOps.removeRows,
+      /**
+       * One payment no file has (cash), or none has yet: money out is negative. Nothing is decided yet, `run()` does that.
+       * When the bank's own line comes later (same account and amount, within days), it takes this one's place. `importId`:
+       * the id the line will have on a bill, when you know it.
+       */
+      async add({ importId, ...input }: { account: string; date: string; name: string; amount: number; currency?: string; notes?: string; bankType?: string; importId?: string }): Promise<Txn> {
         const name = String(input.name ?? "").trim();
         if (!name) throw new Error("Give the payment a name.");
-        const { ids, errors, unread } = await importRows([{ currency: "", fee: 0, bankType: "", ...input, name, importId: `hand|${crypto.randomUUID()}` }]);
-        if (!ids[0]) throw new Error(errors[0] ?? unread[0]);
+        const { ids, errors, unread } = await importRows([{ currency: "", fee: 0, bankType: "", ...input, name, importId: importId ?? `hand|${crypto.randomUUID()}` }]);
+        if (!ids[0]) throw new Error(errors[0] ?? unread[0] ?? "This payment is in tally already.");
         return (await rowsOps.getTxn(ids[0]))!;
       },
     },
@@ -296,6 +300,9 @@ export function createTally(o: TallyOptions) {
 
     /** What you told tally: people, rules, accounts, home currency, time zone. */
     know: settings.know,
+
+    /** How you want your books kept, in your own words, for an AI that helps you: "trip costs go in Travel". */
+    habits: { list: settings.habits, save: settings.saveHabits },
 
     /** The date it is where you live (`tell({ timeZone })`). */
     today: async () => (await ctx()).today,

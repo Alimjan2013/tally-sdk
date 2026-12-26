@@ -88,28 +88,21 @@ export interface GroupsIO {
 
 const round3 = (n: number | null | undefined) => (n == null ? null : Math.round(n * 1000) / 1000);
 
-/** A store kept in memory: nothing to install, gone when the process ends. For scripts, tests and demos. */
-export function memoryStore(seed: Partial<Core> = {}, o: { now?: () => Date; id?: () => string } = {}): Store {
-  const now = o.now ?? (() => new Date());
-  const newId = o.id ?? (() => crypto.randomUUID());
-  let core: Core = { facts: [...(seed.facts ?? [])], judgments: [...(seed.judgments ?? [])], things: [...(seed.things ?? [])] };
-  let writes = 0;
-  /** How many writes each loaded core had seen. */
-  const at = new WeakMap<Core, number>();
+/** The core with these changes made at the moment `at`. The one given is left as it was. */
+export function applyTo(core: Core, changes: Change[], at: string, newId: () => string = () => crypto.randomUUID()): Core {
   const copy = <T>(v: T): T => structuredClone(v);
-
-  function step(c: Core, ch: Change, at: string): void {
+  const given = <T extends object>(set: T) => copy(Object.fromEntries(Object.entries(set).filter(([, v]) => v !== undefined)));
+  const c: Core = { facts: [...core.facts], judgments: [...core.judgments], things: [...core.things] };
+  const replace = <T>(list: T[], which: (x: T) => boolean, next: (x: T) => T) => list.forEach((x, i) => which(x) && (list[i] = next(x)));
+  for (const ch of changes)
     switch (ch.op) {
-      case "addFact": {
+      case "addFact":
         if (c.facts.some((f) => f.id === ch.fact.id)) throw new Error(`fact ${ch.fact.id} already exists`);
         c.facts.push({ externalId: null, account: null, data: {}, ...copy(ch.fact), created: at });
-        return;
-      }
-      case "setFact": {
-        const f = c.facts.find((x) => x.id === ch.id);
-        if (f) Object.assign(f, copy(ch.set));
-        return;
-      }
+        break;
+      case "setFact":
+        replace(c.facts, (f) => f.id === ch.id, (f) => ({ ...f, ...given(ch.set) }));
+        break;
       case "judge": {
         const j = ch.judgment;
         c.judgments.push({
@@ -126,43 +119,46 @@ export function memoryStore(seed: Partial<Core> = {}, o: { now?: () => Date; id?
           undone: null,
           batch: j.batch ?? null,
         });
-        return;
+        break;
       }
       case "undoBatch":
       case "undoJudgment":
-        for (const j of c.judgments) if (!j.undone && (ch.op === "undoBatch" ? j.batch === ch.batch : j.id === ch.id)) j.undone = at;
-        return;
+        replace(c.judgments, (j) => !j.undone && (ch.op === "undoBatch" ? j.batch === ch.batch : j.id === ch.id), (j) => ({ ...j, undone: at }));
+        break;
       case "putThing": {
         const t = ch.thing;
         const next = { name: t.name, data: copy(t.data ?? {}), archived: !!t.archived };
-        const same = t.key != null ? c.things.find((x) => x.type === t.type && x.key === t.key) : undefined;
-        if (same) Object.assign(same, next);
+        const same = t.key != null && c.things.some((x) => x.type === t.type && x.key === t.key);
+        if (same) replace(c.things, (x) => x.type === t.type && x.key === t.key, (x) => ({ ...x, ...next }));
         else c.things.push({ id: t.id ?? newId(), type: t.type, key: t.key ?? null, ...next });
-        return;
+        break;
       }
-      case "setThing": {
-        const t = c.things.find((x) => x.id === ch.id);
-        if (t) Object.assign(t, copy(Object.fromEntries(Object.entries(ch.set).filter(([, v]) => v !== undefined))));
-        return;
-      }
+      case "setThing":
+        replace(c.things, (t) => t.id === ch.id, (t) => ({ ...t, ...given(ch.set) }));
+        break;
       case "removeThing":
         c.things = c.things.filter((x) => x.id !== ch.id);
-        return;
+        break;
     }
-  }
+  return c;
+}
 
+/** A store kept in memory: nothing to install, gone when the process ends. For scripts, tests and demos. */
+export function memoryStore(seed: Partial<Core> = {}, o: { now?: () => Date; id?: () => string } = {}): Store {
+  const now = o.now ?? (() => new Date());
+  let core: Core = { facts: [...(seed.facts ?? [])], judgments: [...(seed.judgments ?? [])], things: [...(seed.things ?? [])] };
+  let writes = 0;
+  /** How many writes each loaded core had seen. */
+  const at = new WeakMap<Core, number>();
   return {
     load: async () => {
-      const c = copy(core);
+      const c = structuredClone(core);
       at.set(c, writes);
       return c;
     },
     apply: async (changes, seen) => {
       if (seen && ("version" in seen ? Number(seen.version) : at.get(seen)) !== writes) throw new Changed();
-      const next = copy(core);
-      const time = now().toISOString(); // one write has one time, as in a database, so lines saved together keep their order
-      for (const ch of changes) step(next, ch, time);
-      core = next;
+      core = applyTo(core, changes, now().toISOString(), o.id); // one write has one time, as in a database, so lines saved together keep their order
       return { version: String(++writes) };
     },
   };

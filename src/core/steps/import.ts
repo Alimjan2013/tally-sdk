@@ -3,7 +3,7 @@
  * already has (same import id, or the same line from the bank sync) is left out. A line that already carries
  * a decision (demo data, tests) keeps it, made by "import". A line you took back (rows.remove) comes in as new.
  */
-import { alreadySynced, lineKey } from "../dedupe";
+import { alreadySynced, lineKey, writtenByHand } from "../dedupe";
 import { currentOf, REMOVED, replacedId, type Core } from "../project";
 import type { Change } from "../store";
 import type { LedgerRow, RawRow } from "../types";
@@ -38,13 +38,17 @@ export function lineProblem(r: ImportRow): string | null {
   return null;
 }
 
-/** The changes for each new line (one list per line, so a caller can save them in chunks) with its row id, and how many were already there. */
-export function importStep(core: Core, rows: ImportRow[], ctx: Pick<StepContext, "id">): { perRow: { id: string; changes: Change[] }[]; skipped: number } {
+/**
+ * The changes for each new line (one list per line, so a caller can save them in chunks) with its row id, and how many
+ * were already there. A line you had written down by hand (`known`) becomes the bank's, with everything said about it.
+ */
+export function importStep(core: Core, rows: ImportRow[], ctx: Pick<StepContext, "id">): { perRow: { id: string; changes: Change[]; known?: true }[]; skipped: number } {
   const existing = alreadyHave(core, rows);
   const home = homeCurrency(core.things);
   const cats = new Set(core.things.filter((t) => t.type === "category").map((t) => t.name));
   const back = new Map(known(core).removed.filter((f) => f.externalId).map((f) => [lineKey(f.externalId!), f.id]));
-  const perRow: { id: string; changes: Change[] }[] = [];
+  const byHand = writtenByHand(rows.filter((r) => !existing.has(r.importId) && !r.importId.startsWith("hand|")), known(core).here);
+  const perRow: { id: string; changes: Change[]; known?: true }[] = [];
   for (const r of rows) {
     if (existing.has(r.importId)) continue;
     existing.add(r.importId);
@@ -55,6 +59,12 @@ export function importStep(core: Core, rows: ImportRow[], ctx: Pick<StepContext,
       Object.entries({ bankText: r.name || "(no description)", origAmount: r.amount, origCurrency: r.currency, fee: r.fee || null, bankType: r.bankType || null, bankNotes: (!r.kind && r.notes) || null, item: r.item || null })
         .filter(([, v]) => v != null && v !== ""),
     );
+    const mine = byHand.get(r.importId);
+    if (mine) {
+      const amount = homeValue(r, home);
+      perRow.push({ id: mine.id, known: true, changes: [...(old ? [{ op: "setFact" as const, id: old, set: { externalId: replacedId(old) } }] : []), { op: "setFact", id: mine.id, set: { externalId: r.importId, date: r.date, ...(amount == null ? {} : { amount }), data: { ...mine.data, ...data, wasByHand: true } } }] });
+      continue;
+    }
     perRow.push({
       id,
       changes: [
@@ -64,5 +74,5 @@ export function importStep(core: Core, rows: ImportRow[], ctx: Pick<StepContext,
       ],
     });
   }
-  return { perRow, skipped: rows.length - perRow.length };
+  return { perRow, skipped: rows.length - perRow.filter((r) => !r.known).length };
 }

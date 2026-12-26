@@ -71,3 +71,23 @@ export function alreadySynced(rows: RawRow[], facts: Fact[], days = 3): Set<stri
   }
   return out;
 }
+
+/**
+ * A payment written down by hand ("hand|...") and then on a bank's list too is one payment: which of those facts each
+ * new line stands for (same account, amount and currency, at most `days` apart, the closest; each at most once).
+ */
+export function writtenByHand(rows: RawRow[], facts: Fact[], days = 4): Map<string, Fact> {
+  const left = new Set(facts.filter((f) => f.externalId?.startsWith("hand|")));
+  const out = new Map<string, Fact>();
+  if (!left.size) return out;
+  const apart = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86400_000;
+  for (const r of rows) {
+    const near = [...left]
+      .filter((f) => f.account === r.account && Math.abs(Number(f.data.origAmount ?? f.amount) - r.amount) < 0.005 && (f.data.origCurrency ?? f.currency) === (r.currency || f.currency) && apart(f.date, r.date) <= days)
+      .sort((a, b) => apart(a.date, r.date) - apart(b.date, r.date))[0];
+    if (!near) continue;
+    left.delete(near);
+    out.set(r.importId, near);
+  }
+  return out;
+}
