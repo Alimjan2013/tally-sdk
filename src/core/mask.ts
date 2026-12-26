@@ -34,7 +34,7 @@ const PHONES = [
 const PARTS = /(?<![\p{L}\d-])\d{2,}(?:-\d{2,})+(?![\p{L}\d-])/gu;
 const LONG = /\d{7,}[Xx]?/g;
 const LABELLED =
-  /((?:order|booking|reservation|confirmation|pnr|reference|ref|invoice|customer|member(?:ship)?|account|tracking|ticket|passport|tilaus|varaus|viite|asiakas|lasku|bestellung|buchung|rechnung|kunden|commande|pedido|订单|单号|编号|会员|卡号|账号|护照)[\p{L}]*\.?(?:[ -]?(?:reference|ref|no|nr|number|numero|id|code|号码|号)){0,2}\.?)(\s*[:：#]\s*#?|\s+#?)(\d[\d ]{4,}\d|(?=[a-z-]*\d)[a-z\d][a-z\d-]{4,}|(?<=[:：#]\s*)[a-z]{5,8})(?![\p{L}\d])/giu;
+  /((?:order|booking|reservation|confirmation|pnr|reference|ref|invoice|customer|member(?:ship)?|account|tracking|ticket|passport|tilaus|varaus|viite|asiakas|lasku|bestellung|buchung|rechnung|kunden|commande|pedido|订单|单号|编号|会员|卡号|账号|护照)[\p{L}]*\.?(?:[ -]?(?:reference|ref|no|nr|number|numero|id|code|号码|号)){0,2}\.?)(\s*[:：#]\s*#?|\s+#?)(\d[\d ]{4,}\d|(?=[a-z-]*\d)[a-z\d][a-z\d-]{4,}|(?<=[:：#]\s*|\s)[a-z]{5,8})(?![\p{L}\d])/giu;
 
 const ADDRESS_LINE = /((?:address|ship(?:ping)? to|deliver(?:y)? to|osoite|adresse|adress|dirección|indirizzo|地址)[ \t]*[:：][ \t]*)(\S[^\n;|]{2,80}?)(?=\s*(?:[\n;|]|\s{2}|$)|\s+\S?\d+[.,]\d{2}\b)/giu;
 /** The same, with the name and address on the lines under it: up to four, ending at an empty line, a label or a price. */
@@ -42,8 +42,8 @@ const ADDRESS_BLOCK = /((?:address|ship(?:ping)? to|deliver(?:y)? to|osoite|adre
 const PERSON_LINE = /((?:recipient|receiver|cardholder|passenger|guest name|customer name|full name|vastaanottaja|empfänger|destinataire|收货人|收件人|联系人|姓名|乘客)\s*[:：]\s*)(\p{L}[\p{L} .'’-]{0,40}[\p{L}.])/giu;
 const GREETING = /(?<!\p{L})((?:Hi|Hello|Dear|Hei|Moi|Hej|Hallo|Bonjour|Hola)\s+)(?!Customer|Guest|there)(\p{Lu}[\p{L}'’-]+(?: \p{Lu}[\p{L}'’-]+){0,2})(?=\s*[,!:\n])/gu;
 const STREETS = [
-  // Mannerheimintie 12 B 34, Hauptstraße 5
-  /(?<!\p{L})\p{L}[\p{L}-]{2,}(?:katu|tie|kuja|polku|väylä|kaari|gatan|vägen|straße|strasse|gasse|straat|laan)\s+\d+(?:\s?[a-z](?!\p{L}))?(?:\s\d{1,3}(?![\d.,]))?/giu,
+  // Mannerheimintie 12 B 34, Hauptstraße 5, Esimerkkiaukio 1, 00100 Helsinki
+  /(?<!\p{L})\p{L}[\p{L}-]{2,}(?:katu|tie|kuja|polku|väylä|kaari|gatan|vägen|straße|strasse|gasse|straat|laan|aukio|tori|ranta|rinne|penger|platz|plein|torg|torget)\s+\d+(?:\s?[a-z](?!\p{L}))?(?:\s\d{1,3}(?![\d.,]))?(?:,?\s+\d{5}\s+\p{L}+)?/giu,
   // 12 Baker Street
   /(?<![\d.,])\d{1,5}[a-z]?,?\s+(?:\p{Lu}[\p{L}'’.]+\s+){1,3}(?:Street|St|Road|Rd|Avenue|Ave|Lane|Boulevard|Blvd|STREET|ROAD|AVENUE)(?!\p{L})/gu,
   // Calle Mayor 5, 12 rue de Rivoli
@@ -119,8 +119,10 @@ export function masker(names: string[]) {
     s = s.replace(IBAN, (m) => (digits(m) >= 8 ? swap("NUMBER", m) : m));
     s = s.replace(CARD, (m) => swap("NUMBER", m)).replace(ID_NUMBER, (m) => swap("NUMBER", m));
     s = s.replace(LABELLED, (m, name: string, gap: string, value: string) => {
-      // A code without a digit only where a booking's code belongs ("Booking reference: ABCDEF").
-      const code = /\d/.test(value) || (/booking|reservation|confirmation|pnr|varaus/i.test(name) && /^[A-Z]{5,8}$/.test(value));
+      // A code without a digit only where a booking's code belongs: "Booking reference: ABCDEF".
+      // Or after the word itself: "Hotel Example, ref ABCDEF". Not in a text all in capitals, where any word looks like a code.
+      const letters = /^[A-Z]{5,8}$/.test(value) && (/[:：#]/.test(gap) ? /booking|reservation|confirmation|pnr|varaus/i.test(name) : /pnr$/i.test(name) || (/ref(?:erence)?\.?$/i.test(name) && /[a-z]/.test(name)));
+      const code = /\d/.test(value) || letters;
       return code && !isDate(value) ? name + gap + swap("NUMBER", value) : m;
     });
     for (const phone of PHONES) s = s.replace(phone, (m) => (digits(m) >= 8 && digits(m) <= 15 && !isDate(m) ? swap("PHONE", m) : m));
@@ -143,7 +145,7 @@ export function masker(names: string[]) {
 
 /**
  * For a reader whose answer can't be put back (an AI connected over MCP): emails, phone numbers and addresses go and
- * a long number keeps its last four characters. People keep their names: "who owes me" is about them. It goes by the
+ * a long number keeps only its last four characters. People keep their names: "who owes me" is about them. It goes by the
  * same shapes as the masker, so what that can't tell gets through here too.
  */
 export function withoutNumbers<T>(v: T): T {
@@ -152,7 +154,9 @@ export function withoutNumbers<T>(v: T): T {
     const value = m.restore(placeholder);
     if (value === placeholder || kind === "PERSON") return value;
     if (kind !== "NUMBER" || new RegExp(`^${ID_NUMBER.source}$`).test(value)) return `[${kind.toLowerCase()}]`;
-    return `…${value.replace(/[^\p{L}\d]/gu, "").slice(-4)}`;
+    const plain = value.replace(/[^\p{L}\d]/gu, "");
+    // The end of a short one (a booking's six letters) is most of it.
+    return plain.length > 8 ? `…${plain.slice(-4)}` : "[number]";
   };
   // Twice: an address or a name can hold a detail that was swapped before it.
   const clean = (s: string) => m.mask(s).replace(PLACEHOLDER, left).replace(PLACEHOLDER, left);

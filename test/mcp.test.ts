@@ -100,14 +100,14 @@ describe("who gets in", () => {
 describe("what it answers", () => {
   it("lists tools that only read", async () => {
     const { tools } = await answer(await rpc("tools/list", {}, { authorization: "Bearer t" }));
-    expect(tools.map((t: any) => t.name)).toEqual(["month_overview", "find_payments", "people", "to_do", "accounts", "history", "setup"]);
+    expect(tools.map((t: any) => t.name)).toEqual(["month_overview", "find_payments", "people", "to_do", "accounts", "net_worth", "subscriptions", "history", "setup"]);
     for (const t of tools) expect(t.annotations.readOnlyHint, t.name).toBe(true);
   });
 
   it("every tool answers, and none changes anything", async () => {
     const all = () => h.db.query("select (select count(*) from facts)::int as f, (select count(*) from judgments)::int as j, (select count(*) from things)::int as t");
     const before = await all();
-    for (const [name, args] of [["month_overview", {}], ["people", {}], ["to_do", {}], ["accounts", {}], ["setup", {}], ["find_payments", {}], ["history", { month: "2026-11", since: "2026-01-01" }]] as const) expect(await ask(name, args), name).not.toHaveProperty("error");
+    for (const [name, args] of [["month_overview", {}], ["people", {}], ["to_do", {}], ["accounts", {}], ["net_worth", { from: "2026-11-01" }], ["subscriptions", {}], ["setup", {}], ["find_payments", {}], ["history", { month: "2026-11", since: "2026-01-01" }]] as const) expect(await ask(name, args), name).not.toHaveProperty("error");
     expect(await all()).toEqual(before);
   });
 
@@ -118,6 +118,39 @@ describe("what it answers", () => {
     expect(r.spent_difference).toBe(105.5);
     expect(r.differences.map((d: any) => [d.category, d.difference])).toEqual([["Other", 55.5], ["Groceries", 50]]);
     expect(r.differences[1].payments).toEqual({ "2026-11": [{ id: expect.any(String), date: "2026-11-05", name: "Corner Foods", cost: 90 }], "2026-10": [{ id: expect.any(String), date: "2026-10-05", name: "Corner Foods", cost: 40 }] });
+  });
+
+  it("a category paid back past 0 stays in the comparison, so the differences add up", async () => {
+    await store.import([
+      line("g", "2026-10-07", -30, { name: "City Transit", category: "Travel" }),
+      line("h", "2026-10-20", 250, { name: "Airline refund", kind: "Spend", category: "Travel" }),
+      line("i", "2026-10-22", 15, { name: "Old refund", kind: "Spend", category: "Nothing Else Here" }),
+      line("j", "2026-11-23", -70, { name: "City Transit", category: "Travel" }),
+    ]);
+    const add = (list: any[], k: string) => list.reduce((s, x) => s + x[k], 0);
+    const r = await ask("month_overview", { month: "2026-11", compare_to: "2026-10" });
+    expect(r.differences.find((d: any) => d.category === "Travel")).toMatchObject({ "2026-10": -220, "2026-11": 70, difference: 290 });
+    expect(add(r.differences, "difference")).toBeCloseTo(r.spent_difference, 2);
+    const oct = await ask("month_overview", { month: "2026-10" });
+    expect(oct.totals.spent).toBe(-195);
+    expect(add(oct.by_category, "amount")).toBeCloseTo(-195, 2);
+    expect(oct.totals.kept).toBe(195);
+  });
+
+  it("money that only moved is not called yours", async () => {
+    await store.import([line("m", "2026-11-24", 150, { name: "From Rainy Day", kind: "Move", category: "Transfers", to: "Rainy Day" })]);
+    const [p] = (await ask("find_payments", { text: "rainy" , to: "2026-12-01" })).payments;
+    expect(p.moved).toBe("from Rainy Day");
+    expect(p).not.toHaveProperty("yours");
+  });
+
+  it("net worth: what bank lines and balance checks changed adds up", async () => {
+    await store.balances.addSnapshot({ account: "Everyday", date: "2026-10-31", balance: 1000, currency: "EUR", source: "manual", expected: null, gap: null, note: "" } as any);
+    const r = await ask("net_worth", { from: "2026-11-01", to: "2026-11-30" });
+    expect(r.start.worth).toBe(1000);
+    expect(r.change).toBe(-145.5);
+    expect(r.from_payments).toBe(-145.5);
+    expect(r.biggest_days.map((d: any) => d.change)).toEqual(expect.arrayContaining([-120, 120, -90, -55.5]));
   });
 
   it("finds by amount and words, and counts what the list leaves out", async () => {
@@ -149,7 +182,8 @@ describe("what it answers", () => {
 
   it("a month that was over: what came in late is told once, not again as changes", async () => {
     const r = await ask("history", { month: "2026-11", since: "2026-01-01" });
-    expect(r.came_in_late.list).toHaveLength(4);
+    expect(r.came_in_late).toMatchObject({ payments: 4, sum_of_amounts: -145.5, left_out: 0 });
+    expect(Math.abs(r.came_in_late.list[0].amountHome)).toBe(120);
     expect(r.changes).toEqual([]);
   });
 
