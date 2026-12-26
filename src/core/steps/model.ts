@@ -8,6 +8,7 @@ import type { Change } from "../store";
 import { judgeFields, type Loaded } from "../view";
 import { setRow } from "../row-change";
 import { bankText, isExpense, merchantKey, paidToPerson, sameMerchantKey, type Txn } from "../report";
+import type { Document } from "../project";
 import type { Kind } from "../types";
 import type { StepContext } from "./context";
 import { addDays } from "../util";
@@ -61,8 +62,14 @@ export interface ModelAnswer {
   reason: string;
 }
 
-/** A payment to ask about, with what was bought when its file said so. */
-export type Asked = Txn & { item?: string };
+/** A payment to ask about, with what was bought when its file (`item`) or its receipt said so. */
+export type Asked = Txn & { item?: string; receipt?: string };
+
+/** A receipt in one line: "Burger Place: Takeout burger at the airport. Items: Double beef burger". */
+export function receiptText(d: Pick<Document, "store" | "note" | "items">): string {
+  const items = [...new Set(d.items.filter((i) => !i.removed && !i.discount && i.price > 0).map((i) => i.item))].slice(0, 12);
+  return [[d.store, d.note].filter(Boolean).join(": "), items.length ? `Items: ${items.join(", ")}` : ""].filter(Boolean).join(". ").slice(0, 600);
+}
 
 /** Asks a model about payments: `history` says how earlier rows from the same merchant were filed, `names` who your people are, to keep out of what is sent. */
 export type Asker = (rows: Asked[], categories: string[], examples: Record<string, string[]>, history: Map<string, HistoryGuess>, names?: string[]) => Promise<{ answers: ModelAnswer[]; error?: string }>;
@@ -88,7 +95,9 @@ export async function modelStep(l: Loaded, ctx: Pick<StepContext, "id" | "today"
   const open = l.rows.filter((t) => t.needsReview);
   // A receipt that arrived after the guess says what was bought: ask again with it (only just-linked ones).
   const lately = addDays(ctx.today, -2);
-  const receiptOf = new Map(l.documents.filter((d) => d.txnId && !d.removed).map((d) => [d.txnId!, l.current("fact", d.id, "entry")?.created ?? ""]));
+  const receipts = new Map(l.documents.filter((d) => d.txnId && !d.removed).map((d) => [d.txnId!, d]));
+  // When it came onto the payment: linked, or put back after it was removed.
+  const receiptOf = new Map([...receipts].map(([id, d]) => [id, [l.current("fact", d.id, "entry"), l.current("fact", d.id, "ignore")].map((j) => j?.created ?? "").sort()[1]!]));
   const guessed = (t: Txn) => (l.current("fact", t.id, "category") ?? l.current("fact", t.id, "kind"))?.by;
   const lastAsked = new Map<string, string>();
   for (const j of l.core.judgments) if (j.by === "model" && j.subjectType === "fact" && (lastAsked.get(j.subjectId) ?? "") < j.created) lastAsked.set(j.subjectId, j.created);
@@ -151,7 +160,7 @@ export async function modelStep(l: Loaded, ctx: Pick<StepContext, "id" | "today"
     try {
       for (let i = 0; i < toModel.length; i += 30) {
         const batch = toModel.slice(i, i + 30);
-        const { answers, error } = await ctx.ask(batch.map((t) => ({ ...t, item: items.get(t.id) })), categories, examples, history, names);
+        const { answers, error } = await ctx.ask(batch.map((t) => ({ ...t, item: items.get(t.id), receipt: receipts.has(t.id) ? receiptText(receipts.get(t.id)!) : undefined })), categories, examples, history, names);
         if (error) out.modelError = error;
         for (const a of answers) {
           const asked = batch.find((x) => x.id === a.id);

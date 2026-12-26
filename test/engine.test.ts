@@ -127,6 +127,60 @@ describe("engine on the Neon store", () => {
     expect(asked.questions[0]!.instructions).toContain("in the shop's words: Noodles");
   });
 
+  describe("a receipt on an open payment", () => {
+    const burger = { items: [{ item: "Double beef burger", price: 11.95, discount: false, subCategory: "Other" }, { item: "Discount", price: -1, discount: true, subCategory: "Other" }], store: "Burger Place", total: 11.95, note: "Takeout burger at the airport", docKind: "receipt" };
+    const answer = (p: any) => ({ kind: "Spend", category: /burger/.test(p.receipt ?? "") ? "Restaurants" : "Shopping", confidence: p.receipt ? 0.97 : 0.6, reason: "-" });
+    const now = new Date().toISOString().slice(0, 10);
+    const seed = () => store.import([row("s1", now, -4, "Cafe Corner", { category: "Restaurants" }), row("s2", now, -9, "Corner Books", { category: "Shopping" }), openRow("b", now, -11.95, "TRAVEL HOST OY")]);
+    const payment = async () => (await store.rows.list({ from: now, to: now })).find((r) => (r.bankName ?? r.name) === "TRAVEL HOST OY")!;
+    const model = (ai: any) => runStep(dbStore(store.db), "model", { ask: aiAsker(ai) });
+
+    it("is filed by what was bought, also when the shop's name says something else and it was asked about before", async () => {
+      await seed();
+      const { ai, calls } = fakeAi(answer);
+      expect(await model(ai)).toMatchObject({ suggested: 1 });
+      const saved = await store.receipts.save({ date: now, ...burger });
+      await store.receipts.link(saved.receiptId!, (await payment()).id);
+      expect(await model(ai)).toMatchObject({ byModel: 1 });
+      expect(calls[1].payments[0]).toMatchObject({ bankText: "TRAVEL HOST OY", receipt: "Burger Place: Takeout burger at the airport. Items: Double beef burger" });
+      expect(await payment()).toMatchObject({ category: "Restaurants", needsReview: false });
+    });
+
+    it("the link's Undo takes the answer back too: it came from that receipt", async () => {
+      await seed();
+      const { ai } = fakeAi(answer);
+      const saved = await store.receipts.save({ date: now, ...burger });
+      const { batch } = await store.receipts.link(saved.receiptId!, (await payment()).id);
+      await model(ai);
+      await store.decisions.undo(batch);
+      expect(await payment()).toMatchObject({ category: null, needsReview: true, receiptItems: 0 });
+    });
+
+    it("removing the receipt does the same, and putting it back asks again", async () => {
+      await seed();
+      const { ai } = fakeAi(answer);
+      const saved = await store.receipts.save({ date: now, ledgerRow: (await payment()).id, ...burger });
+      if ("conflict" in saved) throw new Error("conflict");
+      await model(ai);
+      await store.receipts.remove({ receiptId: saved.receiptId });
+      expect(await payment()).toMatchObject({ category: null, needsReview: true });
+      await store.receipts.restore([saved.receiptId]);
+      await model(ai);
+      expect(await payment()).toMatchObject({ category: "Restaurants", needsReview: false });
+    });
+
+    it("what you answered yourself stays when the receipt goes", async () => {
+      await seed();
+      const { ai } = fakeAi(answer);
+      const saved = await store.receipts.save({ date: now, ledgerRow: (await payment()).id, ...burger });
+      if ("conflict" in saved) throw new Error("conflict");
+      await model(ai);
+      await store.rows.update((await payment()).id, { kind: "Spend", category: "Shopping", needsReview: false });
+      await store.receipts.remove({ receiptId: saved.receiptId });
+      expect(await payment()).toMatchObject({ category: "Shopping", needsReview: false });
+    });
+  });
+
   it("files from earlier rows, applies sure model answers and keeps unsure ones as suggestions", async () => {
     await store.import([
       ...["2026-09-01", "2026-10-01", "2026-10-15"].map((d, i) => row(`alepa${i}`, d, -5, "ALEPA KAMPPI")),

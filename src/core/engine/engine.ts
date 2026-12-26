@@ -26,9 +26,6 @@ export interface AskerOptions extends Pick<AiOptions, "model" | "baseUrl" | "fet
 /** " (paid 120 CNY)" for a line the bank booked in another currency than its home value. */
 const paidIn = (r: Txn) => (r.origCurrency && r.origAmount != null && r.origAmount !== r.amountHome ? ` (paid ${r.origAmount} ${r.origCurrency})` : "");
 
-/** What a linked receipt says was bought: it renamed the row. */
-const bought = (r: Txn) => (r.receiptItems && r.name !== bankText(r) ? r.name : null);
-
 /** Choice value for "not a purchase": the row stays a question about money between accounts or people. */
 export const NOT_A_PURCHASE = "Not a purchase";
 
@@ -50,7 +47,7 @@ export function decisionsRequest(model: string, rows: Asked[], categories: strin
         name: r.id,
         instructions: [
           `Bank text: ${bankText(r)}`,
-          bought(r) ? `Its receipt says: ${bought(r)} (this decides over the shop's name)` : "",
+          r.receipt ? `Its receipt says: ${r.receipt} (this decides over the shop's name)` : "",
           r.item ? `What was bought, in the shop's words: ${r.item}` : "",
           `Amount: ${r.amountHome} in the person's home currency${paidIn(r)}`,
           `Account: ${r.account}`,
@@ -140,7 +137,7 @@ export async function askModel(ai: AskerOptions, rows: Asked[], categories: stri
     payments: rows.map((r) => ({
       id: r.id,
       bankText: bankText(r),
-      receipt: bought(r),
+      receipt: r.receipt ?? null,
       item: r.item ?? null,
       amountHome: r.amountHome,
       paid: r.origAmount != null && r.origCurrency ? `${r.origAmount} ${r.origCurrency}` : null,

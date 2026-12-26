@@ -12,7 +12,7 @@ import { checkBalances, checkBankAccounts, checkBills, checkConnections, checkCo
 import { countedFetch, type AiLimits } from "../core/db/ai-calls";
 import { dbStore, load } from "../core/db/core";
 import { neonStore } from "../core/db/neon-store";
-import { runPipeline } from "../core/pipeline";
+import { runPipeline, type StepName } from "../core/pipeline";
 import { aiAsker } from "../core/engine/engine";
 import { getSource } from "../sources";
 
@@ -24,9 +24,21 @@ export const aiFor = (env: IngestEnv) => ({ apiKey: aiKey(env) ?? "", model: env
 const aiOf = (env: IngestEnv) => aiAsker({ ...aiFor(env), decisionsModel: env.DECISIONS_MODEL });
 
 /** The whole pipeline now (rules, transfers of the last 60 days, receipts, settle-up, model, recurring): see core/pipeline.ts. */
-export async function pipelineNow(env: IngestEnv) {
+export async function pipelineNow(env: IngestEnv, steps?: readonly StepName[]) {
   const db = dbFor(env);
-  return recordSteps(db, await runPipeline(dbStore(db), { ask: aiOf(env) }));
+  return recordSteps(db, await runPipeline(dbStore(db), { ask: aiOf(env), steps }));
+}
+
+/**
+ * A receipt was just put on a payment: file the payment by what was bought now, instead of asking until the next sync.
+ * Returns the payment as it stands then (from a store of its own: this request's has read it already). You are waiting for the answer, so a slow model isn't waited for: the next sync asks again.
+ */
+export async function fileByReceipt(env: IngestEnv, rowId: string, wait = 10_000) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<void>((done) => (timer = setTimeout(done, wait)));
+  await Promise.race([pipelineNow(env, ["model"]).catch((e) => console.error("file by receipt", e)), late]);
+  clearTimeout(timer);
+  return storeFor(env).rows.get(rowId);
 }
 
 /** Imports parsed bank rows the same way for every source (CSV statement or bank sync): see core/ingest.ts. */

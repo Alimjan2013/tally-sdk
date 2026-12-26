@@ -1,5 +1,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { testDb } from "./helpers/pglite";
+import { line as row } from "./helpers/rows";
+import { neonStore } from "../src/core/db/neon-store";
 
 // The real database is an in-memory Postgres here, with every user (owner, demo, others) in it.
 const h = vi.hoisted(() => ({ db: null as any }));
@@ -72,5 +74,24 @@ describe("api routes (demo account)", () => {
     vi.stubGlobal("fetch", async () => Response.json({ user: { id: "auth-mallory", email: "owner@x.test", emailVerified: false } }));
     expect((await (await api.request("/rules", as("mallory"), env)).json() as any).rules).toEqual([]);
     expect(await (await api.request("/me", as("mallory"), env)).json()).toMatchObject({ owner: false });
+  });
+});
+
+describe("a receipt linked in the Inbox", () => {
+  it("files its payment in the same call", async () => {
+    h.db = await testDb();
+    vi.stubGlobal("fetch", async (url: string, init: any) => {
+      if (!String(url).includes("/chat/completions")) return Response.json(null);
+      const { payments } = JSON.parse(JSON.parse(init.body).messages[1].content);
+      const answers = payments.map((p: any) => ({ id: p.id, kind: "Spend", category: /burger/.test(p.receipt ?? "") ? "Restaurants" : null, confidence: 0.97, reason: "-" }));
+      return Response.json({ id: "x", object: "chat.completion", created: 1, model: "m", choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: JSON.stringify({ answers }) } }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } });
+    });
+    const store = neonStore(h.db);
+    const day = new Date().toISOString().slice(0, 10);
+    await store.import([row("cafe", day, -4, { name: "Cafe Corner", category: "Restaurants" }), row("host", day, -11.95, { name: "TRAVEL HOST OY", category: null, needsReview: true })]);
+    const saved = await store.receipts.save({ date: day, items: [{ item: "Double beef burger", price: 11.95 }], store: "Burger Place", total: 11.95, docKind: "receipt" });
+    const host = (await store.rows.list({ from: day, to: day })).find((r) => r.name === "TRAVEL HOST OY")!;
+    const res = await api.request(`/inbox/documents/${saved.receiptId}/link`, { ...req(authed), method: "POST", body: JSON.stringify({ rowId: host.id }) }, { ...env, AI_API_KEY: "k", AI_MODEL: "m" });
+    expect(await res.json()).toMatchObject({ row: { category: "Restaurants", needsReview: false, receiptItems: 1 } });
   });
 });

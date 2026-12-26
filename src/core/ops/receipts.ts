@@ -14,6 +14,7 @@ import type { ScoredRow } from "../engine/receipt-match";
 import { docItems, linkChanges, live, renameFields, suggestionsFor, waitingOf, withNote } from "../steps/receipts";
 import type { rowOps } from "./rows";
 import { setRow } from "../row-change";
+import { restsOnDocument, undoOf } from "../undo";
 
 export function receiptOps(io: Ledger, f: typeof fetch | undefined, { getTxn }: Pick<ReturnType<typeof rowOps>, "getTxn">) {
   const docsOn = (l: Loaded, rowId: string) => l.documents.filter((d) => live(d) && d.txnId === rowId);
@@ -142,6 +143,7 @@ export function receiptOps(io: Ledger, f: typeof fetch | undefined, { getTxn }: 
       if (row) stmts.push(...setRow(l, row, s.next, "you"));
       share = s.share ?? share;
     }
+    if (ignore) stmts.push(...undoOf(l, [...new Set(docs.flatMap((d) => restsOnDocument(l, d.id)))]));
     await io.write(stmts);
     return share;
   }
