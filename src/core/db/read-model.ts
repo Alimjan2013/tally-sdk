@@ -122,6 +122,71 @@ export const readLedger = (db: Db, src: ReadSource, range: { from: string; to: s
 export const readMonth = (db: Db, src: ReadSource, month: string) =>
   read(db, src, undefined, { text: "select data from read_rows where month = $1 order by pos", params: [month] }, (r) => r.date.slice(0, 7) === month);
 
+/** Which payments to look for. Everything given has to match. */
+export interface RowFilter {
+  /** "YYYY-MM-DD", both included. */
+  from: string;
+  to: string;
+  /** In the name, the bank's text, the notes or the category; upper and lower case are the same. */
+  text?: string;
+  /** Without a sign, in your home currency or as the bank charged it, give or take `within`. */
+  amount?: number;
+  within?: number;
+  account?: string;
+  /** Its exact name; "" for the ones with none. */
+  category?: string;
+  /** The id of a trip or group. */
+  event?: string;
+  needsReview?: boolean;
+}
+
+/** The payments that match, newest first. The database picks them, so only those are sent. */
+export function findRows(db: Db, src: ReadSource, f: RowFilter): Promise<Ledger> {
+  // Each condition twice: for the database, and for the rows this Worker still holds.
+  const params: unknown[] = [f.from, f.to];
+  const where = ["date between $1::date and $2::date"];
+  const passes: ((r: Txn) => boolean)[] = [(r) => r.date >= f.from && r.date <= f.to];
+  const given = (value: unknown) => `$${params.push(value)}`;
+  if (f.text) {
+    const text = f.text.toLowerCase();
+    const fields = ["name", "bankName", "notes", "category"] as const;
+    where.push(`(${fields.map((x) => `position(${given(text)}::text in lower(coalesce(data->>'${x}', ''))) > 0`).join(" or ")})`);
+    passes.push((r) => fields.some((x) => (r[x] ?? "").toLowerCase().includes(text)));
+  }
+  if (f.amount !== undefined) {
+    // Half a cent more, so a difference of exactly `within` counts whatever the floats say.
+    const most = Math.abs(f.amount) + (f.within ?? 0) + 0.005;
+    const least = Math.abs(f.amount) - (f.within ?? 0) - 0.005;
+    const near = (x: string) => `abs((data->>'${x}')::float8) between ${given(least)}::float8 and ${given(most)}::float8`;
+    where.push(`(${near("amountHome")} or ${near("origAmount")})`);
+    passes.push((r) => [r.amountHome, r.origAmount].some((a) => a != null && Math.abs(a) >= least && Math.abs(a) <= most));
+  }
+  if (f.account) {
+    where.push(`data->>'account' = ${given(f.account)}`);
+    passes.push((r) => r.account === f.account);
+  }
+  if (f.category !== undefined) {
+    where.push(`coalesce(data->>'category', '') = ${given(f.category)}`);
+    passes.push((r) => (r.category ?? "") === f.category);
+  }
+  if (f.event) {
+    where.push(`${given(f.event)}::text in (data->>'trip', data->>'group')`);
+    passes.push((r) => r.trip === f.event || r.group === f.event);
+  }
+  if (f.needsReview) {
+    where.push("(data->>'needsReview')::boolean");
+    passes.push((r) => r.needsReview);
+  }
+  return read(db, src, undefined, { text: `select data from read_rows where ${where.join(" and ")} order by pos`, params }, (r) => passes.every((p) => p(r)));
+}
+
+/** The date of each account's last payment, counted in the database: no rows are sent for it. */
+export async function lastPayments(db: Db, src: ReadSource): Promise<Map<string, string>> {
+  await readMonth(db, src, "0000-00"); // no such month: it only sees to it that the saved rows are of now
+  const rows = await db.query<{ account: string; last: string }>("select data->>'account' as account, max(date)::text as last from read_rows group by 1");
+  return new Map(rows.map((r) => [r.account, r.last]));
+}
+
 /** The time zone you told tally (core/time-zone.ts), without reading the rest. */
 const ZONE_SQL = "select data->>'value' as zone from things where type = 'setting' and key = 'timeZone' and not archived";
 

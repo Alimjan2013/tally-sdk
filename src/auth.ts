@@ -185,6 +185,8 @@ export async function whoIsCalling(env: AuthEnv, req: Caller, f: typeof fetch = 
 
 /** Better Auth paths a sign-in page uses. Anything else is refused, signing up included: accounts are made in Neon Auth. */
 const AUTH_PATHS = /^\/(sign-in\/email|sign-in\/social|sign-out|get-session|callback\/[a-z]+|forget-password|reset-password|request-password-reset|ok)$/;
+/** What your pages for an app that asks to be let in (OAuth, an AI over MCP) call: go on after signing in, name the app, answer it. */
+const CONSENT_PATHS = /^\/oauth2\/(continue|consent|public-client)$/;
 
 /**
  * Pass <your auth route>/<path> to Neon Auth; `path` starts with a slash ("/sign-in/email"). Cookies come back
@@ -192,7 +194,10 @@ const AUTH_PATHS = /^\/(sign-in\/email|sign-in\/social|sign-out|get-session|call
  */
 export async function proxyAuth(env: AuthEnv, req: Request, path: string, f: typeof fetch = fetch): Promise<Response> {
   if (!env.NEON_AUTH_URL) return Response.json({ error: "Sign-in is not set up (no NEON_AUTH_URL)." }, { status: 404 });
-  if (!AUTH_PATHS.test(path)) return Response.json({ error: "not found" }, { status: 404 });
+  const consent = CONSENT_PATHS.test(path);
+  if (!consent && !AUTH_PATHS.test(path)) return Response.json({ error: "not found" }, { status: 404 });
+  // Neon Auth trusts every app of the project; only a page of this one may say yes for the person signed in here.
+  if (consent && crossOriginWrite(req, env)) return Response.json({ error: "Wrong origin" }, { status: 403 });
   const incoming = new URL(req.url);
   const target = new URL(env.NEON_AUTH_URL.replace(/\/$/, "") + path);
   target.search = incoming.search;

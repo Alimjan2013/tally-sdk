@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { neonStore } from "../src/core/db/neon-store";
-import { readLedger, readMonth, readView } from "../src/core/db/read-model";
+import { findRows, readLedger, readMonth, readView, type RowFilter } from "../src/core/db/read-model";
 import { view, warm } from "../src/worker/views";
 import { buildReport } from "../src/core/report";
 import { version } from "../package.json";
@@ -45,6 +45,31 @@ describe("read side (read_rows / read_state)", () => {
     expect((await readLedger(s.db, s, { from: "2026-11-01", to: "2026-11-30" })).rows.map((r) => r.name)).toEqual(["Shop b", "Shop a"]);
     expect((await readMonth(s.db, s, "2026-12")).rows.map((r) => r.name)).toEqual(["Shop c"]);
     expect((await readMonth(s.db, s, "2025-01")).rows).toEqual([]);
+  });
+
+  it("finds the same payments in the database as in the rows it still holds", async () => {
+    const s = next();
+    await s.import([row("e", "2026-11-21", 20.5, { kind: "Spend", category: "Groceries" }), row("f", "2026-11-22", -7, { kind: undefined, category: null, needsReview: true })]);
+    await s.rows.update((await s.rows.list()).find((r) => r.name === "Shop c")!.id, { notes: "50% off_now" });
+    const span = { from: "2026-10-01", to: "2026-12-31" };
+    const asks: [RowFilter, string[]][] = [
+      [{ ...span, amount: 20.5 }, ["Shop e", "Shop b"]],
+      [{ ...span, amount: 20, within: 0.5 }, ["Shop e", "Shop b"]],
+      [{ ...span, text: "SHOP A" }, ["Shop a"]],
+      [{ ...span, text: "% off_" }, ["Shop c"]],
+      [{ ...span, category: "Salary" }, ["Shop d"]],
+      [{ ...span, category: "" }, ["Shop f"]],
+      [{ ...span, needsReview: true }, ["Shop f"]],
+      [{ ...span, event: "none" }, []],
+      [{ ...span, account: "none" }, []],
+    ];
+    await readLedger(s.db, s, ALL);
+    vi.resetModules(); // holds nothing in memory
+    const other = await import("../src/core/db/read-model");
+    for (const [f, names] of asks) {
+      expect((await other.findRows(s.db, s, f)).rows.map((r) => r.name), `database ${JSON.stringify(f)}`).toEqual(names);
+      expect((await findRows(s.db, s, f)).rows.map((r) => r.name), `held ${JSON.stringify(f)}`).toEqual(names);
+    }
   });
 
   it("builds once, then reads without rebuilding while nothing changed", async () => {

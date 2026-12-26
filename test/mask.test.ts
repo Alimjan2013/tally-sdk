@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { askChoices } from "../src/core/ai";
 import { aiAsker } from "../src/core/engine/engine";
-import { masker, namesOf } from "../src/core/mask";
+import { masker, namesOf, withoutNumbers } from "../src/core/mask";
 import { dbStore } from "../src/core/db/core";
 import { neonStore } from "../src/core/db/neon-store";
 import { runStep } from "../src/core/pipeline";
@@ -143,5 +143,13 @@ describe("what the AI model gets", () => {
     expect(sent).not.toMatch(/liisa|AB12CD/i);
     expect(res.status).toBe("waiting");
     expect(JSON.stringify(await store.receipts.waiting())).toContain("Hotel for Liisa, ref AB12CD");
+  });
+});
+
+describe("withoutNumbers: for a reader whose answer can't be put back", () => {
+  it("keeps names, dates, amounts and ids, and the end of a long number", () => {
+    const kept = { id: "0b8a5b2e-55d9-4f43-9a3c-7d7f1f6f9e10", at: "2026-11-30T10:15:20.123Z", day: "2026-11-30", name: "Liisa Esimerkki", price: "¥1,234.50", n: 12345678901234, none: null, yes: true };
+    expect(withoutNumbers(kept)).toEqual(kept);
+    expect(withoutNumbers(["card 4111 1111 1111 1234", { to: "liisa@example.test" }])).toEqual(["card …1234", { to: "[email]" }]);
   });
 });

@@ -20,9 +20,11 @@
   },
   "dependencies": {
     "@ai-sdk/openai": "^4.0.127",
+    "@modelcontextprotocol/server": "^2.6.0",
     "@neondatabase/serverless": "^1.2.2",
     "ai": "^7.0.187",
     "hono": "^4.13.23",
+    "jose": "^6.3.1",
     "postal-mime": "^4.2.1",
     "zod": "^4.6.7"
   },
