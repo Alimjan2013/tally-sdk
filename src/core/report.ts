@@ -147,8 +147,6 @@ export interface MonthReport {
   reimbursements: number;
   /** Net money put into savings/investments (money taken back out is subtracted). */
   saved: number;
-  /** income − spending: what was left to save, lay out for others or keep. */
-  net: number;
   /** Money in that waits for your answer: in no other number here. */
   waiting: number;
   /**
@@ -156,7 +154,10 @@ export interface MonthReport {
    * and money lent to or repaid by a person. Not your cost, so it is in no other total. Negative: more came back.
    */
   laidOut: number;
-  /** income − spending − saved − laidOut: what stayed in your accounts. The one "kept" every screen and export uses. */
+  /**
+   * income − spending: what the month left you, to save, lay out for others or leave in your accounts. Below 0: it cost
+   * more than it brought in, wherever the money came from. The one "kept" every screen and export uses.
+   */
   kept: number;
   /** Spending in the categories you keep apart (CategoryTags.apart) after paybacks, part of `spending`. Below 0 when more came back than went out. */
   apart: number;
@@ -274,10 +275,9 @@ function monthReport(month: string, rows: Txn[], parts: Map<string, CategoryPart
     grossSpending: fromCents(-expenses),
     reimbursements: fromCents(reimb),
     saved: fromCents(-saving),
-    net: fromCents(income - spending),
     waiting: fromCents(waiting),
     laidOut: fromCents(laidOut),
-    kept: fromCents(income - spending + saving - laidOut),
+    kept: fromCents(income - spending),
     apart: fromCents(-apart),
     household: { total: fromCents(-jointTotal), mine: fromCents(-jointMine) },
     byCategory: byCategory.map((c) => ({ category: c.category, amount: fromCents(c.amount) })),

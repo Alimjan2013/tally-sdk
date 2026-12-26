@@ -107,8 +107,7 @@ A **Move** is money that doesn't count as spending:
 | `byCategory`, `outsideCategories` | the parts of `spending`, largest first, and money paid back that belongs to no category |
 | `saved` | net into savings and investments |
 | `laidOut` | what left your accounts for other people, minus what came back |
-| `kept` | income − spending − saved − laidOut: what stayed in your accounts |
-| `net` | income − spending |
+| `kept` | income − spending: what the month left you. Below 0 when it cost more than it brought in; money taken out of savings doesn't change it |
 | `waiting` | money in that nothing explains yet; in none of the other numbers |
 | `needsReview` | how many lines wait for you |
 

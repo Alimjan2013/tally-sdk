@@ -22,9 +22,9 @@ describe("what you kept", () => {
   const month = (rows: Txn[]) => buildReport(rows, { accounts: DEMO_ACCOUNTS, tags: { apart: [], everyday: [] } }).months[0]!;
   const pay = txn("pay", "2026-11-01", 2000, "Salary", { kind: "Earn", category: null });
 
-  it("takes off the others' part of what you paid, and gives it back when they pay", () => {
+  it("is not changed by the others' part of what you paid, before or after they pay it back", () => {
     const dinner = txn("d", "2026-11-05", -120, "Dinner for four", { share: 0.25 });
-    expect(month([pay, dinner])).toMatchObject({ spending: 30, laidOut: 90, kept: 1880 });
+    expect(month([pay, dinner])).toMatchObject({ spending: 30, laidOut: 90, kept: 1970 });
     const back = txn("b", "2026-11-09", 90, "Friends", { kind: "Move", to: "person", category: null });
     expect(month([pay, dinner, back])).toMatchObject({ spending: 30, laidOut: 0, kept: 1970 });
   });
@@ -37,9 +37,10 @@ describe("what you kept", () => {
     expect(month([pay, txn("w", "2026-11-05", 500, "Someone", { category: null, needsReview: true, share: 0.5 })])).toMatchObject({ waiting: 500, spending: 0, laidOut: 0, kept: 2000 });
   });
 
-  it("is income − spending − saved − laid out, to the cent", () => {
+  it("is income − spending to the cent, whatever you put into savings or take out", () => {
     const m = month([pay, txn("a", "2026-11-05", -10.01, "Shop", { share: 0.5 }), txn("s", "2026-11-06", -300, "Savings", { kind: "Move", to: "savings", category: null })]);
-    expect(m.kept).toBeCloseTo(m.income - m.spending - m.saved - m.laidOut, 5);
+    expect(m).toMatchObject({ saved: 300, spending: 5, kept: 1995 });
+    expect(month([txn("a", "2026-11-05", -10, "Shop"), txn("s", "2026-11-06", 300, "Savings", { kind: "Move", to: "savings", category: null })])).toMatchObject({ saved: -300, kept: -10 });
     // 10.01 left the account, whatever way the halves were rounded.
     expect(m.spending + m.laidOut).toBeCloseTo(10.01, 5);
   });

@@ -29,7 +29,7 @@ describe("buildReport", () => {
     expect(m.reimbursements).toBe(100);
     expect(m.spending).toBe(520 + 50 + 420 + 12 - 100);
     expect(m.saved).toBe(130);
-    expect(m.net).toBe(3150 - m.spending);
+    expect(m.kept).toBe(3150 - m.spending);
     expect(m.apart).toBe(420);
     expect(buildReport(rows).months[0].apart).toBe(0); // nothing is apart unless you say so
     expect(m.household).toEqual({ total: 1040, mine: 520 });
