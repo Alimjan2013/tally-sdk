@@ -229,43 +229,81 @@ describe("the question at the close of a month", () => {
     expect((await tally.places.list()).same).toEqual([]);
   });
 
-  it("calls a small difference even: nothing is left, spent or earned, and what comes later starts from nothing", async () => {
+  const december = async (tally: ReturnType<typeof createTally>) => {
+    const m = (await tally.report("2026-12"))!;
+    return { spent: m.spending, earned: m.income, kept: m.kept };
+  };
+  const personIn = async (tally: ReturnType<typeof createTally>, who: string) => (await tally.places.list()).people.find((p) => p.who === who)!;
+
+  it.each([
+    { back: 497.7, amount: 2.3, as: "spent", spent: 2.3, earned: 0 },
+    { back: 502.3, amount: -2.3, as: "earned", spent: 0, earned: 2.3 },
+  ])("calls a small difference even: $amount is $as, and what comes later starts from nothing", async ({ back, amount, as, spent, earned }) => {
     const { tally, ids, add } = await start();
-    const robin = async () => (await tally.places.list()).people.find((p) => p.who === "Robin")!;
-    await expect(tally.places.even((await robin()).personId!)).rejects.toThrow("small difference");
-    await tally.places.answer([ids[2]!], { as: "mine" });
-    await add("2026-12-06", "Robin", 47.7);
+    const { personId } = await personIn(tally, "Robin");
+    await expect(tally.places.even(personId!, { category: "Other" })).rejects.toThrow("small difference");
+    await tally.places.answer(ids.slice(0, 2), { as: "mine" });
+    await add("2026-12-06", "Robin", back);
     await tally.run();
-    const before = await robin();
-    const { months } = await tally.report();
-    expect([before.amount, before.small]).toEqual([2.3, true]);
-    const { batch } = await tally.places.even(before.personId!);
-    expect(await robin()).toMatchObject({ amount: 0, small: false, entries: [{ amount: 0, why: "even" }, { amount: 0, why: "said" }, { why: "even" }, { why: "even" }] });
-    expect((await tally.report()).months).toEqual(months);
+    const [was, month] = [await personIn(tally, "Robin"), await december(tally)];
+    expect(was).toMatchObject({ amount, small: true, even: { as } });
+    await expect(tally.places.even(personId!)).rejects.toThrow("Choose a category");
+    const { batch } = await tally.places.even(personId!, { category: "Other" });
+    const now = await personIn(tally, "Robin");
+    expect(now).toMatchObject({ amount: 0, small: false });
+    expect(now.entries.filter((e) => e.even === batch).map((e) => e.as?.category ?? null).sort()).toEqual(["Other", null]);
+    // It was with someone, now it is spent or earned: what stayed with you is the same.
+    expect(await december(tally)).toEqual({ spent, earned, kept: month.kept });
+    await expect(tally.places.answer([now.entries[0]!.id], { as: "mine" })).rejects.toThrow("called it even");
     await add("2026-12-20", "Robin", -2.3);
     await tally.run();
-    expect((await robin()).amount).toBe(2.3);
+    expect((await personIn(tally, "Robin")).amount).toBe(2.3);
+    await tally.categories.rename("Other", "Small things");
+    expect((await tally.report("2026-12"))!.byCategory.map((c) => c.category)).toEqual(as === "spent" ? ["Small things"] : []);
     await tally.places.undo(batch);
-    expect((await robin()).amount).toBe(4.6);
+    expect((await personIn(tally, "Robin")).amount).toBe(Math.round((amount + 2.3) * 100) / 100);
+    expect(await december(tally)).toMatchObject({ spent: 0, earned: 0 });
   });
 
-  it("calls the rest of a split even too, whoever has it", async () => {
+  it.each([
+    { back: 20, amount: 0.65, even: { as: "spent", category: "Food" }, spent: 21.3, earned: 0 },
+    { back: 21.65, amount: -1, even: { as: "earned" }, spent: 20.65, earned: 1 },
+  ])("calls the rest of a split even too: $amount", async ({ back, amount, even, spent, earned }) => {
     const { tally, add } = await start();
-    const robin = async () => (await tally.places.list()).people.find((p) => p.who === "Robin")!;
     const { id } = await tally.people.create({ name: "Kim", relation: "friend" });
-    const kim = async () => (await tally.places.list()).people.find((p) => p.who === "Kim")!;
     const dinner = await add("2026-12-10", "Dinner", -41.3);
     await tally.rows.update(dinner, { kind: "Spend", category: "Food" });
     await tally.debts.split(dinner, { people: [{ personId: id, weight: 1 }], myWeight: 1 });
-    const back = await add("2026-12-11", "Kim", 20);
-    await tally.debts.assign(back, id);
-    const [was, others] = [await kim(), (await robin()).amount];
-    expect([was.amount, was.small]).toEqual([0.65, true]);
-    const { batch } = await tally.places.even(id);
-    expect([(await kim()).amount, (await robin()).amount]).toEqual([0, others]);
-    expect((await tally.debts.balances()).find((b: { personId: string }) => b.personId === id)?.owes).toBe(0);
+    await tally.debts.assign(await add("2026-12-11", "Kim", back), id);
+    const [was, month] = [await personIn(tally, "Kim"), await december(tally)];
+    expect(was).toMatchObject({ amount, small: true });
+    expect(was.even).toEqual(even);
+    const { batch } = await tally.places.even(id, { category: amount < 0 ? "Other" : null });
+    expect((await personIn(tally, "Kim")).amount).toBe(0);
+    expect((await tally.debts.balances()).find((b) => b.personId === id)?.owes).toBe(0);
+    expect(await december(tally)).toEqual({ spent, earned, kept: month.kept });
     await tally.places.undo(batch);
-    expect(await kim()).toEqual(was);
+    expect([await personIn(tally, "Kim"), await december(tally)]).toEqual([was, month]);
+  });
+
+  it("only clears what no payment is behind", async () => {
+    const { tally } = await start();
+    const { id } = await tally.people.create({ name: "Kim", relation: "friend" });
+    await tally.debts.add(id, -5, "taxi");
+    const [was, month] = [await personIn(tally, "Kim"), await december(tally)];
+    expect(was.even).toBeUndefined();
+    await tally.places.even(id);
+    expect([(await personIn(tally, "Kim")).amount, await december(tally)]).toEqual([0, month]);
+  });
+
+  it("takes what you let go of a split off that person's part, once", async () => {
+    const { tally, add } = await start();
+    const [kim, lee] = await Promise.all(["Kim", "Lee"].map(async (name) => (await tally.people.create({ name, relation: "friend" })).id)) as [string, string];
+    const dinner = await add("2026-12-10", "Dinner", -90);
+    await tally.rows.update(dinner, { kind: "Spend", category: "Food" });
+    await tally.debts.split(dinner, { people: [{ personId: kim, weight: 1 }, { personId: lee, weight: 1 }], myWeight: 1 });
+    await tally.debts.writeOff(kim, { amount: 5 });
+    expect([(await personIn(tally, "Kim")).amount, (await personIn(tally, "Lee")).amount, (await december(tally)).spent]).toEqual([25, 30, 35]);
   });
 
   it("refuses payments that aren't there and answers that say nothing", async () => {

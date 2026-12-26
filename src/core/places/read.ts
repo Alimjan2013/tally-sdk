@@ -16,8 +16,11 @@ import { partsTotal, type Line, type Part } from "./places";
 
 /** What you said about a line with a person (the judged field "place"). */
 export type Said = { in: "outside"; category: string; income?: boolean; /** Only the part of a card's repayment tally can't see. */ unseen?: true } | { in: "mine" } | { in: "with"; personId?: string } | Even;
-/** You and this person are even: nobody has anything of this line any more. */
-export type Even = { in: "mine"; even: true; personId: string };
+/**
+ * You called it even with this person (even.ts). "mine": nobody has anything of this line any more. "with": it stays
+ * theirs but for `left`. `left` (cents, with the line's sign) is what counts as spent or earned. `batch`: the whole of it.
+ */
+export type Even = { in: "mine" | "with"; even: true; personId: string; batch: string; left?: number; category?: string };
 export const PLACE = "place";
 
 /** What a person wrote with the money ("happy birthday"), or null for the words an app fills in by itself. */
@@ -107,7 +110,11 @@ export function readLines(l: Loaded): Line[] {
     const whole = toCents(t.amountHome!);
     const v = answerOn(l, t.id);
     if (v) {
-      if ("even" in v) return [{ cents, place: { in: "mine" }, why: "even" }];
+      if ("even" in v) {
+        const left = v.left ?? 0;
+        const rest: Part = { cents: cents - left, place: v.in === "mine" ? { in: "mine" } : { in: "with", who: nameOf.get(v.personId) ?? whoOf(t) }, why: "even" };
+        return left ? [rest, { cents: left, place: { in: "outside", category: v.category ?? null, ...(left > 0 ? { income: true } : {}) }, why: "even" }] : [rest];
+      }
       if (v.in === "outside" && v.unseen) {
         const extra = unseenIn(t);
         return [...(extra ? [{ cents: extra, place: { in: "outside" as const, category: v.category }, why: "unseen" as const }] : []), { cents: cents - extra, place: { in: "mine" }, why: "said" }];
@@ -133,9 +140,12 @@ export function readLines(l: Loaded): Line[] {
     const mine = part(whole, t.share);
     const parts: Part[] = [{ cents: mine, place: { in: "outside", category: t.category, ...(isExpense(t) || isPayback(t) ? {} : { income: true }) }, why: "said" }];
     let rest = cents - mine;
-    const split = (debts.get(t.id) ?? []).filter((d) => d.kind === "split" || d.kind === "lent");
+    const all = debts.get(t.id) ?? [];
+    const split = all.filter((d) => d.kind === "split" || d.kind === "lent");
     for (const d of split) {
-      const theirs = Math.abs(rest) < toCents(Math.abs(d.amount)) ? rest : -toCents(d.amount);
+      // What you let go of it is in your part already.
+      const owed = toCents(d.amount) + all.reduce((s, x) => s + (x.kind === "forgiven" && x.personId === d.personId ? toCents(x.amount) : 0), 0);
+      const theirs = Math.abs(rest) < Math.abs(owed) ? rest : -owed;
       if (!theirs) continue;
       parts.push({ cents: theirs, place: { in: "with", who: nameOf.get(d.personId) ?? NOBODY }, why: "split" });
       rest -= theirs;

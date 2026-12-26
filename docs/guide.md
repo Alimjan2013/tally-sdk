@@ -34,7 +34,7 @@ On the tally itself: `tell`, `import`, `run`, `report`, `undo`, `step` (one pipe
 | `tally.balances` | `summary(today?)`, `addSnapshot({ account, balance, date? })`, `archiveSnapshot(id, archived)`, `fromStatement(found)`, `history(from)` |
 | `tally.joint` | `questions()`, `answer(rowId, "me" \| "partner" \| "shared")` |
 | `tally.people` | `list()`, `create(input)`, `update(id, input)`, `joint(months?)`, `get(id)`, `names()`, `merge(id, into)`, `split(id)` |
-| `tally.places` | `list()`, `answer(ids, answer)` and `even(personId)` (give `{ batch }`), `undo(batch)` |
+| `tally.places` | `list()`, `answer(ids, answer)` and `even(personId, { category })` (give `{ batch }`), `undo(batch)` |
 | `tally.debts` | `balances()` (each person: what they owe you), `list()`, `split(rowId, { people, myWeight })`, `splitOf(rowId)`, `assign(rowId, personId)`, `add(personId, amount, note)`, `writeOff(personId, { category, amount? })`, `remove(id)` |
 | `tally.trips` | `list()`, `create(input)`, `update(id, input)`, `delete(id)`, `tag(tripId, rowIds)`, `split(tripId, { people, myWeight })` |
 | `tally.groups` | `list()`, `create(input)`, `update(id, input)` |

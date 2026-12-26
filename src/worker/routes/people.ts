@@ -149,8 +149,10 @@ function placeAnswer(raw: any): { ids: string[]; answer: PlaceAnswer } | string 
 /** POST /api/places {ids, as, category?, personId?} -> what these payments with a person were; `batch` undoes it. */
 route(peopleRoutes, "post", "/places", { body: placeAnswer }, (c, { ids, answer }) => st(c).places.answer(ids, answer));
 
-/** POST /api/people/:id/even -> the little left between you is nobody's any more; `batch` undoes it, as an answer. */
-route(peopleRoutes, "post", "/people/:id/even", {}, (c, _in, id) => st(c).places.even(id));
+/** POST /api/people/:id/even {category?} -> the little left between you counts as spent or earned, and is closed; `batch` undoes it, as an answer. */
+route(peopleRoutes, "post", "/people/:id/even", {
+  body: (raw: any) => (raw?.category == null || (typeof raw.category === "string" && raw.category.length <= 100) ? { category: raw?.category ?? null } : "category must be a name"),
+}, (c, input, id) => st(c).places.even(id, input));
 
 /** DELETE /api/places/:id -> takes an answer back (`id` is its batch). */
 route(peopleRoutes, "delete", "/places/:id", {}, async (c, _in, id) => {
