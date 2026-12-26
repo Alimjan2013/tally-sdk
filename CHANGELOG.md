@@ -1,5 +1,16 @@
 # @is-ali/tally-sdk
 
+## 0.11.0
+
+### Minor Changes
+
+- A receipt put on an open payment files it at once, by what was bought; undoing the receipt undoes that too. ([#30](https://github.com/Alimjan2013/tally-sdk/pull/30))
+
+### Patch Changes
+
+- After merging two people, new payments are filed again; every step failed to save on Postgres. ([#29](https://github.com/Alimjan2013/tally-sdk/pull/29))
+- A sign-in lasts as long as you use the app; it ended after 7 days even with daily use. ([#29](https://github.com/Alimjan2013/tally-sdk/pull/29))
+
 ## 0.10.0
 
 ### Minor Changes
