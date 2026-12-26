@@ -83,7 +83,7 @@ Set `MCP_URL` to `/mcp` on your server's public address, e.g. `https://money.exa
 A client brings a bearer token; the app's cookie is never enough.
 
 - `API_TOKEN`: for the first user's own scripts and clients.
-- An account's access token from Neon Auth's OAuth server. Turn that on in Neon Auth, set its MCP resource to exactly `MCP_URL`, and give it your sign-in and consent pages. A client finds the way there from `/.well-known/oauth-protected-resource/mcp`. An account must have opened your app once before it connects.
+- An account's access token from Neon Auth's OAuth server. Turn that on in Neon Auth, set its MCP resource to exactly `MCP_URL`, and give it your sign-in and consent pages; they reach `/oauth2/continue`, `/oauth2/consent` and `/oauth2/public-client` through `proxyAuth`. A client finds the way there from `/.well-known/oauth-protected-resource/mcp`. An account must have opened your app once before it connects.
 
 **What the AI's company gets to see.** People, shops, amounts, dates and notes, because the questions are about them. Card, account and phone numbers, emails and addresses are left out (a long number keeps its last four characters); this goes by their shape, so an unusual one can get through. Say so on your consent page.
 

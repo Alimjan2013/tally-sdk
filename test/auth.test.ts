@@ -133,6 +133,16 @@ describe("auth proxy", () => {
     ]);
   });
 
+  it("passes a yes to an app on, but only from this app's own page", async () => {
+    let sent = 0;
+    const f = (async () => (sent++, Response.json({ redirect: true, url: "https://ai.example/callback?code=1" }))) as unknown as typeof fetch;
+    const from = (origin: string) => proxyAuth(env, new Request("https://tally.example/api/auth/oauth2/consent", { method: "POST", headers: { origin, "content-type": "application/json" }, body: '{"accept":true}' }), "/oauth2/consent", f);
+    expect((await from("https://other.example")).status).toBe(403);
+    expect(sent).toBe(0);
+    expect(await (await from("https://tally.example")).json()).toMatchObject({ url: "https://ai.example/callback?code=1" });
+    expect((await proxyAuth(env, new Request("https://tally.example/api/auth/oauth2/token"), "/oauth2/token", f)).status).toBe(404);
+  });
+
   it("refuses other Better Auth paths", async () => {
     const res = await proxyAuth(env, new Request("https://tally.example/api/auth/admin/list-users"), "/admin/list-users");
     expect(res.status).toBe(404);
