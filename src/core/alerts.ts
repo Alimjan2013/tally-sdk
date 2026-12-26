@@ -24,7 +24,7 @@ export const ALERT_KINDS = ["balance_gap", "balance_negative", "balance_stale", 
 export type AlertKind = (typeof ALERT_KINDS)[number];
 
 /** Names of the scheduled jobs, as their alerts show them. */
-export const JOB = { sync: "Bank sync", engine: "Judgment engine", check: "Daily check", backup: "Monthly backup", mirror: "Notion copy", netWorth: "Net worth record", report: "Monthly report" } as const;
+export const JOB = { sync: "Bank sync", engine: "Judgment engine", check: "Daily check", backup: "Monthly backup", mirror: "Notion copy", report: "Monthly report" } as const;
 
 export interface Found {
   kind: AlertKind;
