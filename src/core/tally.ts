@@ -9,6 +9,7 @@
  *   await tally.run();
  *   console.log(await tally.report("2026-11"));
  */
+import { countedRows } from "./places/counted";
 import { accountData, accountWith, type AccountInput } from "./accounts";
 import { accountsFrom } from "./know";
 import { accountFor, answerChanges, billQuestions, coveredChanges, openAccount, openedRules, previewStart, startChanges, stopChanges } from "./start-account";
@@ -284,7 +285,7 @@ export function createTally(o: TallyOptions) {
       async summary(day?: string) {
         const today = day ?? (await ctx()).today;
         const l = await io.load();
-        return summarizeSubscriptions(await decision.listRecurring(), l.rows.filter((r) => r.date <= today), today, undefined, categoryTags(l.things));
+        return summarizeSubscriptions(await decision.listRecurring(), countedRows(l).filter((r) => r.date <= today), today, undefined, categoryTags(l.things));
       },
     },
     /** What tally decided on its own (recent, with undo) and what it suggests for rows still open. */
@@ -342,8 +343,9 @@ export function createTally(o: TallyOptions) {
     /** Your money by month: income, spending after shares and paybacks, saving. One month when given ("YYYY-MM"); undefined when it has no rows. */
     async report<M extends string | undefined = undefined>(month?: M): Promise<M extends string ? MonthReport | undefined : Report> {
       if (month !== undefined && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error(`report: "${month}" is not a month ("YYYY-MM").`);
-      const { rows, things } = await io.load();
-      const report = buildReport(rows, { tags: categoryTags(things), accounts: accountsFrom(things) });
+      const l = await io.load();
+      const { things } = l;
+      const report = buildReport(countedRows(l), { tags: categoryTags(things), accounts: accountsFrom(things) });
       return (month ? report.months.find((m) => m.month === month) : report) as M extends string ? MonthReport | undefined : Report;
     },
 

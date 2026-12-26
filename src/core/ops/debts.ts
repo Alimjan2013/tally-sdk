@@ -1,4 +1,6 @@
 /** What people owe you, on the database: splits, repayments, manual entries (see core/debts.ts). */
+import { answerOn } from "../places/read";
+import { countedRows } from "../places/counted";
 import { r2, toCents as cents } from "../util";
 import { withPeople } from "../everyone";
 import type { Ledger, Loaded } from "../view";
@@ -29,7 +31,8 @@ export function debtOps(io: Ledger) {
   function splitChanges(l: Loaded, txnId: string, input: SplitInput): { share: number; parts: ReturnType<typeof splitParts>["parts"]; changes: Change[] } {
     const t = l.rows.find((r) => r.id === txnId);
     if (!t) throw new Error("No such row.");
-    if (t.kind !== "Spend" || !t.amountHome) throw new Error("Only a cost you paid, or money back on one, can be split.");
+    const now = countedRows(l).find((r) => r.id === txnId)!;
+    if (now.kind !== "Spend" || !t.amountHome) throw new Error("Only a cost you paid, or money back on one, can be split.");
     if (t.amountHome > 0 && t.needsReview) throw new Error("Say what this money in is first, then split it.");
     if (inSharedEvent(l, txnId)) throw new Error(IN_EVENT);
     if (input.people.some((x) => !l.people.some((p) => p.id === x.personId))) throw new Error("No such person.");
@@ -48,6 +51,8 @@ export function debtOps(io: Ledger) {
         ...entriesOn(l, txnId, ["split"]).map((j) => undoJudgment(j.id)),
         ...parts.map((p) => debtJudgment(p.personId, { kind: "split", amount: p.amount, weight: p.weight, txn: txnId }, "you")),
         ...setRow(l, t, { share }, "you"),
+        // Splitting it says it is a cost: that replaces what you answered about the payment before.
+        ...(answerOn(l, txnId) ? judgeFields({ id: txnId, by: "you" }, { kind: "Spend", category: now.category, to: null }) : []),
       ],
     };
   }
