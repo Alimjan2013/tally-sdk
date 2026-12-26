@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { checksNow, pipelineNow } from "../ingest";
+import { checksNow, fileByReceipt, pipelineNow } from "../ingest";
 import { JOB, listAlerts, recordJob, setAlertStatus } from "../../core/alerts";
 import { WHOSE, type Whose } from "../../core/joint";
 import { type AppType, st } from "../context";
@@ -36,10 +36,10 @@ route(inboxRoutes, "post", "/checks/run", { ids: [] }, async (c) => {
   return { alerts: await listAlerts(db) };
 });
 
-/** POST /api/inbox/documents/:receiptId/link {rowId} -> this document belongs to that payment; `decision` undoes it. */
+/** POST /api/inbox/documents/:receiptId/link {rowId} -> this document belongs to that payment, which is filed by it; `decision` undoes both. */
 route(inboxRoutes, "post", "/inbox/documents/:receiptId/link", { ids: [], body: (b) => ({ rowId: String(b?.rowId ?? "") }) }, async (c, { rowId }) => {
   const { row, batch } = await st(c).receipts.link(c.req.param("receiptId") ?? "", rowId);
-  return { row, decision: batch };
+  return { row: (await fileByReceipt(c.env, row.id)) ?? row, decision: batch };
 });
 
 /** POST /api/joint/:id {whose: me|partner|shared} -> whose cost this joint payment was; `batch` undoes it. */

@@ -4,7 +4,7 @@ import { ruleFor, type MerchantRule } from "../merchant-rules";
 import { bankText, isSaving, merchantKey, paidToPerson, sameMerchantKey } from "../report";
 import type { Kind } from "../types";
 import { isShopQuestion } from "../steps/model";
-import { undoOf } from "../undo";
+import { restsOnDocument, undoOf } from "../undo";
 import { decisions, judge, thingUpdate, thingsOf, type Decision, type Ledger } from "../view";
 
 const RECURRING_STATUS = ["suggested", "active", "dismissed"] as const;
@@ -105,7 +105,7 @@ export function decisionOps(io: Ledger, listRules: () => Promise<MerchantRule[]>
     const removal = d.judgments.some((j) => j.field === "ignore");
     // Whose cost a joint payment was is asked again by itself.
     const back = row && !d.result.link && !removal && !("whose" in d.result) ? [judge({ id: row.id, field: "review", value: true, by: "you", reason: "Undo" })] : [];
-    await io.write([...undoOf(l, [id]), ...back]);
+    await io.write([...undoOf(l, [id, ...(d.result.link ? restsOnDocument(l, d.result.link) : [])]), ...back]);
     return { txnId: d.txnId };
   }
 

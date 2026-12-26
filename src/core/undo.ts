@@ -46,6 +46,20 @@ export function undoKeepsDebts(l: Loaded, batches: readonly string[], fields: ("
   }
 }
 
+/**
+ * What the model answered about a payment since this document was put on it: that answer rests on the document, so it
+ * goes when the document goes. Not on a payment that is split: what people owe rests on the answer by then.
+ */
+export function restsOnDocument(l: Loaded, docId: string): string[] {
+  const entry = l.current("fact", docId, "entry");
+  const row = entry?.value;
+  if (typeof row !== "string" || entriesOn(l, row).length) return [];
+  const model = l.core.judgments.filter((j) => j.by === "model" && j.subjectId === row && j.batch && !j.undone && j.created > entry!.created);
+  // You changed it since: your answer stands, and so does what it was given on top of.
+  if (l.core.judgments.some((j) => j.subjectId === row && j.by === "you" && !j.undone && model.some((m) => j.created > m.created))) return [];
+  return [...new Set(model.map((j) => j.batch!))];
+}
+
 /** Take back the decisions someone asked to undo, together. Lines taken back can't return once something else has their place. */
 export function undoOf(l: Loaded, batches: readonly string[]): Change[] {
   const back = l.core.judgments.filter((j) => !!j.batch && batches.includes(j.batch) && j.field === "ignore" && j.value === REMOVED && !j.undone).map((j) => j.subjectId);

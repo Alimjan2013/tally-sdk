@@ -9,7 +9,7 @@ import { FILE_PATH, fileKeyOf, fileOwner, listFiles, trySaveFiles } from "../../
 import { HTTPException } from "hono/http-exception";
 import { st, UUID_RE, type AppType, type Env } from "../context";
 import { dbFor } from "../../core/store-env";
-import { aiFor } from "../ingest";
+import { aiFor, fileByReceipt } from "../ingest";
 import { route } from "../route";
 
 export const receiptsRoutes = new Hono<AppType>();
@@ -95,7 +95,7 @@ receiptsRoutes.post("/receipts/read", async (c) => {
 /**
  * POST /api/receipts   body: { date, ledgerRow, items: [{ item, price, discount, subCategory }], replace? }
  * Saves the items to Receipt items, linked to the ledger row. 409 if that row already has items
- * (send replace: true to swap them).
+ * (send replace: true to swap them). A payment nobody has filed yet is filed by its receipt: `row` is how it stands now.
  */
 receiptsRoutes.post("/receipts", async (c) => {
   const req = validateSave(await c.req.json().catch(() => null));
@@ -104,7 +104,8 @@ receiptsRoutes.post("/receipts", async (c) => {
   if (req.ledgerRow && !(await st(c).rows.get(req.ledgerRow))) return c.json({ error: "No such payment." }, 400);
   const result = await st(c).receipts.save({ ...req, source: req.source ?? "web" });
   if ("conflict" in result) return c.json({ error: `That bank row already has ${result.conflict} receipt items.`, conflict: result.conflict }, 409);
-  return c.json(result);
+  if (!req.ledgerRow) return c.json(result);
+  return c.json({ ...result, row: await fileByReceipt(c.env, req.ledgerRow) });
 });
 
 /**
@@ -162,6 +163,7 @@ receiptsRoutes.post("/receipts/auto", async (c) => {
     console.error(e);
     return fail(`Not saved: ${(e as Error).message}`);
   }
+  if (res.status === "linked" && res.payment) await fileByReceipt(c.env, res.payment.id);
   return c.json(withLink(res, new URL(c.req.url).origin));
 });
 
@@ -227,7 +229,11 @@ route(
   "post",
   "/receipts/restore",
   { ids: [], body: (b) => (Array.isArray(b?.pageIds) && b.pageIds.length && b.pageIds.length <= 150 && b.pageIds.every((x: unknown) => typeof x === "string" && UUID_RE.test(x)) ? { ids: b.pageIds as string[] } : "pageIds must be a list of item page ids") },
-  (c, { ids }) => st(c).receipts.restore(ids),
+  async (c, { ids }) => {
+    const res = await st(c).receipts.restore(ids);
+    if (res.ledgerRow) await fileByReceipt(c.env, res.ledgerRow);
+    return res;
+  },
 );
 
 /** GET /api/receipts/status -> whether receipt reading is set up (AI_API_KEY present). */
