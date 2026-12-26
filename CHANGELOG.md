@@ -1,5 +1,15 @@
 # @is-ali/tally-sdk
 
+## 0.17.0
+
+### Minor Changes
+
+- Breaking: `places.even` counts what is left as spent or earned, in the `category` you give it. ([#46](https://github.com/Alimjan2013/tally-sdk/pull/46))
+
+### Patch Changes
+
+- What you write off of a debt comes off that person's balance in `places` once, not twice. ([#46](https://github.com/Alimjan2013/tally-sdk/pull/46))
+
 ## 0.16.0
 
 ### Minor Changes
