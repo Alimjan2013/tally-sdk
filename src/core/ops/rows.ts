@@ -1,4 +1,5 @@
 /** Bank rows: list, change, add and remove; related-row groups. */
+import { countedRows } from "../places/counted";
 import { createGroup, summarizeGroup, toGroup, updateGroup, type GroupInput, type GroupSummary } from "../groups";
 import { validatePatch, type TxnPatch } from "../ledger";
 import type { Txn } from "../report";
@@ -21,12 +22,12 @@ const ANSWER = new Set(["kind", "category", "to", "review"]);
 
 export function rowOps(io: Ledger) {
   async function getTxn(id: string): Promise<Txn | null> {
-    return (await io.load()).rows.find((r) => r.id === id) ?? null;
+    return countedRows(await io.load()).find((r) => r.id === id) ?? null;
   }
 
   /** The rows as tally sees them now, optionally only those from..to ("YYYY-MM-DD", both included). */
   async function rows(range: { from?: string; to?: string } = {}): Promise<Txn[]> {
-    return (await io.load()).rows.filter((r) => (!range.from || r.date >= range.from) && (!range.to || r.date <= range.to));
+    return countedRows(await io.load()).filter((r) => (!range.from || r.date >= range.from) && (!range.to || r.date <= range.to));
   }
 
   return {
@@ -34,7 +35,7 @@ export function rowOps(io: Ledger) {
     rows,
     async categoryOptions() {
       const l = await io.load();
-      return [...new Set([...thingsOf(l, "category").map((t) => t.name), ...l.rows.map((r) => r.category).filter((c): c is string => !!c)])].sort();
+      return [...new Set([...thingsOf(l, "category").map((t) => t.name), ...countedRows(l).map((r) => r.category).filter((c): c is string => !!c)])].sort();
     },
 
     /** Changes a row. `undo(batch)` takes the whole change back (an answer you took off with `needsReview: true` stays off). */
@@ -88,7 +89,9 @@ export function rowOps(io: Ledger) {
       if (answer) {
         // An answer settles the row, unless you say it still needs a look.
         if (patch.needsReview === undefined && before.needsReview) next.review = null;
-        const said = { kind: next.kind ?? before.kind, category: "category" in next ? next.category : before.category, to: "to" in next ? next.to : (next.kind ?? before.kind) === "Move" ? (before.to ?? null) : null };
+        const now = countedRows(l).find((r) => r.id === id)!;
+        const kind = next.kind ?? now.kind;
+        const said = { kind, category: "category" in next ? next.category : now.category, to: "to" in next ? next.to : kind === "Move" ? (now.to ?? null) : null };
         const { kind: _k, category: _c, to: _t, ...rest } = next;
         stmts.push(...judgeFields({ id, by: "you", batch, confidence: 1, reason: "Your answer" }, said), ...setRow(l, before, rest, "you", { batch }));
       } else stmts.push(...setRow(l, before, next, "you", { batch }));
@@ -137,7 +140,7 @@ export function rowOps(io: Ledger) {
       const groups = thingsOf(l, "event").filter((t) => t.data.kind === "group").map(toGroup);
       return groups
         .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""))
-        .map((g) => summarizeGroup(g, l.rows.filter((t) => t.group === g.id)));
+        .map((g) => summarizeGroup(g, countedRows(l).filter((t) => t.group === g.id)));
     },
 
     createGroup: (input: GroupInput) => createGroup(io, input),

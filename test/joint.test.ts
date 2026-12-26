@@ -70,7 +70,8 @@ describe("a joint payment one of you put back", () => {
     const [q] = await tally.joint.questions();
     const { batch } = await tally.joint.answer(q!.id, "partner");
     expect([await spent(), await owes()]).toEqual([0, 390]);
-    expect(await tally.report("2026-11")).toMatchObject({ laidOut: 390, kept: -390 });
+    // The joint account paid 6.40 more than you put in; half of that was yours too.
+    expect(await tally.report("2026-11")).toMatchObject({ laidOut: 393.2, kept: -393.2 });
     await tally.undo(batch);
     expect([await spent(), await owes()]).toEqual([198.2, 0]);
   });

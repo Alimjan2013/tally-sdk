@@ -3,7 +3,7 @@ import { about, homeCurrency } from "../currency";
 import { cancelled } from "../places/came-back";
 import { debtJudgment } from "../debts";
 import { messageOf, openBy, PLACE, readLines, type Even, type Said } from "../places/read";
-import { totals, type Line, type Part } from "../places/places";
+import type { Line, Part } from "../places/places";
 import { bankPeople, notAPerson, withPeople } from "../everyone";
 import type { Fact } from "../project";
 import { fromCents } from "../util";
@@ -101,7 +101,7 @@ function everyone(l: Loaded, lines: Line[], least: number): PersonMoney[] {
   const ids = new Map([...bankPeople(l), ...l.people].map((p) => [p.name, p.id]));
   const of = (who: string) => out.get(who) ?? out.set(who, { who, personId: ids.get(who) ?? null, amount: 0, small: false, entries: [] }).get(who)!;
   for (const x of lines) {
-    const common = { id: x.id, date: x.date, name: names.get(x.id) ?? "", line: fromCents(x.cents), paid: paidIn(x, facts.get(x.id)), message: messageOf(notes(x.id)), answered: !!l.current("fact", x.id, PLACE)?.value };
+    const common = { id: x.id, date: x.date, name: names.get(x.id) ?? "", line: fromCents(x.cents), paid: paidIn(x, facts.get(x.id)), message: messageOf(notes(x.id)), answered: !!x.answered };
     let there = false;
     for (const p of x.parts) {
       if (p.place.in !== "with") continue;
@@ -148,24 +148,18 @@ export function placeOps(io: Ledger, today: () => Promise<string>) {
   return {
     /** Who has money of yours (or you of theirs), and what to ask at the close of last month: one difference for each person. */
     list: async () => placesOf(await io.load(), await today()),
-    /** What each month comes to when money nobody explained isn't counted as spent. */
-    async months() {
-      const lines = readLines(await io.load());
-      return [...new Set(lines.map((x) => x.date.slice(0, 7)))].sort().map((month) => {
-        const t = totals(lines.filter((x) => x.date.startsWith(month)));
-        return { month, earned: fromCents(t.earned), spent: fromCents(t.spent) };
-      });
-    },
     /** Says what these payments with a person were. `batch` undoes it. */
     async answer(ids: string[], a: PlaceAnswer): Promise<{ batch: string }> {
       const l = await withPeople(io, a.as === "with" ? [a.personId] : []);
-      const rows = new Set(l.rows.map((r) => r.id));
+      const rows = new Map(l.rows.map((r) => [r.id, r]));
       if (!ids.length || ids.some((id) => !rows.has(id))) throw new Error("No such payment.");
       if ((a.as === "spent" || a.as === "earned") && !a.category) throw new Error("Choose a category.");
       if (a.as === "with" && !l.people.some((p) => p.id === a.personId)) throw new Error("No such person.");
       const batch = crypto.randomUUID();
       const field = a.as === "later" ? { field: LATER, value: (await today()).slice(0, 7) } : { field: PLACE, value: saidOf(a) };
-      await io.write(ids.map((id) => judge({ id, ...field, by: "you", batch })));
+      // An answer settles a payment that waited for one.
+      const settled = a.as === "later" || a.as === "unsaid" ? [] : ids.filter((id) => rows.get(id)!.needsReview);
+      await io.write([...ids.map((id) => judge({ id, ...field, by: "you", batch })), ...settled.map((id) => judge({ id, field: "review", value: null, by: "you", batch }))]);
       return { batch };
     },
     /**

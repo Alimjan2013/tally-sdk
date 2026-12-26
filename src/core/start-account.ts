@@ -8,6 +8,7 @@
  * transfers to yourself from then on become moves, and the rules that called them spending call them moves too.
  * `stopChanges` puts all of it back.
  */
+import { countedRows } from "./places/counted";
 import { sameOrig } from "./match";
 import { paidTo } from "./names";
 import { accountOf, isJoint, type AccountDef } from "./accounts";
@@ -388,7 +389,7 @@ export async function previewStart(core: Core, name: string): Promise<StartPrevi
   // What the next run finds out by itself once the lines count.
   await store.apply(cameBack(viewOf(await store.load()), { id: () => crypto.randomUUID() }).flat());
   const then = viewOf(await store.load());
-  const months = (l: Loaded) => new Map(buildReport(l.rows, knowFrom(l.things)).months.map((m) => [m.month, m]));
+  const months = (l: Loaded) => new Map(buildReport(countedRows(l), knowFrom(l.things)).months.map((m) => [m.month, m]));
   const [before, after] = [months(now), months(then)];
   const nothing = { spending: 0, kept: 0 };
   const numbers = (m?: MonthReport): Numbers => (m ? { spending: m.spending, kept: m.kept } : nothing);

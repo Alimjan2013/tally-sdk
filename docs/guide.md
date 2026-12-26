@@ -34,7 +34,7 @@ On the tally itself: `tell`, `import`, `run`, `report`, `undo`, `step` (one pipe
 | `tally.balances` | `summary(today?)`, `addSnapshot({ account, balance, date? })`, `archiveSnapshot(id, archived)`, `fromStatement(found)`, `history(from)` |
 | `tally.joint` | `questions()`, `answer(rowId, "me" \| "partner" \| "shared")` |
 | `tally.people` | `list()`, `create(input)`, `update(id, input)`, `joint(months?)`, `get(id)`, `names()`, `merge(id, into)`, `split(id)` |
-| `tally.places` | `list()`, `months()`, `answer(ids, answer)` and `even(personId)` (give `{ batch }`), `undo(batch)` |
+| `tally.places` | `list()`, `answer(ids, answer)` and `even(personId)` (give `{ batch }`), `undo(batch)` |
 | `tally.debts` | `balances()` (each person: what they owe you), `list()`, `split(rowId, { people, myWeight })`, `splitOf(rowId)`, `assign(rowId, personId)`, `add(personId, amount, note)`, `writeOff(personId, { category, amount? })`, `remove(id)` |
 | `tally.trips` | `list()`, `create(input)`, `update(id, input)`, `delete(id)`, `tag(tripId, rowIds)`, `split(tripId, { people, myWeight })` |
 | `tally.groups` | `list()`, `create(input)`, `update(id, input)` |
@@ -112,7 +112,7 @@ A **Move** is money that doesn't count as spending:
 | `waiting` | money in that nothing explains yet; in none of the other numbers |
 | `needsReview` | how many lines wait for you |
 
-Amounts are positive in a report; on a row, money out is negative. What a row cost you is `myAmount(row)`: amount × your share, rounded to whole cents once, so the parts always make the total. To show rounded parts under a rounded total, use `roundParts(parts, 1)`.
+Amounts are positive in a report; on a row, money out is negative. What a row cost you is `myAmount(row)`: amount × your share, rounded to whole cents once, so the parts always make the total. Money with a person counts in `laidOut` until it comes back or you say what it was (`places.answer`); rows and reports then show that answer. To show rounded parts under a rounded total, use `roundParts(parts, 1)`.
 
 ## Currencies
 

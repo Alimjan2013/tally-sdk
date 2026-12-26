@@ -6,6 +6,7 @@
  *
  * What people owe you is not here: see debts.ts. A trip only shows who you split its rows with.
  */
+import { countedRows } from "./places/counted";
 import { r2 } from "./util";
 import { defineEntity, f } from "./entity";
 import type { Ledger } from "./view";
@@ -84,10 +85,11 @@ export async function listTrips(io: Ledger, debts?: Debt[], people?: Person[]): 
   const ps = people ?? l.people;
   const ranged = trips.filter((t) => t.start && t.end);
   const accounts = accountsFrom(l.things);
-  const loose = l.rows.filter((t) => !t.trip && t.kind === "Spend" && (t.amountHome ?? 0) < 0 && !isJoint(t.account, accounts) && ranged.some((p) => t.date >= p.start! && t.date <= p.end!));
+  const all = countedRows(l);
+  const loose = all.filter((t) => !t.trip && t.kind === "Spend" && (t.amountHome ?? 0) < 0 && !isJoint(t.account, accounts) && ranged.some((p) => t.date >= p.start! && t.date <= p.end!));
   return trips.map((trip) => {
     const near = trip.start && trip.end ? loose.filter((t) => t.date >= trip.start! && t.date <= trip.end!).sort((a, b) => a.date.localeCompare(b.date)) : [];
-    return summarizeTrip(trip, l.rows.filter((t) => t.trip === trip.id), ds, ps, near);
+    return summarizeTrip(trip, all.filter((t) => t.trip === trip.id), ds, ps, near);
   });
 }
 

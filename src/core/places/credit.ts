@@ -31,7 +31,9 @@ export function unseen(lines: CreditLine[], owed: Map<string, Owed>): Map<string
   const out = new Map<string, number>();
   for (const lender of new Set(lines.map((l) => l.lender))) {
     const list = lines.filter((l) => l.lender === lender);
-    const start = owed.get(lender) ?? { cents: 0, from: "" };
+    // Until you have said what you owed it, a repayment may well be for something older: that is a question, not spending.
+    const start = owed.get(lender);
+    if (!start) continue;
     const lastBill = list.filter((l) => l.billed).map((l) => l.date).sort().at(-1) ?? "";
     let left = start.cents;
     // What was bought on a day comes before what was paid that day.

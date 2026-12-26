@@ -34,6 +34,11 @@ export interface Txn {
   receiptItems?: number;
   /** Money with a person, not a shop (from the rule that decided it at import). */
   about?: About;
+  /**
+   * What it comes to, when its kind and share alone don't say it (places/counted.ts): what it adds to or takes off your
+   * totals, with the bank's sign, and what of it is with other people now (> 0) or came from them (< 0).
+   */
+  counted?: { amount: number; lent: number };
 }
 
 /** The bank's own text for a row: what matching and merchant rules go by, even after a rename. */
@@ -106,6 +111,7 @@ export const isWaiting = (t: KindOf & Pick<Txn, "needsReview">) => isPayback(t) 
  */
 export function myAmount(t: Txn): number {
   if (t.amountHome === null || t.kind === null) return 0;
+  if (t.counted) return t.counted.amount;
   if (t.kind === "Move" && !isSaving(t)) return 0;
   if (isWaiting(t)) return 0;
   return myPart(t.amountHome, t.share);
@@ -122,6 +128,7 @@ export function myPart(amount: number, share: number): number {
  * is its other owner's money, never yours laid out.
  */
 export function laidOutCents(t: Txn, accounts: AccountDef[] = []): number {
+  if (t.counted) return toCents(t.counted.lent);
   if (t.amountHome === null || isJoint(t.account, accounts) || isWaiting(t)) return 0;
   if (isWithPerson(t)) return -toCents(t.amountHome) + 0;
   if (t.kind !== "Spend" || !t.account || t.share >= 1) return 0;
@@ -248,7 +255,7 @@ function monthReport(month: string, rows: Txn[], parts: Map<string, CategoryPart
     else if (isSaving(t)) saving += mine;
     else if (isExpense(t)) {
       expenses += mine;
-      if (isJoint(t.account, accounts) && t.amountHome !== null) {
+      if (isJoint(t.account, accounts) && t.amountHome !== null && mine <= 0) {
         jointTotal += toCents(t.amountHome);
         jointMine += mine;
       }
@@ -481,7 +488,7 @@ function costsByMerchant(rows: Txn[], tags: CategoryTags): Map<string, Txn[]> {
   const skip = new Set([...tags.everyday, ...tags.apart]);
   const keyed: [string, Txn][] = [];
   for (const r of rows) {
-    if (r.kind !== "Spend" || r.amountHome == null || r.amountHome >= 0 || !r.account || myAmount(r) === 0) continue;
+    if (r.kind !== "Spend" || r.amountHome == null || r.amountHome >= 0 || !r.account || myAmount(r) >= 0) continue;
     if (r.category && skip.has(r.category)) continue;
     const key = merchantKey(bankText(r));
     if (key) keyed.push([key, r]);
