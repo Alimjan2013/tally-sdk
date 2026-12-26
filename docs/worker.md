@@ -23,7 +23,7 @@ export default createWorker({
 
 **Imports that overlap.** `POST /api/import/preview` says what a file would do before it does it. `paidWith` lists the cards that paid a wallet's bill, so lines that are also on a card's own statement can be left out; `leftOut` counts lines not read, and `missing` lists months with no bill yet.
 
-**Bills you bring yourself each month.** From the 1st, the daily check opens a `bills_missing` notice in `GET /api/inbox` for an account whose bills for last month aren't in. It goes when they are (`POST /api/import/finish` looks again) or when you dismiss it.
+**Bills you bring yourself each month.** From the 1st, the daily check opens a `bills_missing` notice in `GET /api/inbox` for an account whose bills for last month aren't in. A credit card's own bill is never asked for: the wallets name the card on what it bought, and what you repay beyond that is one question at the close of the month (`GET /api/places`). The notice goes when they are (`POST /api/import/finish` looks again) or when you dismiss it.
 
 ## Settings
 

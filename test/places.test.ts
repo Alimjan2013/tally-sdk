@@ -134,16 +134,32 @@ describe("where the money of a line went", () => {
 describe("a card is someone you owe", () => {
   const card = (id: string, date: string, cents: number, billed = false): CreditLine => ({ id, date, cents, lender: "Card", billed });
 
-  it("a repayment first pays off what you bought; the rest bought something no bill shows, once you said what you owed before", () => {
-    const lines = [card("shoes", "2026-03-01", 4000), card("paid", "2026-03-20", -10000)];
-    expect([...unseen(lines, new Map([["Card", { cents: 0, from: "2026-01-01" }]]))]).toEqual([["paid", 6000]]);
-    expect(unseen(lines, new Map()).size).toBe(0);
+  it("a repayment first pays off what you bought; the rest is for something tally can't see", () => {
+    expect([...unseen([card("shoes", "2026-03-01", 4000), card("paid", "2026-03-20", -10000)])]).toEqual([["paid", { cents: 6000, lender: "Card" }]]);
   });
 
-  it("counts it against what you owed at the start, and not at all where the card's own bill is in", () => {
-    const lines = [card("paid", "2026-03-20", -10000)];
-    expect(unseen(lines, new Map([["Card", { cents: 10000, from: "2026-01-01" }]])).size).toBe(0);
-    expect(unseen([...lines, card("billed", "2026-03-25", 500, true)], new Map([["Card", { cents: 0, from: "2026-01-01" }]])).size).toBe(0);
+  it("isn't so where the card's own bill is in", () => {
+    expect(unseen([card("paid", "2026-03-20", -10000), card("billed", "2026-03-25", 500, true)]).size).toBe(0);
+  });
+
+  it("is asked once, for each card and only the part tally can't see; until then it counts as nothing", async () => {
+    const tally = createTally({ store: memoryStore(), today: () => "2026-12-02" });
+    await tally.tell({ accounts: [{ name: "Wallet" }], rules: [{ id: "card", when: { name: "还款" }, then: { kind: "Move" } }, { id: "out", when: { direction: "out" }, then: { kind: "Spend", category: "Food" } }] });
+    const line = (importId: string, name: string, amount: number, notes: string, date = "2026-11-20") => ({ importId, account: "Wallet", date, name, amount, currency: "EUR", fee: 0, bankType: "", notes, origAmount: amount, origCurrency: "EUR" });
+    await tally.import([line("a", "Noodles", -40, "江苏银行信用卡(0000)", "2026-11-02"), line("b", "江苏银行信用卡还款", -100, ""), line("c", "江苏银行信用卡还款", -30, "", "2026-12-01")]);
+    await tally.run();
+    const month = async () => {
+      const m = (await tally.report("2026-11"))!;
+      return [m.spending, m.byCategory.map((c) => [c.category, c.amount])];
+    };
+    const [q, ...more] = (await tally.places.list()).questions;
+    expect([q, more]).toEqual([{ who: "江苏银行", card: true, amount: 60, ids: [expect.any(String)], from: "2026-11-20", to: "2026-11-20" }, []]);
+    expect((await month())[0]).toBe(40);
+    const { batch } = await tally.places.answer(q!.ids, { as: "spent", category: "Fun" });
+    expect([await month(), (await tally.places.list()).questions]).toEqual([[100, [["Fun", 60], ["Food", 40]]], []]);
+    await tally.places.undo(batch);
+    await tally.places.answer(q!.ids, { as: "mine" });
+    expect([(await month())[0], (await tally.places.list()).questions]).toEqual([40, []]);
   });
 });
 

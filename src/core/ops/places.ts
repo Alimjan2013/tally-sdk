@@ -46,6 +46,11 @@ export interface PersonMoney {
 
 export interface PlaceQuestion {
   who: string;
+  /**
+   * `who` is a card or shop credit you paid off by more than tally knows you bought with it. "mine": an older debt.
+   * "spent": things no bill shows; only `amount` counts, not the whole repayment.
+   */
+  card?: true;
   /** The difference nothing explains. Above 0: you gave more than you got. */
   amount: number;
   ids: string[];
@@ -80,12 +85,18 @@ export function placesOf(l: Loaded, today: string): PlacesView {
   const least = about(ASK_FROM, homeCurrency(l.things));
   const people = everyone(l, lines, least);
   const month = today.slice(0, 7);
-  const waits = (x: Line) => !x.parts[0]!.why && x.date.slice(0, 7) < month && !(l.current("fact", x.id, LATER)?.value >= month);
-  const questions = [...openBy(lines)].flatMap(([who, all]) => {
+  const due = (x: Line) => x.date.slice(0, 7) < month && !(l.current("fact", x.id, LATER)?.value >= month);
+  const waits = (x: Line) => !x.parts[0]!.why && due(x);
+  const questions: PlaceQuestion[] = [...openBy(lines)].flatMap(([who, all]) => {
     const list = all.filter(waits).sort((a, b) => a.date.localeCompare(b.date));
     const amount = fromCents(-list.reduce((s, x) => s + x.cents, 0));
     return Math.abs(amount) >= least ? [{ who, amount, ids: list.map((x) => x.id), from: list[0]!.date, to: list.at(-1)!.date }] : [];
   });
+  for (const lender of new Set(lines.flatMap((x) => x.unseen?.lender ?? []))) {
+    const list = lines.filter((x) => x.unseen?.lender === lender && due(x)).sort((a, b) => a.date.localeCompare(b.date));
+    const amount = fromCents(-list.reduce((s, x) => s + x.unseen!.cents, 0));
+    if (amount >= least) questions.push({ who: lender, card: true, amount, ids: list.map((x) => x.id), from: list[0]!.date, to: list.at(-1)!.date });
+  }
   questions.sort(byAmount);
   const same = sameNames(lines, least);
   // Two names that may be one person are one question: the answer to the bigger settles the other, or brings it up next.
@@ -156,10 +167,13 @@ export function placeOps(io: Ledger, today: () => Promise<string>) {
       if ((a.as === "spent" || a.as === "earned") && !a.category) throw new Error("Choose a category.");
       if (a.as === "with" && !l.people.some((p) => p.id === a.personId)) throw new Error("No such person.");
       const batch = crypto.randomUUID();
-      const field = a.as === "later" ? { field: LATER, value: (await today()).slice(0, 7) } : { field: PLACE, value: saidOf(a) };
+      const thisMonth = (await today()).slice(0, 7);
+      const cards = new Set(a.as === "spent" ? readLines(l).filter((x) => x.unseen).map((x) => x.id) : []);
+      const said = a.as === "later" ? null : saidOf(a);
+      const field = (id: string) => (a.as === "later" ? { field: LATER, value: thisMonth } : { field: PLACE, value: cards.has(id) ? { ...said, unseen: true } : said });
       // An answer settles a payment that waited for one.
       const settled = a.as === "later" || a.as === "unsaid" ? [] : ids.filter((id) => rows.get(id)!.needsReview);
-      await io.write([...ids.map((id) => judge({ id, ...field, by: "you", batch })), ...settled.map((id) => judge({ id, field: "review", value: null, by: "you", batch }))]);
+      await io.write([...ids.map((id) => judge({ id, ...field(id), by: "you", batch })), ...settled.map((id) => judge({ id, field: "review", value: null, by: "you", batch }))]);
       return { batch };
     },
     /**
