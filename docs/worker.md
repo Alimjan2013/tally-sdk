@@ -39,6 +39,7 @@ export default createWorker({
 | `AI_CALLS_PER_DAY`, `AI_CALLS_PER_DAY_TOTAL` | model calls for one user (100), and for everyone but the first user (500) |
 | `RECEIPT_SENDERS` | the first user's own addresses for receipts by email; others use their account's verified address |
 | `SHARE_ORIGINS`, `SHARE_SCANS_PER_DAY` | the shared-event page's host; receipt scans a day for all links of one owner (30) |
+| `MCP_URL` | the address of the [MCP server](#an-ai-that-reads-your-tally-mcp). Leave it out and there is none |
 | `BACKUPS` | an R2 bucket for backups and receipt files |
 
 Bank sync also needs `EB_APP_ID` and `EB_PRIVATE_KEY` from Enable Banking. `WorkerEnv` in `src/worker/entry.ts` lists every setting.
@@ -74,6 +75,17 @@ const tally = createTally({ store: await openPostgres(db, id) });
 - `whoIsCalling(env, request)`: `{ by: "session", user }`, `{ by: "token" }` or `null`. Give `user` to `userForLogin`. Call it on the server for every page and every write. It takes `{ method, url, headers }` too, where a framework gives you only the headers. When a session comes with `renew`, put each of those values on your answer as a `Set-Cookie` header: they keep someone who uses the app signed in, and without them everyone signs in again after 7 days.
 
 A write sent from any other origin is refused, a sibling subdomain included. For that the server must know its own address: behind a proxy, and in Next.js, set `PUBLIC_ORIGIN: "https://money.example"`. The cookies are `Secure`, so outside `localhost` you need https.
+
+## An AI that reads your tally (MCP)
+
+Set `MCP_URL` to `/mcp` on your server's public address, e.g. `https://money.example/mcp`, and any MCP client can ask about a tally: compare months, find payments, see what is behind a person's balance, what waits for an answer, and why something was filed the way it was. The tools only read. They are in `src/worker/mcp/tools.ts`.
+
+A client brings a bearer token; the app's cookie is never enough.
+
+- `API_TOKEN`: for the first user's own scripts and clients.
+- An account's access token from Neon Auth's OAuth server. Turn that on in Neon Auth, set its MCP resource to exactly `MCP_URL`, and give it your sign-in and consent pages. A client finds the way there from `/.well-known/oauth-protected-resource/mcp`. An account must have opened your app once before it connects.
+
+**What the AI's company gets to see.** People, shops, amounts, dates and notes, because the questions are about them. Card, account and phone numbers, emails and addresses are left out (a long number keeps its last four characters); this goes by their shape, so an unusual one can get through. Say so on your consent page.
 
 ## Shared events
 

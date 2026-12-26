@@ -31,6 +31,7 @@ import { settingsOps } from "./ops/settings";
 import { placeOps } from "./ops/places";
 import { debtOps } from "./ops/debts";
 import { decisionOps } from "./ops/decisions";
+import { historyOps } from "./ops/history";
 import { privateNames, withPeople } from "./everyone";
 import { createPerson, listPeople, loadJoint, mergePeople, splitPerson, updatePerson, type Person, type PersonInput } from "./people";
 import { createTrip, deleteTrip, listTrips, tagRows, updateTrip, type TripInput } from "./trips";
@@ -290,6 +291,8 @@ export function createTally(o: TallyOptions) {
     },
     /** What tally decided on its own (recent, with undo) and what it suggests for rows still open. */
     decisions: { suggestions: decision.suggestionsFor, recent: decision.recentAuto, undo: decision.undoDecision },
+    /** What was said about payments, by whom, why, and what it was before: one payment, or a month since a moment. */
+    history: historyOps(io).list,
 
     /** What you told tally: people, rules, accounts, home currency, time zone. */
     know: settings.know,

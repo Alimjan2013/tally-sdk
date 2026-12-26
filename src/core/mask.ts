@@ -140,3 +140,23 @@ export function masker(names: string[]) {
     used: () => originals.size > 0,
   };
 }
+
+/**
+ * For a reader whose answer can't be put back (an AI connected over MCP): emails, phone numbers and addresses go and
+ * a long number keeps its last four characters. People keep their names: "who owes me" is about them. It goes by the
+ * same shapes as the masker, so what that can't tell gets through here too.
+ */
+export function withoutNumbers<T>(v: T): T {
+  const m = masker([]);
+  const left = (placeholder: string, kind: Kind) => {
+    const value = m.restore(placeholder);
+    if (value === placeholder || kind === "PERSON") return value;
+    if (kind !== "NUMBER" || new RegExp(`^${ID_NUMBER.source}$`).test(value)) return `[${kind.toLowerCase()}]`;
+    return `…${value.replace(/[^\p{L}\d]/gu, "").slice(-4)}`;
+  };
+  // Twice: an address or a name can hold a detail that was swapped before it.
+  const clean = (s: string) => m.mask(s).replace(PLACEHOLDER, left).replace(PLACEHOLDER, left);
+  const walk = (x: unknown): unknown =>
+    typeof x === "string" ? clean(x) : Array.isArray(x) ? x.map(walk) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([k, y]) => [k, walk(y)])) : x;
+  return walk(v) as T;
+}

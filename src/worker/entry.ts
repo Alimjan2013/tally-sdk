@@ -11,6 +11,7 @@ import { aiFor, checksNow, importRaw, pipelineNow, syncNow } from "./ingest";
 import { ensureDemo, ensureSchema } from "./migrate";
 import { withLink } from "./routes/receipts";
 import { shareRoutes } from "./routes/share";
+import { mcpRoutes, type McpEnv } from "./mcp/server";
 import { whoIsCalling } from "../auth";
 import { JOB, recordJob } from "../core/alerts";
 import { ebClient, ebReady } from "../core/bank/enable-banking";
@@ -25,11 +26,11 @@ import { trySaveFiles } from "../core/files";
 import { daysBefore } from "../core/util";
 import { parseSharedBy } from "../core/steps/receipts";
 import { dbFor, forUser, rootDb, storeFor, usesStore } from "../core/store-env";
-import { activeUsers, addUser, findUser, linkLogin, OWNER_ID } from "../core/users";
+import { activeUsers, addUser, findUser, linkLogin, OWNER_ID, userOfLogin } from "../core/users";
 import { getSource, SOURCES } from "../sources/index";
 import { warm } from "./views";
 
-export type WorkerEnv = Env & EmailEnv & {
+export type WorkerEnv = Env & EmailEnv & McpEnv & {
   /** Origins of the shared-event page (its own host), for CORS on /share. */
   SHARE_ORIGINS?: string;
   /** Where mail that isn't a receipt goes (a verified Email Routing address of yours). */
@@ -245,6 +246,11 @@ export function createWorker(opts: WorkerOptions = {}) {
   /** The no-login page of a shared event (routes/share.ts): a link, no account. */
   app.route("/share", shareRoutes as any);
   app.route("/api", api as any);
+  // An account's first sign-in is the app's to handle: it knows the email, which finds a person added ahead of time.
+  app.route("/", mcpRoutes<WorkerEnv>(async (env, who) => {
+    const user = who.by === "token" ? OWNER_ID : await userOfLogin(rootDb(env), who.id);
+    return user && usesStore(env) ? storeFor(forUser(env, user)) : null;
+  }));
 
   /**
    * An email to the receipt address (Cloudflare Email Routing). From a user: read, saved and linked,
