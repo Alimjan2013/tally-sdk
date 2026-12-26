@@ -1,5 +1,11 @@
 # @is-ali/tally-sdk
 
+## 0.14.0
+
+### Minor Changes
+
+- `tally.places.even(personId)` closes the little that is left between you and someone. ([#40](https://github.com/Alimjan2013/tally-sdk/pull/40))
+
 ## 0.13.0
 
 ### Minor Changes
