@@ -1,5 +1,11 @@
 # @is-ali/tally-sdk
 
+## 0.12.1
+
+### Patch Changes
+
+- Money with others: a shared cost names who has the rest, or nobody once the joint account paid it back. ([#34](https://github.com/Alimjan2013/tally-sdk/pull/34))
+
 ## 0.12.0
 
 ### Minor Changes
