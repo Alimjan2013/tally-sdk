@@ -52,6 +52,8 @@ export interface BalanceRow {
   amountHome: number | null;
   /** The currency amountHome is in (default: the account's own). */
   home?: string;
+  /** The savings account the bank's text names (rule-engine.ts namedSavings). */
+  names?: string | null;
 }
 
 
@@ -75,6 +77,14 @@ export function movements(r: BalanceRow, accounts: AccountDef[], rates: Record<s
   // and never a fee line split from a conversion (it is already inside the conversion's amount).
   if (own && own.ledger && own.balance && own.source !== "deposits" && !r.importId.endsWith("|fee")) {
     if ((r.currency || own.currency) === own.currency && !isOtherRevolutProduct(r.bankNotes ?? "")) out.push({ account: own.name, amount: r.amount - (own.feeApart ? r.fee || 0 : 0) });
+  }
+  // Money that arrived in a pocket kept for someone else straight from your savings ("From <fund>"): the bank gives
+  // no line for the savings side. A move between your own accounts isn't that: it is the fund's own line.
+  const ofPocket = own?.pockets?.some((p) => (r.bankNotes ?? "").startsWith(`${own.name} ${p}`));
+  if (ofPocket && r.names && r.amount > 0 && (r.kind !== "Move" || r.to === "person")) {
+    const from = accounts.find((a) => a.name === r.names);
+    if (from?.balance && from.currency === r.currency) out.push({ account: from.name, amount: -r.amount });
+    return out;
   }
   // A move to another account of yours whose balance is tracked: the other side (money taken back is
   // positive, so it subtracts). The row's `to` says which account; one without a balance of its own can
