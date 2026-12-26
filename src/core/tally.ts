@@ -190,6 +190,7 @@ export function createTally(o: TallyOptions) {
       waiting: receipt.waitingWithSuggestions,
       linkedItemIds: receipt.linkedItemIds,
       sameSaved: receipt.sameReceiptSaved,
+      alike: receipt.savedAlike,
     },
     /** Your accounts (what each is, your share of it). */
     accounts: {

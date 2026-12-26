@@ -3,14 +3,14 @@ import { entriesOn } from "../debts";
 import { homeCurrency } from "../currency";
 import { UUID, addDays, isDay, r2 } from "../util";
 import { shareOf } from "../accounts";
-import { type RemoveResult, type RowReceipt, type SaveRequest, type WaitingReceipt } from "../receipts";
+import { type RemoveResult, type RowReceipt, type SavedReceipt, type SaveRequest, type WaitingReceipt } from "../receipts";
 import { fxRate, GUESSED_DAYS_BEFORE, itemsSum, parseSharedBy, scaleTo, shareFor } from "../steps/receipts";
 import type { Document } from "../project";
 import { accountsFrom } from "../know";
 import type { Change } from "../store";
 import type { Ledger, Loaded } from "../view";
 import { judge } from "../view";
-import type { ScoredRow } from "../engine/receipt-match";
+import { otherMerchant, type ScoredRow } from "../engine/receipt-match";
 import { docItems, linkChanges, live, renameFields, suggestionsFor, waitingOf, withNote } from "../steps/receipts";
 import type { rowOps } from "./rows";
 import { setRow } from "../row-change";
@@ -24,10 +24,18 @@ export function receiptOps(io: Ledger, f: typeof fetch | undefined, { getTxn }: 
     return docsOn(await io.load(), ledgerRow).flatMap((d) => docItems(d).map((i) => i.id));
   }
 
-  async function sameReceiptSaved(date: string, total: number, dateGuessed = false): Promise<number> {
-    const docs = (await io.load()).documents.filter((d) => live(d) && d.total === total && (dateGuessed ? d.date >= addDays(date, -GUESSED_DAYS_BEFORE) : d.date === date));
-    return docs.length;
+  /**
+   * Receipts already saved with this total on this day: the same paper sent twice, or two purchases that look alike.
+   * With a shop, one clearly from another shop is left out. Without a date on the receipt, those of the last weeks count.
+   */
+  async function savedAlike(date: string, total: number, { dateGuessed = false, store }: { dateGuessed?: boolean; store?: string } = {}): Promise<SavedReceipt[]> {
+    const l = await io.load();
+    return l.documents
+      .filter((d) => live(d) && d.total === total && (dateGuessed ? d.date >= addDays(date, -GUESSED_DAYS_BEFORE) : d.date === date) && !otherMerchant(store, d.store))
+      .map((d) => ({ receiptId: d.id, date: d.date, store: d.store || undefined, ledgerRow: (d.txnId && l.rows.find((r) => r.id === d.txnId)?.id) || null }));
   }
+
+  const sameReceiptSaved = async (date: string, total: number, dateGuessed = false): Promise<number> => (await savedAlike(date, total, { dateGuessed })).length;
 
   /** A new document fact, its lines with fresh ids. */
   function docFact(id: string, req: SaveRequest, items: { item: string; price: number; discount?: boolean; subCategory?: string }[], extra: { currency?: string; home: string; total: number; guessed: boolean }): Change {
@@ -187,5 +195,5 @@ export function receiptOps(io: Ledger, f: typeof fetch | undefined, { getTxn }: 
     return { row: (await getTxn(t.id))!, batch };
   }
 
-  return { linkedItemIds, rowReceipt, sameReceiptSaved, saveReceipt, removeReceipt, restoreReceipt, waitingWithSuggestions, linkReceipt };
+  return { linkedItemIds, rowReceipt, sameReceiptSaved, savedAlike, saveReceipt, removeReceipt, restoreReceipt, waitingWithSuggestions, linkReceipt };
 }

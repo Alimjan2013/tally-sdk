@@ -307,6 +307,15 @@ export interface RowReceipt {
   items: (SaveItem & { id: string })[];
 }
 
+/** A receipt already saved, as `alike` finds it: on its payment, or waiting for one. */
+export interface SavedReceipt {
+  receiptId: string;
+  date: string;
+  store?: string;
+  /** The payment it is on; null while it waits. */
+  ledgerRow: string | null;
+}
+
 // ---------- removing a receipt, and bringing it back (undo) ----------
 
 export interface RemoveResult {

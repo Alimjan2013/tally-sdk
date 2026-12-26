@@ -245,6 +245,29 @@ describe("documents without a date", () => {
   });
 });
 
+describe("receipts saved before that look the same", () => {
+  const save = { ledgerRow: null, items: [{ item: "Milk", price: 28.05, discount: false, subCategory: "Dairy" }], replace: false, total: 28.05 };
+  it("same total, day and shop; another shop or a removed one doesn't count", async () => {
+    const store = await dbStore();
+    const saved: any = await store.receipts.save({ ...save, date: "2026-11-21", store: "Corner Market" });
+    const found = { receiptId: saved.receiptId, date: "2026-11-21", store: "Corner Market", ledgerRow: null };
+    expect(await store.receipts.alike("2026-11-21", 28.05, { store: "CORNER MARKET S.L." })).toEqual([found]);
+    expect(await store.receipts.alike("2026-11-21", 28.05)).toEqual([found]);
+    expect(await store.receipts.alike("2026-11-21", 28.05, { store: "Laundry Room" })).toEqual([]);
+    expect(await store.receipts.alike("2026-11-22", 28.05, { store: "Corner Market" })).toEqual([]);
+    expect(await store.receipts.alike("2026-11-29", 28.05, { store: "Corner Market", dateGuessed: true })).toEqual([found]);
+    await store.receipts.remove({ receiptId: saved.receiptId });
+    expect(await store.receipts.alike("2026-11-21", 28.05)).toEqual([]);
+  });
+  it("says which payment it is on", async () => {
+    const store = await dbStore();
+    await store.import([bankRow("pay1", "2026-11-21", -28.05)]);
+    const [pay] = await store.rows.list({ from: "2026-11-01", to: "2026-11-30" });
+    await store.receipts.save({ ...save, date: "2026-11-21", store: "Corner Market", ledgerRow: pay.id });
+    expect((await store.receipts.alike("2026-11-21", 28.05)).map((r) => r.ledgerRow)).toEqual([pay.id]);
+  });
+});
+
 describe("same amount means to the cent", () => {
   it("does not treat 31.10 as the same as 31.25", () => {
     const c = findCandidates([aTxn("prisma", "2026-11-01", -31.25), aTxn("lidl", "2026-10-30", -31.1)], "2026-10-31", 31.25);
