@@ -77,6 +77,18 @@ describe("api routes (demo account)", () => {
   });
 });
 
+describe("a receipt photo read twice", () => {
+  it("comes back with the one already saved", async () => {
+    h.db = await testDb();
+    const read = async () => (await api.request("/receipts/read?demo=1", { method: "POST", headers: { "content-type": "image/jpeg" }, body: new Uint8Array([1]) }, env)).json() as any;
+    const first = await read();
+    expect(first.saved).toEqual([]);
+    const { store, date, total, items } = first.receipt;
+    const made = await (await api.request("/receipts?demo=1", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ store, date, total, items }) }, env)).json() as any;
+    expect((await read()).saved).toEqual([{ receiptId: made.receiptId, date, store, ledgerRow: null }]);
+  });
+});
+
 describe("a receipt linked in the Inbox", () => {
   it("files its payment in the same call", async () => {
     h.db = await testDb();

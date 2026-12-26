@@ -90,6 +90,10 @@ export function merchantFit(store: string | undefined, bankText: string): number
   return Math.min(1, (hit(a[0]) ? 0.7 : 0.4) + (hits / a.length) * 0.3);
 }
 
+/** Two shop names that both say something and share no word. A name with nothing to compare could be the same shop. */
+export const otherMerchant = (a: string | undefined | null, b: string | undefined | null): boolean =>
+  merchantWords(a ?? undefined).length > 0 && merchantWords(b ?? undefined).length > 0 && merchantFit(a ?? undefined, b ?? "") === 0;
+
 const digits = (s: string) => s.replace(/\D/g, "");
 /** The document's reference shows up in the bank text (numbers compared without spaces). */
 export function refFound(ref: string | null | undefined, bankText: string): boolean {

@@ -56,7 +56,8 @@ export async function formPhotos(req: Request): Promise<{ photos: Photo[]; field
 /**
  * POST /api/receipts/read   body: the photo (Content-Type image/jpeg|png|webp), or several photos
  * of one long receipt as multipart/form-data (any field names, in order, up to 8).
- * -> { receipt, sum, candidates }: items read by the GPT model and the bank rows it could belong to.
+ * -> { receipt, sum, candidates, saved }: items read by the AI model, the bank rows it could belong to,
+ * and the receipts already saved that look like this one (same total, day and shop), to warn before it is saved twice.
  */
 receiptsRoutes.post("/receipts/read", async (c) => {
   const type = (c.req.header("Content-Type") ?? "").split(";")[0].trim().toLowerCase() as ImageType | "multipart/form-data";
@@ -89,7 +90,9 @@ receiptsRoutes.post("/receipts/read", async (c) => {
   const candidates = findCandidates(rows, date, receipt.total, 8, { currency: receipt.currency, home, rate, incoming: receipt.incoming, anyKind: receipt.kind === "transfer", daysBefore: before });
   // Tell the UI which of the likely rows already have items, so a receipt isn't saved twice.
   for (const cand of candidates.filter((x) => x.exact)) cand.linkedItems = (await st(c).receipts.linkedItemIds(cand.id)).length;
-  return c.json({ receipt, sum: itemsSum(receipt.items), candidates });
+  const sum = itemsSum(receipt.items);
+  const saved = receipt.items.length ? await st(c).receipts.alike(date, receipt.total ?? sum, { dateGuessed: !receipt.date, store: receipt.store }) : [];
+  return c.json({ receipt, sum, candidates, saved });
 });
 
 /**
