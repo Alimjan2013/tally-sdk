@@ -130,3 +130,16 @@ it("openPostgres needs to know whose tally, once there is more than one person",
   await expect(openPostgres(h.db.root)).rejects.toThrow("Whose tally?");
   await openPostgres(h.db.root, bea);
 }, 30_000);
+
+it("an answer passes on the cookie that makes the session longer, also with nothing new or an error", async () => {
+  const etag = (await get("/api/ledger", as("bea"))).headers.get("etag")!;
+  vi.stubGlobal("fetch", async () => Response.json({ user: { id: "auth-bea", email: "bea@x.test" } }, { headers: { "set-cookie": "session_token=longer; Max-Age=604800; Path=/" } }));
+  const seen = [];
+  // Another cookie each time: one that was just asked about is not asked again.
+  for (const [i, path] of ["/api/ledger", "/api/ledger", "/api/import/file/none"].entries()) {
+    const res = await get(path, { cookie: `session=bea; n=${i}`, ...(i === 1 ? { "if-none-match": etag } : {}) });
+    seen.push([res.status, res.headers.getSetCookie()]);
+  }
+  const cookie = ["session_token=longer; Max-Age=604800; Path=/; HttpOnly; Secure"];
+  expect(seen).toEqual([[200, cookie], [304, cookie], [404, cookie]]);
+});

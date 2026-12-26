@@ -54,7 +54,7 @@ async function loadFrom(db: Db, before?: Stamped, stamp?: string): Promise<Loade
   const read = await loadSince(db, before, stamp);
   const l = freezeInTests(viewOf(read.core));
   reads.set(l, read);
-  loadedAt(read.core, read.stamp);
+  loadedAt(l.core, read.stamp); // the core callers get: with two people merged it isn't the one that was read
   return l;
 }
 

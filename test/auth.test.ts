@@ -27,6 +27,18 @@ describe("who is calling", () => {
     expect(await whoIsCalling(env, req({ cookie: "neon-auth.session_token=s2" }), session(null))).toBeNull();
   });
 
+  it("passes on the cookie that makes a session longer, and no other", async () => {
+    const f = (async () => {
+      const res = Response.json({ user: { id: "u1", email: "robin@example.com" } });
+      res.headers.append("set-cookie", "__Secure-neon-auth.session_token=s4; Max-Age=604800; Domain=auth.example; Path=/; SameSite=Lax");
+      res.headers.append("set-cookie", "__Secure-neon-auth.session_data=x; Max-Age=300; Path=/");
+      return res;
+    }) as unknown as typeof fetch;
+    const again = req({ cookie: "__Secure-neon-auth.session_token=s4" });
+    expect(await whoIsCalling(env, again, f)).toMatchObject({ renew: ["__Secure-neon-auth.session_token=s4; Max-Age=604800; Path=/; SameSite=Lax; HttpOnly; Secure"] });
+    expect(await whoIsCalling(env, again, f)).not.toHaveProperty("renew"); // known for a minute: not asked again
+  });
+
   it("doesn't take an answer that failed for a no, nor keeps it", async () => {
     const cookie = { cookie: "neon-auth.session_token=s3" };
     for (const status of [503, 429]) await expect(whoIsCalling(env, req(cookie), (async () => new Response("busy", { status })) as typeof fetch)).rejects.toBeInstanceOf(AuthUnavailable);

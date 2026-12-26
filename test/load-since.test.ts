@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "../src/core/db/client";
-import { load, write } from "../src/core/db/core";
+import { dbStore, load, write } from "../src/core/db/core";
 import { loadCore } from "../src/core/db/core-store";
 import { neonStore } from "../src/core/db/neon-store";
 import { freshen, ledgerStamp, readLedger, readView } from "../src/core/db/read-model";
 import { postgresStore } from "../src/core/db/postgres-store";
+import { runPipeline } from "../src/core/pipeline";
 import type { Core } from "../src/core/project";
+import { Changed } from "../src/core/store";
 import { ledgerRoutes } from "../src/worker/routes/ledger";
 import { Hono } from "hono";
 import { viewOf } from "../src/core/view";
@@ -74,6 +76,21 @@ describe("reading only what changed", () => {
     await write(next(), [{ op: "removeThing", id: event.id }]);
     await same();
     expect(whole).toBe(0);
+  });
+
+  it("after two people became one, every step still saves what it decided, and still sees a write in between", async () => {
+    const people = neonStore(next()).people;
+    const [robin, bob] = [await people.create({ name: "Robin" }), await people.create({ name: "Bob" })];
+    await people.merge(robin.id, bob.id);
+    await db.query("insert into judgments (subject_type, subject_id, field, value, by) select 'fact', id::text, 'kind', 'null', 'you' from facts");
+    await neonStore(next()).import([row("n", "2026-12-08", -9, { kind: undefined, category: null, needsReview: true })]);
+    const steps = await runPipeline(dbStore(next()), { today: "2026-12-09", ask: async (rows) => ({ answers: rows.map((r) => ({ id: r.id, kind: "Spend", category: "Groceries", confidence: 1, reason: "" })) }) });
+    expect(Object.values(steps).filter((s) => s.error)).toEqual([]);
+    expect(steps.model).toMatchObject({ byModel: expect.any(Number) });
+    const store = dbStore(next());
+    const seen = await store.load();
+    await neonStore(next()).rows.update(seen.facts[0]!.id, { category: "Hobby" });
+    await expect(store.apply([{ op: "judge", judgment: { of: "x", field: "notes", value: "late", by: "you" } }], seen)).rejects.toBeInstanceOf(Changed);
   });
 
   it("deleted rows are noticed, and then everything is read", async () => {
