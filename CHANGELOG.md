@@ -1,5 +1,11 @@
 # @is-ali/tally-sdk
 
+## 0.22.0
+
+### Minor Changes
+
+- An AI can give its user a link to upload a bill: no sign-in, one import, 30 minutes, undone as one. ([#59](https://github.com/Alimjan2013/tally-sdk/pull/59))
+
 ## 0.21.0
 
 ### Minor Changes
