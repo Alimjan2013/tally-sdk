@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { matchTransfers, type MatchRow } from "../src/core/match";
 import { knowFor } from "./helpers/know";
+import { createTally, memoryStore } from "../src/index";
+import { thingInsert } from "../src/core/view";
+import { csv } from "../src/sources/public";
 
 const row = (id: string, account: MatchRow["account"], date: string, amountHome: number, kind: MatchRow["kind"] = "Move"): MatchRow => ({
   id,
@@ -84,5 +87,49 @@ describe("matchTransfers", () => {
       { id: "to-self", to: "Fixed Term" },
     ]);
     expect(r.unmatched).toEqual(["from-self"]);
+  });
+});
+
+describe("a transfer whose other side is not in yet", () => {
+  const cols = (account: string) => ({ account, date: "Date", amount: "Amount", text: "Text" });
+  const lines = (account: string, ...l: string[]) => csv(`Date,Text,Amount\n${l.join("\n")}\n`, cols(account));
+  const setup = async () => {
+    let today = "2026-11-10";
+    const store = memoryStore();
+    const tally = createTally({ store, today: () => today });
+    await tally.tell({
+      accounts: [{ name: "Salary bank" }, { name: "Card bank" }, { name: "Fixed Term", kind: "savings", ledger: false }],
+      rules: [{ id: "own", when: { name: "own account" }, then: { kind: "Move" } }, { id: "spend", when: {}, then: { kind: "Spend", category: "Other" } }],
+    });
+    await store.apply([thingInsert({ type: "rule", key: "self", name: "self", data: { list: "unpaired", order: 0, when: { name: "own account" }, then: { kind: "Move", to: "Fixed Term" } } })]);
+    await tally.import(lines("Salary bank", "2026-11-10,Own account,-300"));
+    const run = async (day: string) => {
+      today = day;
+      await tally.run();
+      return (await tally.rows.list()).find((r) => r.account === "Salary bank")!;
+    };
+    return { tally, run };
+  };
+
+  it("waits for it, and pairs when it comes", async () => {
+    const { tally, run } = await setup();
+    expect(await run("2026-11-10")).toMatchObject({ kind: "Move", to: null, needsReview: false, matched: false, notes: "" });
+    expect(await run("2026-11-14")).toMatchObject({ to: null, needsReview: false });
+    await tally.import(lines("Card bank", "2026-11-13,Own account,300"));
+    expect(await run("2026-11-14")).toMatchObject({ to: null, matched: true });
+    expect(await run("2026-11-20")).toMatchObject({ to: null, matched: true });
+  });
+
+  it("files it to savings once it is late", async () => {
+    const { run } = await setup();
+    await run("2026-11-10");
+    expect(await run("2026-11-15")).toMatchObject({ to: "Fixed Term", matched: false });
+  });
+
+  it("leaves it alone when you said it only moved", async () => {
+    const { tally, run } = await setup();
+    const row = await run("2026-11-15");
+    await tally.rows.update(row.id, { kind: "Move", to: null });
+    expect(await run("2026-11-16")).toMatchObject({ to: null, needsReview: false });
   });
 });
