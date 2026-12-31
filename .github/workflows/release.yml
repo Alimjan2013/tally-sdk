@@ -68,8 +68,9 @@ jobs:
           fetch-depth: 0 # the changelog names the commit that added each changeset
           persist-credentials: false
       - id: changesets
+        # After `changeset pre exit` the used ones, in .changeset/pre, make up the full version.
         run: |
-          if ls .changeset/*.md | grep -qv README.md; then echo "waiting=true" >> "$GITHUB_OUTPUT"; fi
+          if ls .changeset/*.md | grep -qv README.md || grep -qs '"mode": "exit"' .changeset/pre.json; then echo "waiting=true" >> "$GITHUB_OUTPUT"; fi
       - if: steps.changesets.outputs.waiting
         uses: oven-sh/setup-bun@v2
         with:
