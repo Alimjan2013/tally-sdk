@@ -1,5 +1,16 @@
 # @is-ali/tally-sdk
 
+## 0.26.0
+
+### Minor Changes
+
+- Breaking: `rules.learn` is gone. `rules.offer(rowId)` says when to ask, `rules.decline(merchant)` keeps a no. ([#68](https://github.com/Alimjan2013/tally-sdk/pull/68))
+- `rules.save` and `rules.delete` give a `batch` for `undo`, which brings the shop's old rule back. ([#68](https://github.com/Alimjan2013/tally-sdk/pull/68))
+
+### Patch Changes
+
+- Payments of an event no longer count towards a shop's rule. ([#68](https://github.com/Alimjan2013/tally-sdk/pull/68))
+
 ## 0.25.0
 
 ### Minor Changes
