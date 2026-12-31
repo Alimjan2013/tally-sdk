@@ -11,6 +11,7 @@ import { migrate } from "./migrate";
 import { LEDGER } from "./schema";
 import { sqliteStore } from "./store";
 
+export { loadBackup, saveBackup } from "./backup";
 export { MAX_PARAMS, type Db, type SqlValue, type Statement } from "./db";
 
 /** Brings the database up to date first, so it is safe to call on every start. */
