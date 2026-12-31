@@ -32,14 +32,14 @@ const EXT: Record<string, string> = {
 const TYPE_OF: Record<string, string> = Object.fromEntries(Object.entries(EXT).map(([t, e]) => [e, t]));
 
 /** documents/<ledger>/2026-11-30/<uuid>, or the older documents/2026-11-30/<uuid> and (emails) documents/2026-11-30/<uuid>.eml */
-export const FILE_KEY = /^documents\/([\w-]{1,64}\/)?\d{4}-\d{2}-\d{2}\/[0-9a-f-]{36}(\.eml)?$/;
+export const FILE_KEY = /^documents\/([0-9a-f-]{36}\/)?\d{4}-\d{2}-\d{2}\/[0-9a-f-]{36}(\.eml)?$/;
 /** One file inside a document folder (or an older email file). */
-export const FILE_PATH = /^documents\/([\w-]{1,64}\/)?\d{4}-\d{2}-\d{2}\/[0-9a-f-]{36}(\.eml|\/[\w.-]{1,80})$/;
+export const FILE_PATH = /^documents\/([0-9a-f-]{36}\/)?\d{4}-\d{2}-\d{2}\/[0-9a-f-]{36}(\.eml|\/[\w.-]{1,80})$/;
 
 const safeName = (s: string) => s.replace(/[^\w.-]+/g, "_").replace(/^\.+/, "").slice(0, 80) || "file";
 
 /** Whose document this key or path is, or null for an older one that doesn't say. */
-export const fileOwner = (key: string): string | null => /^documents\/([\w-]{1,64})\/\d{4}-\d{2}-\d{2}\//.exec(key)?.[1] ?? null;
+export const fileOwner = (key: string): string | null => /^documents\/([0-9a-f-]{36})\/\d{4}-\d{2}-\d{2}\//.exec(key)?.[1] ?? null;
 /** The document a file belongs to: its path without the file name (an older email is its own document). */
 export const fileKeyOf = (path: string): string => (path.endsWith(".eml") && FILE_KEY.test(path) ? path : path.slice(0, path.lastIndexOf("/")));
 

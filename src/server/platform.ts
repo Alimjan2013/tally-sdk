@@ -17,7 +17,7 @@ export interface Remote {
 }
 
 /**
- * Finds a ledger or a shared event by its id (letters, digits, "_" and "-", at most 64: links and file keys carry it).
+ * Finds a ledger or a shared event by its id (a lower-case UUID: links and file keys carry it).
  * The same id is always the same one, and only one of it runs at a time.
  */
 export interface Host {
