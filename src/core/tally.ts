@@ -191,6 +191,7 @@ export function createTally(o: TallyOptions) {
       restore: receipt.restoreReceipt,
       link: receipt.linkReceipt,
       ofRow: receipt.rowReceipt,
+      get: receipt.savedReceipt,
       waiting: receipt.waitingWithSuggestions,
       linkedItemIds: receipt.linkedItemIds,
       sameSaved: receipt.sameReceiptSaved,

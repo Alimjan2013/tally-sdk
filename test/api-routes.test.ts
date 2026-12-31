@@ -34,6 +34,17 @@ describe("api routes (demo account)", () => {
     expect(res.status).toBe(200);
   });
 
+  it("a receipt that waits for its payment can be read by its id, and only by whose it is", async () => {
+    const saved: any = await (await api.request("/receipts", { ...req(as("rita")), method: "POST", body: JSON.stringify({ date: "2026-11-30", store: "Corner Shop", total: 5, currency: "SEK", items: [{ item: "Milk", price: 2 }, { item: "Bread", price: 3 }] }) }, env)).json();
+    const read = (who: { headers: Record<string, string> }, id = saved.receiptId) => api.request(`/receipts/${id}`, who, env);
+    const mine = await read(as("rita"));
+    expect(mine.status).toBe(200);
+    expect(await mine.json()).toMatchObject({ store: "Corner Shop", total: 5, currency: "SEK", items: [{ item: "Milk", price: 2 }, { item: "Bread", price: 3 }], files: [] });
+    expect((await read(as("someone"))).status).toBe(404);
+    await api.request(`/receipts/${saved.receiptId}`, { ...req(as("rita")), method: "DELETE" }, env);
+    expect((await read(as("rita"))).status).toBe(404);
+  });
+
   it("a receipt for a payment that isn't there, or on a day that doesn't exist, is a 400", async () => {
     const save = (body: object) => api.request("/receipts", { ...req(authed), method: "POST", body: JSON.stringify({ date: "2026-11-30", items: [{ item: "Milk", price: 2 }], ...body }) }, env);
     expect((await save({ ledgerRow: crypto.randomUUID() })).status).toBe(400);

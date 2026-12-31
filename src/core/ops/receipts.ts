@@ -109,8 +109,18 @@ export function receiptOps(io: Ledger, f: typeof fetch | undefined, { getTxn }: 
     return { created: items.length, removed: removedIds.length, errors, share, renamed, receiptId, removedIds };
   }
 
-  async function rowReceipt(ledgerRow: string): Promise<RowReceipt> {
-    const docs = UUID.test(ledgerRow) ? docsOn(await io.load(), ledgerRow) : [];
+  const rowReceipt = async (ledgerRow: string): Promise<RowReceipt> => receiptOf(UUID.test(ledgerRow) ? docsOn(await io.load(), ledgerRow) : []);
+
+  /** One saved receipt by its own id, also while it waits for its payment. Null when there is none (or it was removed). */
+  async function savedReceipt(receiptId: string): Promise<RowReceipt | null> {
+    const docs = (await io.load()).documents.filter((d) => live(d) && d.receiptId === receiptId);
+    if (!docs.length) return null;
+    const r = receiptOf(docs);
+    // A bill read without lines still says what it comes to.
+    return { ...r, total: docs[0]!.total ?? r.total };
+  }
+
+  function receiptOf(docs: Document[]): RowReceipt {
     const out: RowReceipt = { total: 0, items: docs.flatMap((d) => docItems(d).map((i) => ({ id: i.id, item: i.item, price: i.price, discount: i.discount, subCategory: i.subCategory }))) };
     for (const d of docs) {
       out.store ??= d.store || undefined;
@@ -195,5 +205,5 @@ export function receiptOps(io: Ledger, f: typeof fetch | undefined, { getTxn }: 
     return { row: (await getTxn(t.id))!, batch };
   }
 
-  return { linkedItemIds, rowReceipt, sameReceiptSaved, savedAlike, saveReceipt, removeReceipt, restoreReceipt, waitingWithSuggestions, linkReceipt };
+  return { linkedItemIds, rowReceipt, savedReceipt, sameReceiptSaved, savedAlike, saveReceipt, removeReceipt, restoreReceipt, waitingWithSuggestions, linkReceipt };
 }
