@@ -14,7 +14,7 @@ import { bankNotesOf, judge, undoBatch, type Ledger, type Loaded } from "../view
 /** Differences under about this many euros are not worth a question. */
 const ASK_FROM = 20;
 /** The day a "leave it for now" is asked again is the next month's close. */
-const LATER = "asked";
+export const LATER = "asked";
 
 export interface PersonEntry {
   id: string;

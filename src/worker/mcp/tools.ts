@@ -242,7 +242,7 @@ export const READ_TOOLS: Tool[] = [
     name: "to_do",
     title: "What waits for the user",
     description:
-      "Everything tally wants an answer to, with its own best guess: payments it couldn't file, money with people that nothing explains, joint payments, receipts without a payment, new subscriptions, subscriptions that should have been charged by now, bills that are due and problems it found. Judge what the evidence settles and ask the user only about the rest, the biggest amounts first.",
+      "Everything tally wants an answer to, with its own best guess: payments it couldn't file, money with people that nothing explains, joint payments, receipts without a payment, new subscriptions, subscriptions that should have been charged by now, bills that are due and problems it found. What each question rests on is in here (`last_charges`, `payments`, `fits`), and an empty list means nothing of that kind waits: go straight to an answer, and search only for what is still unclear. Judge what the evidence settles and ask the user only about the rest, the biggest amounts first.",
     input: { limit: z.number().int().min(1).max(100).optional().describe("Payments to list. Default 40.") },
     async run(store, { limit }) {
       const [subscriptions, today, inbox, alerts, places, open, events] = await Promise.all([
@@ -255,6 +255,8 @@ export const READ_TOOLS: Tool[] = [
         eventNames(store),
       ]);
       const { list, left_out } = cut([...open.rows].sort((a, b) => Math.abs(b.amountHome ?? 0) - Math.abs(a.amountHome ?? 0)), limit ?? 40);
+      const charged = new Map(subscriptions.items.map((i) => [i.id, i]));
+      const between = new Map(places.people.flatMap((p) => p.entries.map((e) => [e.id, e])));
       return {
         currency: open.summary.currency,
         payments: list.map((r) => {
@@ -262,10 +264,22 @@ export const READ_TOOLS: Tool[] = [
           return { ...payment(r, events, open.summary.currency), ...(s ? { suggested: { kind: s.kind, category: s.category, to: s.to, person: s.personName, confidence: s.confidence, reason: s.reason } } : {}) };
         }),
         ...(left_out ? { payments_left_out: left_out } : {}),
-        money_with_people: places.questions.map((q) => ({ name: q.who, ...(q.card ? { is_a_card: true } : {}), unexplained: q.amount, from: q.from, to: q.to, payment_ids: q.ids })),
+        money_with_people: places.questions.map((q) => ({ name: q.who, ...(q.card ? { is_a_card: true } : {}), unexplained: q.amount, payments: q.ids.map((id) => ((e) => ({ id, ...(e ? { date: e.date, amount: e.line, ...(e.message ? { message: e.message } : {}) } : {}) }))(between.get(id))) })),
         joint_payments: inbox.joint,
-        receipts_without_payment: inbox.documents.map((d) => ({ id: d.receiptId, date: d.date, shop: d.store, total: d.total, currency: d.currency, kind: d.kind, due: d.dueDate })),
-        subscriptions_to_confirm: inbox.recurring.map((r) => ({ id: r.id, name: r.name, amount: r.amount, every: r.every, ...(r.also && r.status === "suggested" ? { seems_the_same_as: r.wasName } : {}), price_changed: r.priceChanged })),
+        receipts_without_payment: inbox.documents.map((d) => ({ id: d.receiptId, date: d.date, shop: d.store, total: d.total, currency: d.currency, kind: d.kind, due: d.dueDate, fits: d.candidates.slice(0, 3).map((c) => ({ payment_id: c.id, date: c.date, name: c.name, amount: c.amountHome, ...(c.exact ? { same_amount: true } : {}) })) })),
+        subscriptions_to_confirm: inbox.recurring.map((r) => {
+          const i = charged.get(r.id);
+          return {
+            id: r.id,
+            name: r.name,
+            amount: r.amount,
+            every: r.every,
+            category: r.category,
+            ...(r.also && r.status === "suggested" ? { seems_the_same_as: r.wasName } : {}),
+            ...(r.priceChanged ? { price_before: r.amountSeen } : {}),
+            ...(i ? { account: i.account, last_charges: i.charges.slice(-4).reverse().map((c) => ({ date: c.date, price: c.price })) } : {}),
+          };
+        }),
         subscriptions_not_charged_yet: subscriptions.upcoming.filter((u) => u.date < today).map((u) => ({ name: u.name, expected: u.date, amount: u.amount })),
         bills_due_and_problems: alerts.map((a) => ({ title: a.title, text: a.text, since: a.firstSeen })),
       };
@@ -374,7 +388,7 @@ export const READ_TOOLS: Tool[] = [
     async run(store, { payment_id, month, since }) {
       if (!payment_id && !month && !since)
         return {
-          changes_by_ai: (await listAiChanges(store.db, 30)).map((c) => ({ change_id: c.id, at: c.at, by: c.app, why: c.why, payments: c.did.payments.length + c.did.added.length + (c.did.more ?? 0), months: c.did.months, ...(c.undone ? { undone: c.undone } : {}) })),
+          changes_by_ai: (await listAiChanges(store.db, 30)).map((c) => ({ change_id: c.id, at: c.at, by: c.app, why: c.why, payments: c.did.payments.length + c.did.added.length + (c.did.more ?? 0), ...(c.did.answers ? { answers: c.did.answers.length } : {}), months: c.did.months, ...(c.undone ? { undone: c.undone } : {}) })),
         };
       if (!payment_id === !month) throw new Error("Give either payment_id, or month and since.");
       if (month && !since) throw new Error("Give `since` too: everything ever said about a month is too much.");

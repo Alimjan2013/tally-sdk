@@ -9,6 +9,7 @@ vi.mock("../src/core/db/client", async (orig) => ({ ...(await orig<any>()), neon
 vi.mock("../src/worker/migrate", async (orig) => ({ ...(await orig<any>()), ensureSchema: async () => {} }));
 import { OWNER_ID } from "../src/core/db/client";
 import { neonStore } from "../src/core/db/neon-store";
+import { runStep } from "../src/core/pipeline";
 import { linkLogin, userForLogin } from "../src/core/users";
 import { createWorker } from "../src/worker/entry";
 
@@ -99,6 +100,47 @@ describe("the card", () => {
     expect(seen.structuredContent).toMatchObject({ saved: false, would_change: true, currency: "EUR", changed: { payments: [{ name: "Taxi", now: { category: "Other" } }] } });
     expect((await say(card, "tools/call", { name: "change_payments", arguments: args })).structuredContent).toMatchObject({ saved: true, changed: seen.structuredContent.changed });
     expect((await say(card, "tools/call", { name: "change_payments", arguments: args })).structuredContent.changed).toEqual({ months: [] });
+  });
+});
+
+describe("answers that move no money", () => {
+  const answered = async (args: Record<string, unknown>) => {
+    const dry = await ask("answer_questions", { ...args, why, preview: true });
+    const { changed, change_id } = await ask("answer_questions", { ...args, why });
+    expect(changed).toEqual(dry.changed);
+    // Said again, there is nothing left to change.
+    const again = await ask("answer_questions", { ...args, why, preview: true });
+    if (args.receipts) expect(again.error).toMatch(/not waiting for a payment any more/);
+    else expect(again.changed).toEqual({ months: [] });
+    return { answers: changed.answers, undo: () => ask("undo", { change_id }) };
+  };
+
+  it("a subscription: to_do has what it rests on, and yes, no and undo each show", async () => {
+    await now().import(["2026-08-03", "2026-09-03", "2026-10-03", "2026-11-03"].flatMap((d, i) => [line(`m${i}`, d, -10.99, { name: "Musicbox", category: "Other" }), line(`f${i}`, d, -20, { name: "Filmclub", category: "Other" })]));
+    await runStep(now().store, "recurring", { today: "2026-11-30" });
+    const { subscriptions_to_confirm: open } = await ask("to_do");
+    const of = (name: string) => open.find((s: any) => s.name === name);
+    expect(of("Musicbox")).toMatchObject({ amount: 10.99, category: "Other", account: "Everyday", last_charges: [{ date: "2026-11-03", price: 10.99 }, {}, {}, {}] });
+    const r = await answered({ subscriptions: [{ id: of("Musicbox").id, answer: "yes" }, { id: of("Filmclub").id, answer: "no" }] });
+    expect(r.answers).toHaveLength(2);
+    expect(r.answers).toContainEqual({ about: "subscription", id: of("Musicbox").id, name: "Musicbox", amount: 10.99, every: "month", was: null, now: "yes" });
+    expect(r.answers).toContainEqual(expect.objectContaining({ name: "Filmclub", was: null, now: "no" }));
+    expect((await r.undo()).changed.answers).toContainEqual(expect.objectContaining({ name: "Musicbox", was: "yes", now: null }));
+    expect((await ask("to_do")).subscriptions_to_confirm).toHaveLength(2);
+  });
+
+  it("a receipt says which payment it went to", async () => {
+    await now().receipts.save({ date: "2026-11-21", ledgerRow: null, items: [{ item: "Ride", price: 30, discount: false, subCategory: "Other" }], replace: false, store: "City Cabs", total: 30 } as any);
+    const [waiting] = (await ask("to_do")).receipts_without_payment;
+    expect(waiting.fits).toContainEqual(expect.objectContaining({ payment_id: id("Taxi"), same_amount: true }));
+    const r = await answered({ receipts: [{ receipt_id: waiting.id, payment_id: id("Taxi") }] });
+    expect(r.answers).toEqual([expect.objectContaining({ about: "receipt", name: "City Cabs", amount: 30, was: null })]);
+    expect(r.answers[0].now).toBeTruthy();
+  });
+
+  it("money with a person left for later", async () => {
+    const r = await answered({ money_with_people: [{ payment_ids: [id("Corner Foods")], was: "ask_later" }] });
+    expect(r.answers).toEqual([expect.objectContaining({ about: "money_with_person", name: "Corner Foods", was: null, now: "ask_later" })]);
   });
 });
 

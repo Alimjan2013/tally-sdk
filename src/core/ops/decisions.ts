@@ -5,7 +5,7 @@ import { bankText, isExpense, isSaving, merchantKey, paidToPerson, sameMerchantK
 import type { Kind } from "../types";
 import { isShopQuestion } from "../steps/model";
 import { restsOnDocument, undoOf } from "../undo";
-import { decisions, judge, thingInsert, thingUpdate, thingsOf, type Decision, type Ledger } from "../view";
+import { decisions, judge, thingInsert, thingUpdate, thingsOf, type Decision, type Ledger, type Loaded } from "../view";
 import { countedRows } from "../places/counted";
 import { joined, priceMoved } from "../subscriptions";
 import { merchantName } from "../steps/recurring";
@@ -39,19 +39,21 @@ export const priceChanged = (r: Recurring) => r.status === "active" && r.amountS
 const STATUS_ORDER = ["active", "dismissed", "suggested"];
 const SHOWN: Maker[] = ["history", "model", "receipt", "settle"];
 
+export function recurringOf(l: Pick<Loaded, "things">): Recurring[] {
+  return thingsOf(l, "merchant")
+    .filter((t) => t.data.recurring)
+    .map((t) => {
+      const r = t.data.recurring;
+      return { id: t.id, every: r.every ?? "month", merchant: t.key!, name: t.name, amount: Number(r.amount), amountSeen: r.amountSeen == null ? null : Number(r.amountSeen), category: r.category ?? null, lastDate: r.lastDate ?? null, nextDate: r.nextDate ?? null, hits: r.hits ?? 0, status: r.status ?? "suggested", ...(r.also?.length ? { also: r.also, wasName: r.wasName } : {}) };
+    })
+    .sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status) || b.amount - a.amount);
+}
+
 export function decisionOps(io: Ledger, listRules: () => Promise<MerchantRule[]>) {
   // ---------- recurring payments ----------
 
 
-  async function listRecurring(): Promise<Recurring[]> {
-    return thingsOf(await io.load(), "merchant")
-      .filter((t) => t.data.recurring)
-      .map((t) => {
-        const r = t.data.recurring;
-        return { id: t.id, every: r.every ?? "month", merchant: t.key!, name: t.name, amount: Number(r.amount), amountSeen: r.amountSeen == null ? null : Number(r.amountSeen), category: r.category ?? null, lastDate: r.lastDate ?? null, nextDate: r.nextDate ?? null, hits: r.hits ?? 0, status: r.status ?? "suggested", ...(r.also?.length ? { also: r.also, wasName: r.wasName } : {}) };
-      })
-      .sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status) || b.amount - a.amount);
-  }
+  const listRecurring = async (): Promise<Recurring[]> => recurringOf(await io.load());
 
   /** You confirmed or dismissed a monthly payment, or saw its new price. */
   async function setRecurring(id: string, change: { status?: Recurring["status"]; seen?: boolean }) {

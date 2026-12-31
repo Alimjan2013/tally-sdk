@@ -38,7 +38,7 @@ export type { PersonEntry, PersonMoney, PlaceAnswer, PlaceQuestion, PlacesView }
 export type { AutoDecision, Recurring, Suggestion } from "./core/ops/decisions";
 export type { HistoryChange, HistoryQuery, HistoryRow } from "./core/ops/history";
 export type { AiAccess, AiApp, AiChange } from "./core/db/ai-apps";
-export type { Effect } from "./core/together";
+export type { Answered, Effect } from "./core/together";
 export type { ScoredRow } from "./core/engine/receipt-match";
 export type { SavedReceipt } from "./core/receipts";
 export type { RuleItem, RuleList } from "./core/know";

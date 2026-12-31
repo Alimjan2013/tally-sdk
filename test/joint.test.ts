@@ -1,13 +1,15 @@
 /** The joint account fronts a cost for one of you, or one of you fronts a shared one: each counts once, for who it was. */
 import { describe, expect, it } from "vitest";
 import { createTally, memoryStore } from "../src/index";
+import { effectOf } from "../src/core/together";
 import type { ImportRow } from "../src/core/steps/import";
 
 const US = "Matti Meikalainen & Liisa Laine";
 type Line = [account: "Main" | "Joint", date: string, name: string, amount: number];
 
 async function household(...lines: Line[]) {
-  const tally = createTally({ store: memoryStore(), today: () => "2026-11-30" });
+  const store = memoryStore();
+  const tally = createTally({ store, today: () => "2026-11-30" });
   await tally.tell({
     accounts: [{ name: "Main" }, { name: "Joint", joint: true, share: 0.5 }],
     rules: [
@@ -24,11 +26,20 @@ async function household(...lines: Line[]) {
   const spent = async () => (await tally.report("2026-11"))!.spending;
   const row = async (name: string) => (await tally.rows.list()).find((r) => r.name === name)!;
   const owes = async () => (await tally.debts.balances()).find((b) => b.personId === partner)?.owes ?? 0;
-  return { tally, spent, row, owes, partner };
+  return { tally, store, spent, row, owes, partner };
 }
 const iPutIn = (day: string, amount: number): Line[] => [["Main", day, `To ${US}`, -amount], ["Joint", day, "From Matti Meikalainen", amount]];
 
 describe("a joint payment one of you put back", () => {
+  it("answered as usual, it moves no money and still shows as an answer", async () => {
+    const { tally, store } = await household(["Joint", "05", "Chair shop", -100], ...iPutIn("06", 100));
+    const [q] = await tally.joint.questions();
+    const before = await store.load();
+    await tally.joint.answer(q!.id, "shared");
+    const did = effectOf(before, await store.load(), "2026-11-30");
+    expect(did).toMatchObject({ payments: [], months: [], answers: [{ about: "joint_payment", name: "Chair shop", amount: -100, was: null, now: "shared" }] });
+  });
+
   it("is asked about: yours whole, or shared after all; undo asks again", async () => {
     const { tally, spent, row } = await household(["Joint", "05", "Chair shop", -100], ...iPutIn("06", 100));
     expect(await spent()).toBe(50);
