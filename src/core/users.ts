@@ -87,6 +87,13 @@ export async function userForLogin(root: Db, account: Account): Promise<string> 
   return out[3]![0].id;
 }
 
+/** The user an app that keeps its own list of accounts says this one works as (SignIn's `ledger`): made empty when it isn't there yet. */
+export async function openLedger(root: Db, ledger: string, account?: Pick<Account, "name" | "email">): Promise<string> {
+  const [known] = await root.query("select 1 from users where id = $1", [ledger]);
+  if (!known) await root.query("insert into users (id, kind, name) values ($1, 'person', $2) on conflict (id) do nothing", [ledger, account?.name?.trim() || account?.email?.split("@")[0] || ""]);
+  return ledger;
+}
+
 /**
  * Says whose data a sign-in opens: the operator's step, for data that was there before its sign-in. A sign-in that
  * already opens a tally with something in it is refused, so nobody's data ends up out of reach; an empty one is replaced.

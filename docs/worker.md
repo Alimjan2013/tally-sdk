@@ -31,7 +31,7 @@ export default createWorker({
 |---|---|
 | `DATABASE_URL` | Postgres. Required |
 | `API_TOKEN` | bearer token for scripts. A browser swaps it at `POST /api/session` for an HttpOnly cookie |
-| `NEON_AUTH_URL` | accounts, through Neon Auth |
+| `NEON_AUTH_URL` | accounts, through Neon Auth (or run your own: `signIn`, below) |
 | `PUBLIC_ORIGIN` | the server's own address, when it sits behind another one |
 | `AI_API_KEY` | the AI model: reading receipts, and the model step (what is sent: [guide](guide.md#the-loop)) |
 | `AI_MODEL`, `AI_BASE_URL` | which model, and whose: OpenAI, or any provider with an OpenAI-compatible API that takes photos and JSON schemas. Name the model when you set the address. `aiProvider(env)` gives the receiver's name for a privacy page |
@@ -75,6 +75,14 @@ const tally = createTally({ store: await openPostgres(db, id) });
 - `tokenSession(env, request)`: your route where a browser swaps the token for a cookie (POST) or ends it (DELETE).
 - `whoIsCalling(env, request)`: `{ by: "session", user }`, `{ by: "token" }` or `null`. Give `user` to `userForLogin`. Call it on the server for every page and every write. It takes `{ method, url, headers }` too, where a framework gives you only the headers. When a session comes with `renew`, put each of those values on your answer as a `Set-Cookie` header: they keep someone who uses the app signed in, and without them everyone signs in again after 7 days.
 
+**Accounts your app runs itself** (Better Auth on your own database, say): give `createWorker({ signIn: (env) => ({ … }) })`, or put `signIn` in the `env` above. It is one object, `SignIn` in `./auth`:
+
+- `session(request)`: the account signed in with these cookies, `{ user, ledger, renew }`, or `null`. `ledger` is the id (a uuid) of the user whose tally it opens, from your own database and never from something the caller can set; it is made when it isn't there yet. Leave it out and `userForLogin` decides.
+- `bearer(token)` and `issuer`, for an AI app (below): whom its token speaks for, and your OAuth server's address. Check in `bearer` that the token was made for `MCP_URL`.
+- `handle(request, path)`: answers `/api/auth/*`. A write from another origin is refused before it gets here.
+
+Throw `AuthUnavailable` when you can't tell who it is, so people get a 503 and stay signed in.
+
 A write sent from any other origin is refused, a sibling subdomain included. For that the server must know its own address: behind a proxy, and in Next.js, set `PUBLIC_ORIGIN: "https://money.example"`. The cookies are `Secure`, so outside `localhost` you need https.
 
 ## An AI that keeps your tally (MCP)
@@ -110,7 +118,7 @@ So a client can let the proposing tools run by themselves, as they only read, an
 A client brings a bearer token; the app's cookie is never enough.
 
 - `API_TOKEN`: for the first user's own scripts and clients.
-- An account's access token from Neon Auth's OAuth server. Turn that on in Neon Auth, set its MCP resource to exactly `MCP_URL`, and give it your sign-in and consent pages; they reach `/oauth2/continue`, `/oauth2/consent` and `/oauth2/public-client` through `proxyAuth`. A client finds the way there from `/.well-known/oauth-protected-resource/mcp`. An account must have opened your app once before it connects.
+- An account's access token from Neon Auth's OAuth server. Turn that on in Neon Auth, set its MCP resource to exactly `MCP_URL`, and give it your sign-in and consent pages; they reach `/oauth2/continue`, `/oauth2/consent` and `/oauth2/public-client` through `proxyAuth`. A client finds the way there from `/.well-known/oauth-protected-resource/mcp`. An account must have opened your app once before it connects. With accounts of your own it is `signIn`'s `bearer` and `issuer`.
 
 **What the AI's company gets to see.** People, shops, amounts, dates and notes, because the questions are about them. Card, account and phone numbers, emails and addresses are left out (a long number keeps its last four characters); this goes by their shape, so an unusual one can get through. Say so on your consent page.
 
