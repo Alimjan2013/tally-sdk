@@ -1,10 +1,12 @@
+import { decideBankRow } from "../src/core/rules";
+import { chargesOf } from "../src/core/subscriptions";
 import { chatReply } from "./helpers/openai";
 import { dbStore } from "../src/core/db/core";
 import { beforeEach, describe, expect, it } from "vitest";
 import { neonStore } from "../src/core/db/neon-store";
 import { aiAsker, decisionsRequest } from "../src/core/engine/engine";
 import { historyFor } from "../src/core/steps/model";
-import { findRecurring } from "../src/core/report";
+import { findRecurring, findRenamed } from "../src/core/report";
 import { findCandidates } from "../src/core/receipts";
 import { docWindow, merchantFit, pickRow, refFound, scoreRows } from "../src/core/engine/receipt-match";
 import type { Txn } from "../src/core/report";
@@ -86,6 +88,31 @@ describe("recurring payments", () => {
     expect(found[0]).toMatchObject({ amount: 10.99, nextDate: "2026-12-03", hits: 4 });
     // Stopped 3 months ago: not recurring any more.
     expect(findRecurring(rows, "2027-03-01")).toEqual([]);
+  });
+});
+
+describe("recurring payments the bank or the shop makes hard to see", () => {
+  const plan = (id: string, date: string, name: string, amount = -20, extra = {}) => txn(id, date, amount, name, { category: "Subscriptions", ...extra });
+
+  it("finds one plan beside a big purchase and a first bill twice as high, and leaves both out of its charges", () => {
+    const rows = [plan("a", "2026-08-11", "Telco", -19), plan("b", "2026-10-09", "Telco", -10), plan("p", "2026-11-05", "Telco", -900), plan("c", "2026-11-07", "Telco", -10), plan("d", "2026-12-12", "PTL*Telco Oyj / Mobile", -10)];
+    expect(findRecurring(rows, "2026-12-31").map((f) => [f.merchant, f.amount])).toEqual([["telco", 10]]);
+    expect(chargesOf(rows, "telco", 10).map((c) => c.id)).toEqual(["a", "b", "c"]);
+    expect(chargesOf([...rows, plan("s", "2026-07-11", "Telco", -1)], "telco", 10).map((c) => c.id)).toEqual(["a", "b", "c"]);
+    // Three visits at one price with many others between them are no plan.
+    expect(findRecurring([...rows, ...[1, 2, 3, 4].map((n) => plan(`x${n}`, `2026-09-0${n}`, "Telco", -30 - n * 9))], "2026-12-31")).toEqual([]);
+  });
+
+  it("guesses a new name only when date, price and category go on", () => {
+    const old = [plan("a", "2026-10-28", "Penbot"), plan("b", "2026-11-28", "Penbot")];
+    expect(findRenamed([...old, plan("c", "2026-12-27", "Inkworks* Penbot Sub")], "2026-12-31")).toMatchObject([{ merchant: "inkworks", was: "penbot", wasName: "Penbot", hits: 3, nextDate: "2027-01-27" }]);
+    const no = (...more: any[]) => expect(findRenamed([...old, ...more], "2026-12-31")).toEqual([]);
+    no(plan("c", "2026-12-27", "Inkworks", -25));
+    no(plan("c", "2026-12-10", "Inkworks"));
+    no(plan("c", "2026-12-27", "Inkworks", -20, { category: "Shopping" }));
+    no(plan("c", "2026-12-27", "Inkworks"), plan("d", "2026-12-28", "Penbot"));
+    // Two old names fit: which one is anyone's guess.
+    no(plan("c", "2026-12-27", "Inkworks"), plan("e", "2026-10-28", "Paperly"), plan("f", "2026-11-28", "Paperly"));
   });
 });
 
@@ -268,6 +295,48 @@ describe("engine on the Neon store", () => {
     await runStep(dbStore(store.db), "recurring", { today: "2026-11-30" });
     const [r] = await store.recurring.list();
     expect(r).toMatchObject({ merchant: "spotify", amount: 10.99, amountSeen: 10.99, status: "suggested", nextDate: "2026-12-03" });
+  });
+
+  it("your rule for a shop goes before a word list that knows it too", () => {
+    const know: any = { accounts: [{ name: "Everyday" }], people: {}, rules: [{ id: "r", when: {}, then: { kind: "Spend", category: "@merchant", review: "noCategory" } }], unpaired: [], categories: [["cloudly|streamly", "Subscriptions"]], savings: [], tags: { apart: [], everyday: [] }, currency: "EUR" };
+    const line = (name: string): any => ({ importId: name, account: "Everyday", date: "2026-12-01", name, amount: -5, amountHome: -5, currency: "EUR", fee: 0, bankType: "" });
+    const rules: any = [{ merchant: "cloudly", kind: "Spend", category: "Development", share: null }];
+    const of = (name: string) => (decideBankRow(line(name), know, rules) as any).row;
+    expect(of("Cloudly")).toMatchObject({ category: "Development", needsReview: false });
+    expect(of("Streamly")).toMatchObject({ category: "Subscriptions", needsReview: false });
+  });
+
+  it("asks once whether a new name is the same payment, and takes either answer back", async () => {
+    await store.import([["a", "2026-10-28", "Penbot"], ["b", "2026-11-28", "Penbot"], ["c", "2026-12-27", "Inkworks* Penbot Sub"]].map(([id, d, n]) => row(id!, d!, -20, n!, { category: "Subscriptions" })));
+    const run = (today = "2026-12-31") => runStep(dbStore(store.db), "recurring", { today });
+    await run();
+    await run();
+    const [r] = await store.recurring.list();
+    expect(r).toMatchObject({ merchant: "inkworks", name: "Penbot", also: ["penbot"], status: "suggested", hits: 3 });
+    expect((await store.recurring.summary("2026-12-31")).items).toMatchObject([{ name: "Penbot", charges: [{}, {}, {}], monthly: 20 }]);
+    await store.recurring.set(r!.id, { status: "dismissed" });
+    await run();
+    expect(await store.recurring.list()).toMatchObject([{ status: "dismissed" }]);
+    expect((await store.recurring.list())[0]!.also).toBeUndefined();
+    await store.recurring.set(r!.id, { status: "active" });
+    expect(await store.recurring.list()).toMatchObject([{ status: "active", also: ["penbot"] }]);
+    // The next charge counts on under the new name.
+    await store.import([row("d", "2027-01-27", -20, "Inkworks* Penbot Sub", { category: "Subscriptions" })]);
+    await run("2027-01-28");
+    expect(await store.recurring.list()).toMatchObject([{ status: "active", hits: 4, also: ["penbot"] }]);
+  });
+
+  it("follows a payment you mark yourself, keeps your word on it, and forgets it again", async () => {
+    await store.import([row("a", "2026-10-03", -30, "Odd Club", { category: "Health" }), row("b", "2026-11-20", -34, "Odd Club", { category: "Health" })]);
+    const [b] = await store.rows.list({ from: "2026-11-01", to: "2026-11-30" });
+    expect(await store.recurring.setFor(b!.id, { status: "active", every: "month" })).toEqual({ before: null });
+    await store.import([row("c", "2026-12-22", -36, "Odd Club", { category: "Health" })]);
+    await runStep(dbStore(store.db), "recurring", { today: "2026-12-31" });
+    expect(await store.recurring.list()).toMatchObject([{ merchant: "odd club", status: "active", amount: 36, lastDate: "2026-12-22" }]);
+    await store.categories.save("Health", { fixed: true });
+    expect(await store.recurring.summary("2026-12-31")).toMatchObject({ monthlyTotal: 36, subscriptions: { monthly: 0 }, fixedCosts: { monthly: 36 }, items: [{ fixed: true, charges: [{}, {}, {}] }], upcoming: [{ amount: 36 }, {}] });
+    expect(await store.recurring.setFor(b!.id, { status: null })).toEqual({ before: { status: "active", every: "month" } });
+    expect(await store.recurring.list()).toEqual([]);
   });
 
   it("records who decided: the rows' own decision ('import'), your rules in the pipeline ('rule')", async () => {

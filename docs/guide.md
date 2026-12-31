@@ -93,7 +93,7 @@ A **Move** is money that doesn't count as spending:
 | `"<account>"` | saving into an account you don't import: tell it as `{ name, kind: "savings", ledger: false }` |
 | `"person"` | to or from someone |
 
-**What you tell about a category**, with `categories.save(name, role)` or in `tell({ categories })`: `everyday` (never taken for a subscription), `apart` (its own line in reports) and `answer` (tally may file into it on its own as `gift`, `gift-in`, `refund`, `payback`, `move` or `other-spend`). Without an `answer`, tally asks you to pick; it never goes by a category's name.
+**What you tell about a category**, with `categories.save(name, role)` or in `tell({ categories })`: `everyday` (never taken for a subscription), `fixed` (repeats are listed as fixed costs, not subscriptions: rent), `apart` (its own line in reports) and `answer` (tally may file into it on its own as `gift`, `gift-in`, `refund`, `payback`, `move` or `other-spend`). Without an `answer`, tally asks you to pick; it never goes by a category's name.
 
 ## The monthly report
 
@@ -129,7 +129,7 @@ Balances, net worth and receipt prices use that day's ECB rate (frankfurter.dev)
 
 ## Subscriptions and monthly payments
 
-See [`examples/subscriptions.ts`](../examples/subscriptions.ts). `run()` finds payments to one merchant about a month apart, at least 3 months running, at about the same amount. `recurring.list()` gives each with its `nextDate` and `status`: `"suggested"` until you mark it `"active"` (a price change is then flagged) or `"dismissed"`.
+See [`examples/subscriptions.ts`](../examples/subscriptions.ts). `run()` finds payments to one merchant about a month apart, at least 3 months running, at about the same amount. `recurring.list()` gives each with its `nextDate` and `status`: `"suggested"` until you mark it `"active"` (a price change is then flagged) or `"dismissed"`. One it missed, mark yourself from any of its payments: `recurring.setFor(rowId, { status: "active", every: "month" })`. When the bank starts printing another name for one, it comes back as `"suggested"` with `also` (the old name) for you to confirm.
 
 Payments that come once a year (a domain, an insurance) are found too, from the second one on, when they are about a year apart and everything paid to that merchant is. `every` is `"month"` or `"year"`. In `recurring.summary()`, `charge` is what the next one costs you and `monthly` is that spread over the year, so the totals count both kinds. This needs more than a year of history.
 

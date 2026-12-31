@@ -1,11 +1,15 @@
 /** Your answers and the machine's: monthly payments, learned rules, undo, the Inbox's suggestions. */
 import type { Maker } from "../project";
 import { ruleFor, type MerchantRule } from "../merchant-rules";
-import { bankText, isSaving, merchantKey, paidToPerson, sameMerchantKey } from "../report";
+import { bankText, isExpense, isSaving, merchantKey, paidToPerson, sameMerchantKey } from "../report";
 import type { Kind } from "../types";
 import { isShopQuestion } from "../steps/model";
 import { restsOnDocument, undoOf } from "../undo";
-import { decisions, judge, thingUpdate, thingsOf, type Decision, type Ledger } from "../view";
+import { decisions, judge, thingInsert, thingUpdate, thingsOf, type Decision, type Ledger } from "../view";
+import { countedRows } from "../places/counted";
+import { joined, priceMoved } from "../subscriptions";
+import { merchantName } from "../steps/recurring";
+import { addMonth } from "../util";
 
 const RECURRING_STATUS = ["suggested", "active", "dismissed"] as const;
 
@@ -23,10 +27,14 @@ export interface Recurring {
   nextDate: string | null;
   hits: number;
   status: (typeof RECURRING_STATUS)[number];
+  /** Merchant keys the bank printed it under before; while "suggested" it is a guess to confirm. */
+  also?: string[];
+  /** The bank's text under the name before. */
+  wasName?: string;
 }
 
 /** An active payment whose amount changed since you last saw it. */
-export const priceChanged = (r: Recurring) => r.status === "active" && r.amountSeen != null && Math.abs(r.amount - r.amountSeen) > Math.max(0.1, r.amountSeen * 0.02);
+export const priceChanged = (r: Recurring) => r.status === "active" && r.amountSeen != null && priceMoved(r.amountSeen, r.amount);
 
 const STATUS_ORDER = ["active", "dismissed", "suggested"];
 const SHOWN: Maker[] = ["history", "model", "receipt", "settle"];
@@ -40,7 +48,7 @@ export function decisionOps(io: Ledger, listRules: () => Promise<MerchantRule[]>
       .filter((t) => t.data.recurring)
       .map((t) => {
         const r = t.data.recurring;
-        return { id: t.id, every: r.every ?? "month", merchant: t.key!, name: t.name, amount: Number(r.amount), amountSeen: r.amountSeen == null ? null : Number(r.amountSeen), category: r.category ?? null, lastDate: r.lastDate ?? null, nextDate: r.nextDate ?? null, hits: r.hits ?? 0, status: r.status ?? "suggested" };
+        return { id: t.id, every: r.every ?? "month", merchant: t.key!, name: t.name, amount: Number(r.amount), amountSeen: r.amountSeen == null ? null : Number(r.amountSeen), category: r.category ?? null, lastDate: r.lastDate ?? null, nextDate: r.nextDate ?? null, hits: r.hits ?? 0, status: r.status ?? "suggested", ...(r.also?.length ? { also: r.also, wasName: r.wasName } : {}) };
       })
       .sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status) || b.amount - a.amount);
   }
@@ -52,10 +60,43 @@ export function decisionOps(io: Ledger, listRules: () => Promise<MerchantRule[]>
     if (!t) throw new Error("No such payment.");
     const r = t.data.recurring;
     const recurring = { ...r, ...(change.status ? { status: change.status } : {}), ...(change.seen ? { amountSeen: r.amount } : {}) };
+    // "No" to a guessed new name says only that these two aren't one: the names part again, and taking it back joins them.
+    if (change.status === "dismissed" && r.status === "suggested" && r.also) { recurring.notSame = r.also; delete recurring.also; }
+    else if (change.status && change.status !== "dismissed" && r.notSame) { recurring.also = r.notSame; delete recurring.notSame; }
     await io.write([thingUpdate(id, { data: { ...t.data, recurring } })]);
     return { before: { status: r.status, amountSeen: r.amountSeen ?? null } };
   }
 
+
+  /** What you say about the payment a row belongs to, whether tally found it or not. `before` puts it back. */
+  async function setRecurringFor(rowId: string, change: { status: Recurring["status"] | null; every?: Recurring["every"] }) {
+    const l = await io.load();
+    const row = countedRows(l).find((r) => r.id === rowId);
+    if (!row) throw new Error("No such payment.");
+    if (!isExpense(row) || !row.amountHome) throw new Error("Only money you spent can be a repeating payment.");
+    const all = await listRecurring();
+    const merchant = merchantKey(joined(all, [row]).rows[0]!.bankName || bankText(row));
+    if (!merchant) throw new Error("This payment has no name to follow.");
+    const t = thingsOf(l, "merchant").find((x) => x.key === merchant);
+    const r = t?.data.recurring;
+    const before = r ? { status: r.status ?? "suggested", every: r.every ?? "month" } : null;
+    const { recurring: _r, ...rest } = t?.data ?? {};
+    if (change.status === null) {
+      if (t) await io.write([thingUpdate(t.id, { data: rest })]);
+      return { before };
+    }
+    const every = change.every ?? before?.every ?? "month";
+    const amount = Math.abs(row.amountHome!);
+    const recurring = {
+      ...(r ?? { amount, amountSeen: amount, category: row.category, firstDate: row.date, lastDate: row.date, nextDate: addMonth(row.date, every === "year" ? 12 : 1), hits: 1 }),
+      status: change.status,
+      every,
+      // Your word on how often it comes stands over what the detector makes of it.
+      ...(change.status === "active" ? { by: "you" } : {}),
+    };
+    await io.write([t ? thingUpdate(t.id, { data: { ...rest, recurring } }) : thingInsert({ type: "merchant", key: merchant, name: merchantName(bankText(row)), data: { recurring } })]);
+    return { before };
+  }
 
   // ---------- learning rules from your answers ----------
 
@@ -145,7 +186,7 @@ export function decisionOps(io: Ledger, listRules: () => Promise<MerchantRule[]>
     return out;
   }
 
-  return { listRecurring, setRecurring, learnRule, undoDecision, recentAuto, suggestionsFor };
+  return { listRecurring, setRecurring, setRecurringFor, learnRule, undoDecision, recentAuto, suggestionsFor };
 }
 
 type DecisionOps = ReturnType<typeof decisionOps>;

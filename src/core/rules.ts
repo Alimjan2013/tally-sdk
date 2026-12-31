@@ -54,15 +54,16 @@ export type RowDecision = { skip: true; reason: string } | { row: LedgerRow; sig
 
 /**
  * Your row rules first; when they leave the row open (needs review), your merchant rules settle it
- * ("From now on, Lidl is Groceries"). `sign` -1: money the bank shows coming in is, for you, money out.
+ * ("From now on, Lidl is Groceries"). A merchant rule also goes before the category your word lists give. `sign` -1: money the bank shows coming in is, for you, money out.
  */
 export function decideBankRow(r: RawRow, know: Know, merchant: MerchantRule[] = []): RowDecision {
   const dec = decideRow(r, know);
   if (dec.skip) return { skip: true, reason: dec.note ?? "Your rule says this row is not yours" };
   const row = classified(r, dec, know);
   const sign = dec.amount !== undefined && Math.sign(dec.amount) !== Math.sign(r.amount) ? -1 : 1;
-  const rule = row.needsReview ? ruleFor(row.name, merchant) : null;
+  const rule = row.needsReview || dec.guessed ? ruleFor(row.name, merchant) : null;
   if (!rule) return { row, sign };
+  if (!row.needsReview) return { sign, row: rule.kind === row.kind && rule.category ? { ...row, category: rule.category, share: rule.share ?? row.share, byRule: true } : row };
   return {
     sign,
     row: {

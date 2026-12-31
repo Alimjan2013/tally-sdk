@@ -54,6 +54,13 @@ describe("subscriptions", () => {
     expect(telco.nextDate).toBe("2026-12-19");
   });
 
+  it("reports a small rise of a price that never moved, not the wobble of a phone bill", () => {
+    const pay = (name: string, prices: number[]) => prices.map((p, i) => txn(`${name}${i}`, `2026-0${i + 4}-18`, -p, name));
+    const changes = (prices: number[]) => summarizeSubscriptions([rec("home", { amount: prices.at(-1)! })], pay("Home", prices), "2026-08-30").priceChanges.map((p) => [p.from, p.to]);
+    expect(changes([1400, 1400, 1400, 1425])).toEqual([[1400, 1425]]);
+    expect(changes([22, 22.28, 22, 22.45, 22.11])).toEqual([]);
+  });
+
   it("keeps price history and lists recent rises", () => {
     const g = s.items.find((x) => x.merchant === "google one")!;
     expect(g.priceChanges).toEqual([{ date: "2026-10-03", from: 4.99, to: 5.99 }]);

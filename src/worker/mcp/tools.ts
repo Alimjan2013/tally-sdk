@@ -265,7 +265,7 @@ export const READ_TOOLS: Tool[] = [
         money_with_people: places.questions.map((q) => ({ name: q.who, ...(q.card ? { is_a_card: true } : {}), unexplained: q.amount, from: q.from, to: q.to, payment_ids: q.ids })),
         joint_payments: inbox.joint,
         receipts_without_payment: inbox.documents.map((d) => ({ id: d.receiptId, date: d.date, shop: d.store, total: d.total, currency: d.currency, kind: d.kind, due: d.dueDate })),
-        subscriptions_to_confirm: inbox.recurring.map((r) => ({ id: r.id, name: r.name, amount: r.amount, every: r.every, price_changed: r.priceChanged })),
+        subscriptions_to_confirm: inbox.recurring.map((r) => ({ id: r.id, name: r.name, amount: r.amount, every: r.every, ...(r.also && r.status === "suggested" ? { seems_the_same_as: r.wasName } : {}), price_changed: r.priceChanged })),
         subscriptions_not_charged_yet: subscriptions.upcoming.filter((u) => u.date < today).map((u) => ({ name: u.name, expected: u.date, amount: u.amount })),
         bills_due_and_problems: alerts.map((a) => ({ title: a.title, text: a.text, since: a.firstSeen })),
       };
@@ -341,6 +341,8 @@ export const READ_TOOLS: Tool[] = [
         currency,
         a_month_in_all: s.monthlyTotal,
         a_year_in_all: s.yearlyTotal,
+        subscriptions_a_month: s.subscriptions.monthly,
+        fixed_costs_a_month: s.fixedCosts.monthly,
         next: s.upcoming.map((u) => ({ date: u.date, name: u.name, amount: u.amount, ...(u.date < today ? { late: true } : {}) })),
         subscriptions: s.items.map((i) => ({
           name: i.name,
@@ -349,6 +351,7 @@ export const READ_TOOLS: Tool[] = [
           price: i.price,
           category: i.category,
           account: i.account,
+          ...(i.fixed ? { fixed_cost: true } : {}),
           ...(i.status === "suggested" ? { not_confirmed_by_user: true } : {}),
           ...(i.quiet ? { gone_quiet_since: i.lastDate } : {}),
           last_charges: i.charges.slice(-4).reverse().map((c) => ({ id: c.id, date: c.date, price: c.price })),

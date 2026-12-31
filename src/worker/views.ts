@@ -8,12 +8,15 @@
 import { freshen, readView } from "../core/db/read-model";
 import type { NeonStore } from "../core/db/neon-store";
 import { balances } from "../core/debts";
+import { newNames } from "../core/subscriptions";
 import { priceChanged } from "../core/ops/decisions";
 
 const builders = {
   /** GET /api/inbox without its alerts (alerts live in their own table and are read fresh). */
   async inbox(store: NeonStore) {
     const [suggestions, joint, waiting, recurring, auto, know] = await Promise.all([store.decisions.suggestions(), store.joint.questions(), store.receipts.waiting(), store.recurring.list(), store.decisions.recent(), store.know()]);
+    // One the bank gave a new name is asked about once, under the new one.
+    const renamed = newNames(recurring);
     return {
       suggestions,
       joint,
@@ -29,7 +32,7 @@ const builders = {
         items: r.items.length,
         candidates: s,
       })),
-      recurring: recurring.filter((r) => r.status === "suggested" || priceChanged(r)).map((r) => ({ ...r, priceChanged: priceChanged(r) })),
+      recurring: recurring.filter((r) => !renamed.has(r.merchant)).filter((r) => r.status === "suggested" || priceChanged(r)).map((r) => ({ ...r, priceChanged: priceChanged(r) })),
       tracked: recurring.filter((r) => r.status === "active"),
       auto,
     };
