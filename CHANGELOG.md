@@ -1,5 +1,13 @@
 # @is-ali/tally-sdk
 
+## 0.30.0
+
+### Minor Changes
+
+- `MCP_LIMIT`: a limit on how often one user's AIs may call the MCP server. ([#78](https://github.com/Alimjan2013/tally-sdk/pull/78))
+- MCP: tools that change something only propose; `save_change` saves a proposal by its id. `preview` is gone. ([#78](https://github.com/Alimjan2013/tally-sdk/pull/78))
+- MCP answers give ids of eight characters instead of 36, and tools take either. ([#78](https://github.com/Alimjan2013/tally-sdk/pull/78))
+
 ## 0.29.0
 
 ### Minor Changes
