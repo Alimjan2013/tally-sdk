@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { dbStore } from "../../core/db/core";
 import { runStep } from "../../core/pipeline";
 import { addDays } from "../../core/util";
-import { MAX_TEXT, demoReceipt, findCandidates, IMAGE_TYPES, MAX_PHOTOS, readReceipt, validateSave, type ImageType, type Photo } from "../../core/receipts";
+import { MAX_TEXT, demoReceipt, findCandidates, IMAGE_TYPES, MAX_PHOTOS, readReceipt, validateSave, type ImageType, type Photo, type RowReceipt } from "../../core/receipts";
 import { parseSharedBy, fxRate, GUESSED_DAYS_BEFORE, itemsSum } from "../../core/steps/receipts";
 import { FILE_PATH, fileKeyOf, fileOwner, listFiles, trySaveFiles } from "../../core/files";
 import { HTTPException } from "hono/http-exception";
@@ -188,12 +188,14 @@ export function withLink<T extends { status: string; message: string; receiptId?
  */
 route(receiptsRoutes, "post", "/receipts/link", { ids: [] }, (c) => runStep(dbStore(st(c).db), "receipts", {}, !!c.req.query("dryRun")));
 
-route(receiptsRoutes, "get", "/transactions/:id/receipt", {}, async (c, _, id) => {
-  const r = await st(c).receipts.ofRow(id);
-  const bucket = c.env.BACKUPS;
+/** A receipt with the photos and documents it was read from. */
+async function withFiles(env: Env, r: RowReceipt) {
+  const bucket = env.BACKUPS;
   const files = bucket && r.fileKeys?.length ? (await Promise.all(r.fileKeys.map((k) => listFiles(bucket, k).catch(() => [])))).flat() : [];
   return { ...r, files: files.map((f) => ({ ...f, url: `/files/${f.key}` })) };
-});
+}
+
+route(receiptsRoutes, "get", "/transactions/:id/receipt", {}, async (c, _, id) => withFiles(c.env, await st(c).receipts.ofRow(id)));
 
 /** GET /api/files/documents/… -> one original receipt photo, PDF or email, only of your own receipts. */
 receiptsRoutes.get("/files/*", async (c) => {
@@ -241,3 +243,10 @@ route(
 
 /** GET /api/receipts/status -> whether receipt reading is set up (AI_API_KEY present). */
 receiptsRoutes.get("/receipts/status", (c) => c.json({ ready: c.get("demo") || !!aiKey(c.env) }));
+
+/** GET /api/receipts/:receiptId -> one saved receipt, also while it waits for its payment: its lines and its files. After /receipts/status, which it would match. */
+route(receiptsRoutes, "get", "/receipts/:receiptId", { ids: [] }, async (c) => {
+  const r = await st(c).receipts.get(c.req.param("receiptId") ?? "");
+  if (!r) throw new HTTPException(404, { message: "no receipt with that id (removed?)" });
+  return withFiles(c.env, r);
+});
