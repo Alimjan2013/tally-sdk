@@ -1,5 +1,15 @@
 # @is-ali/tally-sdk
 
+## 0.24.0
+
+### Minor Changes
+
+- Bank sync knows which of your accounts a transfer went to; an unknown one is asked about once instead of guessed. ([#65](https://github.com/Alimjan2013/tally-sdk/pull/65))
+
+### Patch Changes
+
+- An own transfer waits 4 days for its other side before it is filed to savings, and a move you set yourself stays. ([#63](https://github.com/Alimjan2013/tally-sdk/pull/63))
+
 ## 0.23.0
 
 ### Minor Changes
