@@ -16,14 +16,34 @@ const token = randomUUID();
 if (process.env.GITHUB_ACTIONS) console.log(`::add-mask::${token}`);
 const wrangler = (...args) => execFileSync("npx", ["wrangler", ...args], { cwd: here, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
 const deploy = (...args) => /https:\/\/\S+\.workers\.dev/.exec(wrangler("deploy", "--var", `TOKEN:${token}`, ...args))[0];
-/** The second deploy: objects at work may run on for half a minute instead of Cloudflare's five. */
-const config = JSON.parse(readFileSync(`${here}/wrangler.jsonc`, "utf8").replace(/^\s*\/\/.*$/gm, ""));
-config.durable_objects.code_update_strategy = { mode: "deferred", max_delay: 30 };
-writeFileSync(`${here}/upgrade.jsonc`, JSON.stringify(config));
+/** The later deploys: the same Worker with something changed. */
+function deployAs(change, ...args) {
+  const config = JSON.parse(readFileSync(`${here}/wrangler.jsonc`, "utf8").replace(/^\s*\/\/.*$/gm, ""));
+  change(config);
+  writeFileSync(`${here}/later.jsonc`, JSON.stringify(config));
+  try {
+    deploy("--config", "later.jsonc", ...args);
+  } finally {
+    rmSync(`${here}/later.jsonc`);
+  }
+}
+/** Objects at work may run on for half a minute instead of Cloudflare's five. */
+const upgraded = () => deployAs((c) => (c.durable_objects.code_update_strategy = { mode: "deferred", max_delay: 30 }), "--define", "UPGRADED:true");
+const now = (c) => (c.durable_objects.code_update_strategy = { mode: "immediate" });
+/** Until the new code answers. */
+async function until(what, seen) {
+  for (let i = 0; i < 40; i++) {
+    if (await seen().catch(() => false)) return;
+    await wait(1);
+  }
+  throw new Error(`${what} didn't come`);
+}
 const wait = (s) => new Promise((r) => setTimeout(r, s * 1000));
 const say = (what, o) => console.log(`RESULT ${what} ${JSON.stringify(o)}`);
 
 let base;
+/** The one file it makes. */
+let saved;
 async function call(path, method = "GET") {
   const started = performance.now();
   const res = await fetch(`${base}/${path}`, { method, headers: { authorization: `Bearer ${token}` } });
@@ -110,31 +130,70 @@ async function goingBack() {
 
 async function backup() {
   await call("a/fill?n=2500", "POST");
-  const saved = await call("a/backup", "POST");
-  const loaded = await call(`copy/operator/load?key=${saved.key}`);
+  const copy = await call("a/backup", "POST");
+  saved = copy.key;
+  const loaded = await call(`copy/operator/load?key=${saved}`);
   const [from, to] = [await call("a/report"), await call("copy/report")];
-  return { saveMs: saved.ms, loadMs: loaded.ms, rows: loaded.rows, same: from.rows === to.rows && from.spent === to.spent };
+  return { saveMs: copy.ms, loadMs: loaded.ms, rows: loaded.rows, same: from.rows === to.rows && from.spent === to.spent };
 }
 
 async function upgrade() {
   await call("b/fill?n=2500", "POST");
   const before = await call("b/operator/state");
   const instance = (await call("a/ping")).instance;
-  deploy("--define", "UPGRADED:true", "--config", "upgrade.jsonc");
+  upgraded();
   const at = Date.now();
   // "a" is kept busy the whole time; "b" isn't asked until later.
   let busy;
   while (!busy && Date.now() - at < 90_000) {
-    if ((await call("a/operator/state")).steps > before.steps) busy = Math.round((Date.now() - at) / 1000);
+    // The object is started anew while we ask, so an answer may fail.
+    if ((await call("a/operator/state").catch(() => before)).steps > before.steps) busy = Math.round((Date.now() - at) / 1000);
     else await wait(2);
   }
   const first = await call("b/report");
   const state = await call("b/operator/state");
+  const seen = { steps: [before.steps, state.steps], busyOneChangedAfterSeconds: busy, firstReportMs: first.ms, noted: state.beforeUpgrade.steps };
+  say("upgrade, before going back", seen);
   const back = await call(`b/operator/restore?to=${encodeURIComponent(state.beforeUpgrade.bookmark)}`);
   return {
-    steps: [before.steps, state.steps], busyOneChangedAfterSeconds: busy, restarted: (await call("a/ping")).instance !== instance,
-    firstReportMs: first.ms, noted: state.beforeUpgrade.steps, backToBefore: { ms: back.ms, rows: (await call("b/report")).rows, steps: (await call("b/operator/state")).steps },
+    restarted: (await call("a/ping")).instance !== instance, backToBefore: { ms: back.ms, rows: (await call("b/report")).rows, steps: (await call("b/operator/state")).steps },
   };
+}
+
+/** Older code that doesn't use the ledgers but still names their classes, and then the real code again: are they all there? */
+async function wayBack() {
+  const before = await call("b/report");
+  deployAs((c) => { c.main = "empty.ts"; delete c.triggers; now(c); });
+  await until("the older code", async () => (await call("")).older);
+  await wait(10);
+  upgraded();
+  await until("the real code", async () => (await call("b/report")).rows > 0);
+  const after = await call("b/report");
+  return { rows: [before.rows, after.rows], same: before.spent === after.spent };
+}
+
+/** All of tally (../app) under the same name: a bill of 2,500 lines, and how long the first page takes after a sleep. */
+async function wholeTally() {
+  deployAs((c) => { c.main = "../app/worker.ts"; delete c.triggers; now(c); });
+  await until("all of tally", async () => (await call("health")).ok);
+  const day = (i) => new Date(Date.UTC(2025, 0, 1) + Math.floor(i / 3.5) * 86_400_000).toISOString().slice(0, 10);
+  const lines = Array.from({ length: 2500 }, (_, i) => `Card Payment,Current,${day(i)} 10:00:00,${day(i)} 11:00:00,Shop ${i % 60},-${1 + (i % 40)}.50,0.00,EUR,COMPLETED,${i}.00`);
+  const bill = `Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance\n${lines.join("\n")}\n`;
+  const res = await timedFetch("import/revolut", { method: "POST", body: bill });
+  const page = "api/ledger?month=2026-06";
+  const warm = [];
+  for (let i = 0; i < 5; i++) warm.push((await timedFetch(page)).total);
+  const cold = [];
+  for (let i = 0; i < 2; i++) { await wait(20); cold.push((await timedFetch(page)).total); }
+  return { importMs: res.total, created: res.body.created, warmMs: warm, afterSleepMs: cold, emptyRequestMs: (await timedFetch("health")).total };
+}
+/** As it is seen from here, the way there and back in it. */
+async function timedFetch(path, init) {
+  const started = performance.now();
+  const res = await fetch(`${base}/${path}`, { ...init, headers: { authorization: `Bearer ${token}` } });
+  const body = await res.json();
+  if (!res.ok) throw new Error(`${path}: ${res.status} ${JSON.stringify(body).slice(0, 300)}`);
+  return { body, total: Math.round(performance.now() - started) };
 }
 
 // Outside the try: when there is a bucket of that name already, stop here and delete nothing.
@@ -151,9 +210,10 @@ try {
   await part("upgrade", upgrade);
   // A new cron can take a quarter of an hour to start, so not seen yet is no failure.
   await part("daily look", async () => ({ seen: (await call("watched/operator/state")).steps !== null }));
+  await part("way back", wayBack);
+  await part("all of tally", wholeTally);
 } finally {
-  rmSync(`${here}/upgrade.jsonc`);
   try { wrangler("delete", "--force"); } catch (e) { console.error(e.message); process.exitCode = 1; }
-  try { wrangler("r2", "object", "delete", `tally-trial/backups/a/${new Date().toISOString().slice(0, 10)}.ndjson`, "--remote"); } catch {}
+  if (saved) try { wrangler("r2", "object", "delete", `tally-trial/${saved}`, "--remote"); } catch (e) { console.error(e.message); }
   try { wrangler("r2", "bucket", "delete", "tally-trial"); } catch (e) { console.error(e.message); process.exitCode = 1; }
 }

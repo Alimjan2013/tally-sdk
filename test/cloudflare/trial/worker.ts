@@ -27,6 +27,9 @@ declare const UPGRADED: boolean | undefined;
 const LATER = ["create table later_idea (id text primary key)"];
 const schema: Schema = typeof UPGRADED !== "undefined" && UPGRADED ? [...LEDGER, LATER] : LEDGER;
 
+/** The trial calls its ledgers by a short name; each name is always the same made-up UUID. */
+export const idOf = (name: string) => `22222222-2222-4222-8222-${[...name].map((c) => c.charCodeAt(0).toString(16)).join("").slice(-12).padStart(12, "0")}`;
+
 const SHOPS = ["Corner shop", "Green grocer", "Bus company", "Cinema", "Bakery"];
 const CATEGORIES = ["Groceries", "Groceries", "Transport", "Going out", "Groceries"];
 
@@ -44,8 +47,8 @@ function made(n: number): Change[] {
 }
 
 function unit(id: string, platform: Platform): Unit {
-  // The tests every platform has to pass use UUIDs; the trial's own ledgers have names.
-  if (/^[0-9a-f-]{36}$/.test(id)) return contractUnit(id, platform);
+  // The tests every platform has to pass use ids of their own; the trial's ledgers have idOf's.
+  if (!id.startsWith("22222222-")) return contractUnit(id, platform);
   const { db, files, wakeAt } = platform;
   // Says which copy of the object answered, so a caller can tell that it was started anew.
   const instance = crypto.randomUUID();
@@ -107,12 +110,13 @@ export class Event extends tallyObject<TrialEnv>({ ...shared, schema: [...EVENT,
 
 /** /<ledger>/<what the ledger answers>, and /<ledger>/operator/<what an operator does>. */
 export default workerHandlers<TrialEnv>({
-  ledgers: async () => ["watched"],
+  ledgers: async () => [idOf("watched")],
   front: (env) => ({
     async fetch(req) {
       if (req.headers.get("authorization") !== `Bearer ${env.TOKEN}`) return new Response("Not signed in", { status: 401 });
       const url = new URL(req.url);
-      const [, id = "", ...rest] = url.pathname.split("/");
+      const [, name = "", ...rest] = url.pathname.split("/");
+      const id = idOf(name);
       const object = () => objectOf(env.LEDGERS, id, env.PLACE);
       // A Worker's clock stands still while it computes and moves on with each answer from outside: this is the object's time.
       const started = Date.now();
@@ -123,7 +127,7 @@ export default workerHandlers<TrialEnv>({
         return res.ok ? timed(await res.json()) : res;
       }
       const to = url.searchParams.get("to");
-      switch (rest[1]) {
+      try { switch (rest[1]) {
         case "state":
           return timed(await object().state());
         case "restore":
@@ -132,10 +136,16 @@ export default workerHandlers<TrialEnv>({
           const file = await shared.files(env).get(url.searchParams.get("key")!);
           return timed(await object().loadBackup(await new Response(file!.body).text(), { replace: url.searchParams.has("replace") }));
         }
+      } } catch (e) {
+        // Cloudflare's own error page doesn't say what it was.
+        return new Response(String((e as Error).stack), { status: 500 });
       }
       return new Response("Not found", { status: 404 });
     },
     mail: async ({ from }) => (from.startsWith("stranger") ? { forward: true } : { reply: `To: ${from}\r\n\r\nSaved` }),
-    watch: (ids) => Promise.all(ids.map((id) => shared.host(env).ledger(id).fetch(new Request("https://ledger/fill?n=1", { method: "POST" })))),
+    async watch(ids) {
+      await Promise.all(ids.map((id) => shared.host(env).ledger(id).fetch(new Request("https://ledger/fill?n=1", { method: "POST" }))));
+      return { failed: [] };
+    },
   }),
 });

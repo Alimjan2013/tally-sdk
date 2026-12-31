@@ -24,6 +24,8 @@ function placed(objects: Objects, place: Place | undefined) {
 /** The object itself, for what an operator does with it (restore, load a backup). */
 export const objectOf = (objects: Objects, id: string, place?: Place) => placed(objects, place).getByName(id);
 
+const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
 export function durableHost(ledgers: Objects, events: Objects, place?: Place): Host {
   const remote = (objects: Objects, id: string): Remote => ({
     async fetch(req) {
@@ -37,5 +39,10 @@ export function durableHost(ledgers: Objects, events: Objects, place?: Place): H
       }
     },
   });
-  return { ledger: (id) => remote(ledgers, id), event: (id) => remote(events, id) };
+  // In capitals it would be another, empty ledger.
+  const checked = (id: string) => {
+    if (!ID.test(id)) throw new Error(`The id of a ledger or an event is a UUID in small letters, not "${id}".`);
+    return id;
+  };
+  return { ledger: (id) => remote(ledgers, checked(id)), event: (id) => remote(events, checked(id)) };
 }

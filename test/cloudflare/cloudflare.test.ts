@@ -9,7 +9,7 @@ import { loadBackup, saveBackup } from "../../src/sqlite/backup";
 import { migrate } from "../../src/sqlite/migrate";
 import { EVENT, LEDGER } from "../../src/sqlite/schema";
 import { dbContract, filesContract, hostContract } from "../../src/testing";
-import worker, { type TrialEnv } from "./trial/worker";
+import worker, { idOf, type TrialEnv } from "./trial/worker";
 
 const env = bound as unknown as TrialEnv;
 const call = async (path: string, method = "GET"): Promise<any> => {
@@ -17,7 +17,7 @@ const call = async (path: string, method = "GET"): Promise<any> => {
   if (!res.ok) throw new Error(`${path}: ${res.status} ${await res.text()}`);
   return res.json();
 };
-const object = (id: string) => objectOf(env.LEDGERS, id, env.PLACE);
+const object = (id: string) => objectOf(env.LEDGERS, idOf(id), env.PLACE);
 const inside = <T>(id: string, run: (db: ReturnType<typeof durableDb>, state: DurableObjectState) => Promise<T>) =>
   runInDurableObject(object(id) as any, (_: unknown, state: DurableObjectState) => run(durableDb(state.storage), state));
 
@@ -78,7 +78,8 @@ describe("one object for each ledger", () => {
   it("asks again when an object restarted during a read, and never repeats a write", async () => {
     const tries: string[] = [];
     const flaky = { getByName: () => ({ fetch: async (r: Request) => { tries.push(r.method); if (tries.length % 2) throw Object.assign(new Error("reset"), { retryable: true }); return new Response("ok"); } }) } as any;
-    const ledger = durableHost(flaky, flaky).ledger("x");
+    const ledger = durableHost(flaky, flaky).ledger(idOf("x"));
+    expect(() => durableHost(flaky, flaky).ledger(idOf("x").replace("2", "A"))).toThrow(/small letters/);
     expect(await (await ledger.fetch(new Request("https://x/"))).text()).toBe("ok");
     await expect(ledger.fetch(new Request("https://x/", { method: "POST" }))).rejects.toThrow("reset");
     expect(tries).toEqual(["GET", "GET", "POST"]);
@@ -124,8 +125,10 @@ describe("backups", () => {
   it("come back in another object, row for row, and count the same", async () => {
     await call("from/fill?n=200", "POST");
     const { key } = await call("from/backup", "POST");
-    expect(key).toMatch(/^backups\/from\/\d{4}-\d\d-\d\d\.ndjson$/);
-    expect(await call(`to/operator/load?key=${key}`)).toMatchObject({ id: "from", rows: 200 + 800 + 1 });
+    expect(key).toMatch(/^backups\/[0-9a-f-]{36}\/\d{4}-\d\d-\d\d\.ndjson$/);
+    // `wrangler dev` keeps a table of its own beside ours.
+    await inside("to", (db) => db.query("create table __platform (n integer)"));
+    expect(await call(`to/operator/load?key=${key}`)).toMatchObject({ id: idOf("from"), rows: 200 + 800 + 1 });
     const rows = (id: string) => inside(id, async (db) => JSON.stringify([await db.query("select * from facts order by seq"), await db.query("select * from judgments order by seq"), await db.query("select * from ledger")]));
     expect(await rows("to")).toBe(await rows("from"));
     expect((await call("to/report")).spent).toBe((await call("from/report")).spent);
