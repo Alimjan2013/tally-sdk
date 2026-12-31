@@ -179,6 +179,12 @@ export function saveProposal(store: NeonStore, client: string, id: string, workO
   });
 }
 
+/** What became of a proposal: null while it waits to be saved, or when it is gone. */
+export async function savedAs(db: Db, client: string, id: string): Promise<{ change: string; undone: boolean } | null> {
+  const [r] = await db.query("select c.id::text, c.undone_at from ai_proposals p join ai_changes c on c.id = p.change_id where p.id = $1 and p.client = $2", [id, client]);
+  return r ? { change: r.id, undone: !!r.undone_at } : null;
+}
+
 /** Takes one change back, all of it. */
 export function undoAiChange(store: NeonStore, id: string): Promise<Effect> {
   return onLatest(async () => {

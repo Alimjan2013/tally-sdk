@@ -394,6 +394,14 @@ export const SAVE = {
   input: z.strictObject({ proposal_id: ID }),
 };
 
+/** For the card alone: the AI may have saved what the card still offers to save. */
+export const STATE = {
+  name: "proposal_state",
+  title: "Whether a proposal is saved",
+  description: "For the card: whether a proposal was saved or undone since. save_change and undo already say it.",
+  input: z.strictObject({ proposal_id: ID }),
+};
+
 export const UNDO = {
   name: "undo",
   title: "Undo a change",

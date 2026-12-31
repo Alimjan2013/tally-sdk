@@ -113,7 +113,7 @@ So a client can let the proposing tools run by themselves, as they only read, an
 
 **Ids are short here.** An answer gives the first eight characters of an id, and a tool takes those or the full one. The REST API keeps full ids.
 
-**A change can be a card in the chat.** Give `createWorker({ mcpChangeView })` one HTML file with its script and styles inside, and a client that knows [MCP Apps](https://modelcontextprotocol.io/extensions/apps/build) (Claude, ChatGPT) draws it for `change_payments`, `split_payments` and `answer_questions`. The page gets the tool's answer as `structuredContent` (`saved`, `proposal_id`, `currency`, `changed`); it saves with `save_change`, whose answer is alike with a `change_id`, and undoes with `undo`. It is a clearer way to say yes, not a lock: an app that may change things can also save without it.
+**A change can be a card in the chat.** Give `createWorker({ mcpChangeView })` one HTML file with its script and styles inside, and a client that knows [MCP Apps](https://modelcontextprotocol.io/extensions/apps/build) (Claude, ChatGPT) draws it for `change_payments`, `split_payments` and `answer_questions`. The page gets the tool's answer as `structuredContent` (`saved`, `proposal_id`, `currency`, `changed`); it saves with `save_change`, whose answer is alike with a `change_id`, and undoes with `undo`. The AI can save a proposal too, when its user says yes in words, so the page asks `proposal_state` (for the page only) what became of it. It is a clearer way to say yes, not a lock: an app that may change things can also save without it.
 
 A client brings a bearer token; the app's cookie is never enough.
 
