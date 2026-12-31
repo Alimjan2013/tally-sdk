@@ -1,0 +1,17 @@
+{
+  "name": "tally-app",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-01",
+  "durable_objects": {
+    "bindings": [
+      { "name": "LEDGERS", "class_name": "Ledger" },
+      { "name": "EVENTS", "class_name": "Event" }
+    ]
+  },
+  "exports": {
+    "Ledger": { "type": "durable-object", "storage": "sqlite" },
+    "Event": { "type": "durable-object", "storage": "sqlite" }
+  },
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "tally-files" }],
+  "triggers": { "crons": ["0 6 * * *"] }
+}

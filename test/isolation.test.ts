@@ -1,58 +1,89 @@
 /**
- * One user can't reach another's data through anything the Worker serves. The database's own rules are in
- * multi-user.test.ts; this is what lies outside them: whole-database backups, files, the bank callback and sign-ins.
+ * One person can't reach another's data through anything the server answers: every ledger and every shared event is a
+ * database of its own, and only the front says who is calling.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { testDb } from "./helpers/pglite";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEMO } from "../src/server/platform";
+import { signState } from "../src/server/bank-state";
+import { ledgerOf, memoryFiles, OWNER, testApp, cookieSignIn, type TestApp } from "./helpers/app";
+import { line } from "./helpers/rows";
 
-const h = vi.hoisted(() => ({ db: null as any }));
-vi.mock("../src/core/db/client", async (orig) => ({ ...(await orig<any>()), neonDb: () => h.db.root }));
-vi.mock("../src/worker/migrate", async (orig) => ({ ...(await orig<any>()), ensureSchema: async () => {} }));
-import { signState } from "../src/core/bank/sync";
-import { OWNER_ID } from "../src/core/db/client";
-import { findUser, linkLogin, userForLogin, userOfLogin } from "../src/core/users";
-import { openPostgres, updateSchema } from "../src/postgres";
-import { createWorker } from "../src/worker/entry";
-
-const { app } = createWorker();
-const objects = new Map<string, string>();
-const BACKUPS = {
-  put: async (k: string, v: any) => void objects.set(k, typeof v === "string" ? v : "photo"),
-  get: async (k: string) => (objects.has(k) ? { body: objects.get(k), httpMetadata: { contentType: "image/jpeg" } } : null),
-  head: async () => null,
-  list: async ({ prefix = "" }: { prefix?: string } = {}) => ({ truncated: false, objects: [...objects.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key, size: 1, uploaded: new Date() })) }),
-};
-const env = { DATABASE_URL: "postgres://x", API_TOKEN: "t", NEON_AUTH_URL: "https://auth.test", BACKUPS, EB_APP_ID: "app", EB_PRIVATE_KEY: "key" } as any;
 const token = { Authorization: "Bearer t" };
 const as = (who: string) => ({ cookie: `session=${who}` });
-const get = (path: string, headers: Record<string, string>) => app.request(`https://tally.test${path}`, { headers }, env);
-const post = (path: string, headers: Record<string, string>, body: unknown = {}) =>
-  app.request(`https://tally.test${path}`, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body) }, env);
+let app: TestApp;
+let files: ReturnType<typeof memoryFiles>;
+const get = (path: string, headers: Record<string, string> = {}) => app.request(path, { headers });
+const post = (path: string, headers: Record<string, string>, body: unknown = {}) => app.request(path, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body) });
 
-let bea = "";
 beforeEach(async () => {
-  objects.clear();
-  h.db = await testDb();
-  bea = await userForLogin(h.db.root, { id: "auth-bea", email: "bea@x.test" });
-  await linkLogin(h.db.root, "auth-owner", OWNER_ID);
-  // Neon Auth: the cookie "session=<name>" is <name>@x.test.
-  vi.stubGlobal("fetch", async (_url: string, init: any) => {
-    const name = /session=(\w+)/.exec(init?.headers?.cookie ?? "")?.[1];
-    return Response.json(name ? { user: { id: `auth-${name}`, email: `${name}@x.test` } } : null);
+  files = memoryFiles();
+  vi.stubGlobal("fetch", async () => Response.json(null, { status: 503 }));
+  app = await testApp({ files, settings: { EB_APP_ID: "app", EB_PRIVATE_KEY: "key" } });
+});
+afterEach(() => vi.unstubAllGlobals());
+
+describe("who is calling", () => {
+  it("is what the front found out, never what the request says", async () => {
+    const forged = encodeURIComponent(JSON.stringify({ by: "account", owner: true, email: null, name: null }));
+    for (const path of ["/api/me", "/api/ledger", "/api/backups", "/import/revolut", "/match"]) expect((await get(path, { "x-tally-caller": forged })).status, path).toBe(401);
+    expect(await (await get("/api/me", { ...as("bea"), "x-tally-caller": forged })).json()).toMatchObject({ email: "bea@x.test", owner: false });
+  });
+
+  it("a ledger or event asked without the front answers nothing", async () => {
+    await get("/api/me", as("bea"));
+    for (const unit of [app.unit("ledger", ledgerOf("bea")), app.unit("ledger", OWNER)]) expect((await unit.fetch(new Request("https://x.test/api/ledger", { headers: token }))).status).toBe(404);
+  });
+
+  it("what isn't a person reaches only its own path, and no path of theirs is open from outside", async () => {
+    for (const path of ["/event/changed", "/event/scan", "/mail", "/plan", "/owner/load"]) for (const who of [token, as("bea"), {}]) expect((await post(path, who as Record<string, string>)).status, path).toBe(404);
+    const { as: caller } = await import("../src/server/context");
+    const owner = app.unit("ledger", OWNER);
+    for (const by of [{ by: "link" }, { by: "app", client: "x" }, { by: "mail" }, { by: "watch" }, { by: "event", event: crypto.randomUUID() }] as const)
+      for (const path of ["/api/ledger", "/api/backups", "/match"]) expect((await owner.fetch(caller(by, new Request(`https://x.test${path}`)))).status, `${by.by} ${path}`).toBe(404);
+    // An event this ledger doesn't share asks nothing of it.
+    expect((await owner.fetch(caller({ by: "event", event: crypto.randomUUID() }, new Request("https://x.test/event/changed", { method: "POST" })))).status).toBe(404);
+  });
+
+  it("a made-up id in a link makes no database", async () => {
+    const id = crypto.randomUUID();
+    expect((await get("/share", { "x-share-token": `${id}.${"x".repeat(43)}` })).status).toBe(404);
+    expect((await get("/upload", { "x-upload-token": `${id}.${"x".repeat(43)}` })).status).toBe(404);
+    expect(await app.front.watch([id])).toEqual({ failed: [] });
+    for (const kind of ["event", "ledger"] as const) expect(await app.db(kind, id).query("select name from sqlite_master")).toEqual([]);
+  });
+
+  it("an account the app gives no ledger opens none", async () => {
+    const without = await testApp({ signIn: { session: async () => ({ user: { id: "n", email: "n@example.com", emailVerified: false } }) } });
+    expect((await without.request("/api/ledger", { headers: as("n") })).status).toBe(403);
+    // Nor does the token, when nobody said whose it is.
+    expect((await (await testApp({ owner: undefined, signIn: cookieSignIn })).request("/api/ledger", { headers: token })).status).toBe(403);
   });
 });
 
-describe("what spans every user is the API token's alone", () => {
-  it("no account can list, make or download a backup, or use /admin; the first user's own account neither", async () => {
-    expect((await post("/backup", token)).status).toBe(200);
-    const { files } = (await (await get("/backups", token)).json()) as any;
-    expect(files.map((f: any) => f.key.split("/")[2])).toContain("facts.csv");
-    expect((await get(`/backups/${files[0].key}`, token)).status).toBe(200);
-    for (const who of ["bea", "owner"]) {
-      for (const path of ["/backups", `/backups/${files[0].key}`, "/admin/users"]) expect((await get(path, as(who))).status, `${who} GET ${path}`).toBe(403);
-      for (const path of ["/backup", "/admin/users", "/admin/logins", "/admin/mirror-notion"]) expect((await post(path, as(who))).status, `${who} POST ${path}`).toBe(403);
-    }
-    expect((await get("/backups", {})).status).toBe(401);
+describe("two people", () => {
+  it("each have their own rows, also with the same bank row id, and the demo has neither", async () => {
+    await get("/api/me", as("bea"));
+    const day = new Date().toISOString().slice(0, 10);
+    await app.store().import([line("same-id", day, -10, { name: "Corner Foods" })]);
+    await app.store(ledgerOf("bea")).import([line("same-id", day, -20, { name: "Shoe Shop" })]);
+    const names = async (path: string, who: Record<string, string> = {}) => ((await (await get(path, who)).json()) as any).rows.map((r: any) => r.name);
+    expect(await names("/api/ledger", token)).toEqual(["Corner Foods"]);
+    expect(await names("/api/ledger", as("bea"))).toEqual(["Shoe Shop"]);
+    const demo = await names("/api/ledger?demo=1", as("bea"));
+    expect(demo.length).toBeGreaterThan(0);
+    expect(demo).not.toContain("Shoe Shop");
+    expect([...app.dbs.keys()].sort()).toEqual([`ledger ${DEMO}`, `ledger ${OWNER}`, `ledger ${ledgerOf("bea")}`].sort());
+  });
+
+  it("each have their own backups, and none without a sign-in", async () => {
+    for (const who of [token, as("bea")]) expect((await post("/api/backups", who)).status).toBe(200);
+    const list = async (who: Record<string, string>) => ((await (await get("/api/backups", who)).json()) as any).files.map((f: any) => f.key);
+    expect((await list(token)).every((k: string) => k.includes(OWNER))).toBe(true);
+    expect(await list(as("bea"))).toHaveLength(1);
+    expect((await list(as("bea")))[0]).toContain(ledgerOf("bea"));
+    expect((await get("/api/backups")).status).toBe(401);
+    // The demo keeps no files.
+    expect((await get("/api/backups?demo=1")).status).toBe(503);
   });
 });
 
@@ -60,19 +91,19 @@ describe("receipt photos", () => {
   const uuid = "0b8a5b2e-55d9-4f43-9a3c-7d7f1f6f9e10";
   const receipt = (fileKey: string) => ({ date: "2026-11-30", ledgerRow: null, items: [{ item: "Milk", price: 1.2, discount: false }], fileKey });
 
-  it("open only for the user they belong to, and can't be put on someone else's receipt to open them", async () => {
-    const key = `documents/${OWNER_ID}/2026-11-30/${uuid}`;
-    objects.set(`${key}/1.jpg`, "photo");
+  it("open only for the person they belong to, and can't be put on someone else's receipt to open them", async () => {
+    const key = `documents/${OWNER}/2026-11-30/${uuid}`;
+    await files.put(`${key}/1.jpg`, new ArrayBuffer(3), "image/jpeg");
     expect((await get(`/api/files/${key}/1.jpg`, token)).status).toBe(200);
     expect((await get(`/api/files/${key}/1.jpg`, as("bea"))).status).toBe(404);
     expect((await post("/api/receipts", as("bea"), receipt(key))).status).toBe(403);
     expect((await get(`/api/files/${key}/1.jpg`, as("bea"))).status).toBe(404);
   });
 
-  it("saved before the key said whose they are, they open for the user whose receipt has them", async () => {
+  it("saved before the key said whose they are, they open for the person whose receipt has them", async () => {
     const key = `documents/2026-11-30/${uuid}`;
-    objects.set(`${key}/1.jpg`, "photo");
-    await h.db.query("insert into facts (type, source, external_id, date, data) values ('document', 'web', 'd1', '2026-11-30', $1)", [JSON.stringify({ fileKey: key, items: [] })]);
+    await files.put(`${key}/1.jpg`, new ArrayBuffer(3), "image/jpeg");
+    await app.store().receipts.save({ date: "2026-11-30", items: [{ item: "Milk", price: 1.2 }], fileKey: key });
     expect((await get(`/api/files/${key}/1.jpg`, token)).status).toBe(200);
     expect((await get(`/api/files/${key}/1.jpg`, as("bea"))).status).toBe(404);
     expect((await post("/api/receipts", as("bea"), receipt(key))).status).toBe(403);
@@ -80,66 +111,35 @@ describe("receipt photos", () => {
 });
 
 describe("the bank's answer", () => {
-  const finish = async (headers: Record<string, string>, user?: string) => {
-    const state = await signState("t", { aspsp: "Bank", country: "FI", user });
+  const finish = async (headers: Record<string, string>, ledger: string) => {
+    const state = await signState("t", { aspsp: "Bank", country: "FI", ledger });
     const res = await get(`/bank/finish?code=c&state=${encodeURIComponent(state)}`, headers);
     return decodeURIComponent(res.headers.get("location")!);
   };
 
-  it("counts only for the signed-in user who asked for it", async () => {
+  it("counts only for the signed-in person who asked for it", async () => {
+    const bea = ledgerOf("bea");
     expect(await finish({}, bea)).toContain("sign in to tally");
     expect(await finish(as("owner"), bea)).toContain("another account");
-    expect(await finish(token, undefined)).toContain("another account"); // no user in it: nobody's, not the first user's
-    // The right user gets past the check, to the bank (which these keys can't reach).
+    // The right one gets past the check, to the bank (which these keys can't reach).
     expect(await finish(as("bea"), bea)).not.toMatch(/sign in|another account/);
   });
 
   it("the page the bank sends you to passes its answer on, and can't be made to say anything else", async () => {
-    const res = await get(`/bank/callback?code=c&state="><script>x</script>`, {});
-    const html = await res.text();
+    const html = await (await get(`/bank/callback?code=c&state="><script>x</script>`)).text();
     expect(html).toContain("0;url=/bank/finish?code=c&amp;state=");
     expect(html).not.toContain("<script>");
   });
 });
 
-describe("sign-ins", () => {
-  it("a linked sign-in opens its user's data whatever its email says", async () => {
-    expect((await post("/admin/logins", token, { login: "auth-second" })).status).toBe(400); // never the first user because someone left it out
-    expect((await post("/admin/logins", token, { login: "auth-second", user: OWNER_ID, email: "Second@x.test" })).status).toBe(200);
-    expect(await findUser(h.db.root, "second@x.test")).toBe(OWNER_ID); // the first user's other account, also for receipts mailed from it
-    expect(((await (await get("/api/me", as("second"))).json()) as any).owner).toBe(true);
-    await linkLogin(h.db.root, "auth-zed", bea);
-    expect(((await (await get("/api/me", as("zed"))).json()) as any).owner).toBe(false);
-  });
-
-  it("is never moved away from a tally that has something in it", async () => {
-    await linkLogin(h.db.root, "auth-bea", OWNER_ID); // Bea's was still empty
-    await h.db.query("insert into things (type, name) values ('person', 'Robin')");
-    await expect(linkLogin(h.db.root, "auth-bea", bea)).rejects.toThrow("already has a tally");
-    expect(await userOfLogin(h.db.root, "auth-bea")).toBe(OWNER_ID);
-    await expect(linkLogin(h.db.root, " ", bea)).rejects.toThrow("Which sign-in");
-  });
-
-  it("no user can read who signs in as whom", async () => {
-    await expect(h.db.query("select * from user_logins")).rejects.toThrow(/permission denied/);
-  });
-});
-
-it("openPostgres needs to know whose tally, once there is more than one person", async () => {
-  await updateSchema(h.db.root);
-  await expect(openPostgres(h.db.root)).rejects.toThrow("Whose tally?");
-  await openPostgres(h.db.root, bea);
-}, 30_000);
-
 it("an answer passes on the cookie that makes the session longer, also with nothing new or an error", async () => {
-  const etag = (await get("/api/ledger", as("bea"))).headers.get("etag")!;
-  vi.stubGlobal("fetch", async () => Response.json({ user: { id: "auth-bea", email: "bea@x.test" } }, { headers: { "set-cookie": "session_token=longer; Max-Age=604800; Path=/" } }));
+  const cookie = "session_token=longer; Max-Age=604800; Path=/; HttpOnly; Secure";
+  const longer = await testApp({ signIn: { session: async (req) => ({ ...(await cookieSignIn.session(req))!, renew: [cookie] }) } });
+  const etag = (await longer.request("/api/ledger", { headers: as("bea") })).headers.get("etag")!;
   const seen = [];
-  // Another cookie each time: one that was just asked about is not asked again.
   for (const [i, path] of ["/api/ledger", "/api/ledger", "/api/import/file/none"].entries()) {
-    const res = await get(path, { cookie: `session=bea; n=${i}`, ...(i === 1 ? { "if-none-match": etag } : {}) });
+    const res = await longer.request(path, { headers: { ...as("bea"), ...(i === 1 ? { "if-none-match": etag } : {}) } });
     seen.push([res.status, res.headers.getSetCookie()]);
   }
-  const cookie = ["session_token=longer; Max-Age=604800; Path=/; HttpOnly; Secure"];
-  expect(seen).toEqual([[200, cookie], [304, cookie], [404, cookie]]);
+  expect(seen).toEqual([[200, [cookie]], [304, [cookie]], [404, [cookie]]]);
 });

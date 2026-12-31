@@ -1,37 +1,37 @@
-import { PGlite } from "@electric-sql/pglite";
 import { describe, expect, it } from "vitest";
-import { pgliteDb } from "../src/core/db/client";
-import { applyMigrations } from "../src/core/db/migrate";
-import { neonStore } from "../src/core/db/neon-store";
-import { OWNER_ID } from "../src/core/users";
-import { line } from "./helpers/rows";
+import { migrate, stepsIn } from "../src/sqlite/migrate";
+import { EVENT, LEDGER } from "../src/sqlite/schema";
+import { openSqlite } from "../src/sqlite";
+import { emptyDb } from "./helpers/db";
 
-import { MIGRATIONS as files } from "../src/core/db/migrations";
-
-describe("applyMigrations", () => {
-  it("builds the schema from nothing, then does nothing the second time", async () => {
-    const pg = new PGlite();
-    const db = pgliteDb(pg);
-    const first = await applyMigrations(db, files);
-    expect(first).toEqual(Object.keys(files).sort());
-    // A new database knows nothing about anyone: no accounts, no rules.
-    expect((await db.query("select count(*)::int n from things"))[0].n).toBe(0);
-    expect(await applyMigrations(db, files)).toEqual([]);
+describe("migrate", () => {
+  it.each([["ledger", LEDGER], ["event", EVENT]] as const)("builds a %s from nothing, then does nothing the second time", async (_, schema) => {
+    const db = emptyDb();
+    expect(await stepsIn(db)).toBeNull();
+    await migrate(db, schema);
+    expect(await stepsIn(db)).toBe(schema.length);
+    const tables = async () => db.query("select name, sql from sqlite_master order by name");
+    const before = await tables();
+    await migrate(db, schema);
+    expect(await tables()).toEqual(before);
   });
 
-  it("makes a group an event without dates, with its payments and their amounts as they were", async () => {
-    const db = pgliteDb(new PGlite());
-    const before = Object.fromEntries(Object.entries(files).filter(([version]) => version < "0014"));
-    await applyMigrations(db, before);
-    await db.query(`select set_config('tally.user_id', '${OWNER_ID}', false)`);
-    const store = neonStore(db);
-    await store.import([line("buy", "2026-11-05", -1000, { category: "Gifts", share: 0.2 }), line("back", "2026-11-04", 800, { kind: "Move", to: "person", category: null } as never)]);
-    const [{ id }] = await db.query(`insert into things (type, name, data) values ('event', 'Phone', '{"kind": "group", "date": "2026-11-04", "notes": "x"}') returning id::text`);
-    await db.query(`insert into judgments (subject_type, subject_id, field, value, by) select 'fact', id::text, 'events', jsonb_build_array($1::text), 'you' from facts`, [id]);
-    const was = (await store.report("2026-11"))!;
-    expect(await applyMigrations(db, files)).toEqual(Object.keys(files).filter((version) => version >= "0014"));
-    const fresh = neonStore(db);
-    expect((await fresh.trips.list())[0]).toMatchObject({ id, name: "Phone", notes: "x", start: null, end: null, netCost: 200, suggested: [], rows: [{}, {}] });
-    expect(await fresh.report("2026-11")).toEqual(was);
+  it("a later version's step is added once, and what was there stays", async () => {
+    const db = emptyDb();
+    const store = await openSqlite(db);
+    await store.apply([{ op: "putThing", thing: { type: "person", name: "Robin" } }]);
+    await migrate(db, [...LEDGER, ["create table later_idea (id text primary key)"]]);
+    await migrate(db, [...LEDGER, ["create table later_idea (id text primary key)"]]);
+    expect((await store.load()).things.map((t) => t.name)).toEqual(["Robin"]);
+    expect(await stepsIn(db)).toBe(LEDGER.length + 1);
+  });
+
+  it("a step that fails changes nothing, and a database from a newer version is left alone", async () => {
+    const db = emptyDb();
+    await migrate(db, LEDGER);
+    await expect(migrate(db, [...LEDGER, ["create table half (id text)", "create table nonsense ("]])).rejects.toThrow();
+    expect(await db.query("select name from sqlite_master where name = 'half'")).toEqual([]);
+    await migrate(db, [...LEDGER, ["create table later_idea (id text primary key)"]]);
+    await expect(migrate(db, LEDGER)).rejects.toThrow(/newer/);
   });
 });

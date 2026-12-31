@@ -1,18 +1,17 @@
 /**
- * Weekly read-only copy of Neon in Notion (Neon is the data; Notion is only a mirror).
+ * Weekly read-only copy of tally in Notion (tally is the data; Notion is only a mirror).
  *
  * For each table (groups, transactions, receipt items, balances, rules):
- *   - a Neon row with a notion_id: its Notion page is updated where a field differs;
- *   - a Neon row without one: a Notion page is made (a ledger row first reuses an unclaimed
+ *   - a tally row with a notion_id: its Notion page is updated where a field differs;
+ *   - a tally row without one: a Notion page is made (a ledger row first reuses an unclaimed
  *     page with the same Import ID), and its id is saved back in notion_id;
- *   - removed items, archived snapshots and Notion pages no Neon row points at go to the trash.
+ *   - removed items, archived snapshots and Notion pages no tally row points at go to the trash.
  * Fields are compared with what Notion shows, so an unchanged row costs no write.
- * Writes stop at `maxWrites` (Worker subrequest limit); the next run carries on.
+ * Writes stop at `maxWrites` (a platform may limit the calls of one run); the next run carries on.
  */
-import type { Db } from "../../core/db/client";
-import { Changed, type Change, type Version } from "../../core/store";
+import { Changed, type Change, type Store, type Version } from "../../core/store";
 import type { Core } from "../../core/project";
-import { load, write as writeCore, type Loaded } from "../../core/db/core";
+import { viewOf, type Loaded } from "../../core/view";
 
 const API = "https://api.notion.com/v1";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -29,7 +28,7 @@ export interface MirrorEnv {
 
 export interface MirrorOptions {
   dryRun?: boolean;
-  /** Most writes in one run (Notion creates, updates, archives, and saving new page ids in Neon). */
+  /** Most writes in one run (Notion creates, updates, archives, and saving new page ids in tally). */
   maxWrites?: number;
   /** Pause between writes; Notion allows about 3 requests a second. */
   delayMs?: number;
@@ -40,7 +39,7 @@ type Val = string | number | boolean | null;
 interface Field {
   /** Value as Notion shows it now. */
   read: (page: any) => Val;
-  /** Value Neon has, as Notion can hold it: else it would differ again on every run. */
+  /** Value tally has, as Notion can hold it: else it would differ again on every run. */
   want: (row: any) => Val;
   /** Notion properties that set it. */
   write: (v: Val, row: any) => Record<string, unknown>;
@@ -51,7 +50,7 @@ interface Field {
 interface Table {
   key: "groups" | "transactions" | "receiptItems" | "balances" | "rules";
   databaseId?: string;
-  /** Neon rows (flat, Notion's field names); `gone` rows only send their page to the trash. */
+  /** The rows (flat, Notion's field names); `gone` rows only send their page to the trash. */
   rows: (l: Loaded) => any[];
   /** Saves a row's new Notion page id (none: the page is found again by `adoptKey`). */
   saveId?: (l: Loaded, row: any, id: string) => Change;
@@ -133,7 +132,7 @@ const pageShare = (pg: any) => (typeof pg.properties["Share"]?.number === "numbe
 /**
  * `changedData`: where a row's Notion page id is kept, in its fact's or thing's data (a mirror detail, not a
  * judgment). The changed data is kept here since the core was read, so the next id saved on the same fact or thing
- * keeps this one. The loaded core itself is never changed: it can be shared with other requests (core/db/core.ts).
+ * keeps this one. The loaded core itself is never changed: it can be shared with other requests (sqlite/store.ts).
  */
 function tables(env: MirrorEnv, changedData: Map<string, Record<string, any>>): Table[] {
   const txnFields: Field[] = [
@@ -308,7 +307,7 @@ export interface TableResult {
   errors: string[];
 }
 
-export async function mirrorToNotion(env: MirrorEnv, db: Db, opts: MirrorOptions = {}) {
+export async function mirrorToNotion(env: MirrorEnv, store: Store, opts: MirrorOptions = {}) {
   const dryRun = !!opts.dryRun;
   const maxWrites = opts.maxWrites ?? 700;
   const delay = opts.delayMs ?? 340;
@@ -355,7 +354,7 @@ export async function mirrorToNotion(env: MirrorEnv, db: Db, opts: MirrorOptions
     const note = (s: string) => r.examples.length < 15 && r.examples.push(s);
     try {
       const [schema, pages] = await Promise.all([call(`/databases/${t.databaseId}`, "GET"), allPages(t.databaseId)]);
-      let l = await load(db);
+      let l = viewOf(await store.load());
       let seen: Core | Version = l.core;
       changedData.clear();
       const rows = t.rows(l);
@@ -380,17 +379,17 @@ export async function mirrorToNotion(env: MirrorEnv, db: Db, opts: MirrorOptions
       const props = (row: any, only?: Field[]) => Object.assign({}, ...(only ?? fields).map((fl) => fl.write(fl.want(row), row)));
       const saveId = async (row: any, id: string) => {
         row.notion_id = id;
-        // Counts against the limit too: each Neon query is a Worker subrequest.
+        // Counts against the limit too.
         if (dryRun || !t.saveId) return;
         writes++;
         // Someone can change the ledger while pages are made: then the id goes into the data as it is now.
         for (let tries = 0; ; tries++)
           try {
-            seen = (await writeCore(db, [t.saveId(l, row, id)], seen)) as Version;
+            seen = (await store.apply([t.saveId(l, row, id)], seen)) as Version;
             return;
           } catch (e) {
             if (!(e instanceof Changed) || tries === 3) throw e;
-            l = await load(db);
+            l = viewOf(await store.load());
             seen = l.core;
             changedData.clear();
           }
@@ -461,7 +460,7 @@ export async function mirrorToNotion(env: MirrorEnv, db: Db, opts: MirrorOptions
         }
       }
 
-      // 3. Trash: removed rows, and pages no Neon row points at. Not when Neon looks empty (safety).
+      // 3. Trash: removed rows, and pages no tally row points at. Not when tally looks empty (safety).
       const wanted = new Set(rows.filter((x) => x.notion_id && !t.gone?.(x)).map((x) => String(x.notion_id).replace(/-/g, "")));
       const extra = [...byId.values()].filter((pg) => !pg.fresh && !wanted.has(pg.id.replace(/-/g, "")));
       if (extra.length && (rows.length === 0 || extra.length > Math.max(20, pages.length / 2))) {

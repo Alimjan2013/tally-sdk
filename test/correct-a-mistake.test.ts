@@ -1,8 +1,6 @@
 /** What an app needs to let someone correct a mistake: undo a change, read a split back, and set things up without guessing. */
 import { describe, expect, it } from "vitest";
-import { PGlite } from "@electric-sql/pglite";
 import { createTally, memoryStore } from "../src/index";
-import { openPostgres, pgliteDb } from "../src/postgres";
 import { csv, guessColumns } from "../src/sources/public";
 
 async function start(share = 1) {
@@ -215,21 +213,6 @@ it("a month that isn't one is refused; one with no rows is undefined", async () 
   await expect(tally.report("nov")).rejects.toThrow('"nov" is not a month');
   expect(await tally.report("2020-01")).toBeUndefined();
 });
-
-it("migrate: false only checks the schema", async () => {
-  const pg = new PGlite();
-  const db = pgliteDb(pg);
-  await expect(openPostgres(db, undefined, { migrate: false })).rejects.toThrow("no tally schema yet");
-  await openPostgres(db);
-  await openPostgres(db, undefined, { migrate: false });
-  // tally's own database still lists the migrations that 0000_schema replaced.
-  await pg.query("insert into schema_migrations (version) values ('0008_users'), ('0018_category_answers')");
-  await openPostgres(db, undefined, { migrate: false });
-  await pg.query("insert into schema_migrations (version) values ('0009_later'), ('9999_later')");
-  await expect(openPostgres(db, undefined, { migrate: false })).rejects.toThrow("newer than this tally-sdk (it has 0009_later, 9999_later)");
-  await pg.query("delete from schema_migrations where version = '0008_one_person_per_row'");
-  await expect(openPostgres(db, undefined, { migrate: false })).rejects.toThrow("older than this tally-sdk");
-}, 30_000);
 
 describe("guessColumns", () => {
   it("finds the columns, the date order and the decimal mark, ready for csv", () => {

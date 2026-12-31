@@ -1,17 +1,12 @@
 import { readFileSync } from "node:fs";
-import { dbStore } from "../src/core/db/core";
 import { describe, expect, it } from "vitest";
 import { createTally, memoryStore } from "../src/index";
-import { postgresStore } from "../src/core/db/postgres-store";
-import { openPostgres, pgliteDb } from "../src/postgres";
-import { PGlite } from "@electric-sql/pglite";
 import type { RawRow } from "../src/core/types";
 import { csv, parseRevolut, parseSPankki, parseWise } from "../src/sources/public";
-import { loadCore } from "../src/core/db/core-store";
-import { neonStore } from "../src/core/db/neon-store";
 import { runPipeline } from "../src/core/pipeline";
 import type { Core } from "../src/core/project";
-import { testDb } from "./helpers/pglite";
+import { openSqlite } from "../src/sqlite";
+import { emptyDb, storeOf, testDb } from "./helpers/db";
 
 const fixture = (f: string) => readFileSync(new URL(`./fixtures/${f}`, import.meta.url), "utf8");
 
@@ -67,21 +62,20 @@ describe("headless: a bank CSV to a monthly report, no database, no UI", () => {
     expect((await tally.run()).rules).toMatchObject({ decided: 1 });
   });
 
-  it("the same script on the Postgres store gives the same report", async () => {
+  it("the same script on the SQLite store gives the same report", async () => {
     const mem = createTally({ store: memoryStore() });
-    const pg = createTally({ store: postgresStore(await testDb({ empty: true })) });
-    for (const t of [mem, pg]) await tellAndImport(t), await t.run();
-    expect(await pg.report()).toEqual(await mem.report());
+    const kept = createTally({ store: storeOf(await testDb({ empty: true })).store });
+    for (const t of [mem, kept]) await tellAndImport(t), await t.run();
+    expect(await kept.report()).toEqual(await mem.report());
   });
 
-  it("openPostgres makes the schema and opens a store in one call, again on every start", async () => {
-    const pg = new PGlite();
-    const tally = createTally({ store: await openPostgres(pgliteDb(pg)) });
+  it("openSqlite makes the tables and opens a store in one call, again on every start", async () => {
+    const db = emptyDb();
+    const tally = createTally({ store: await openSqlite(db) });
     await tellAndImport(tally);
     await tally.run();
-    const again = createTally({ store: await openPostgres(pgliteDb(pg)) });
+    const again = createTally({ store: await openSqlite(db) });
     expect(await again.report()).toEqual(await tally.report());
-    await pg.close();
   });
 });
 
@@ -123,7 +117,7 @@ describe("headless: what a first-time user gets wrong is said, not swallowed", (
   });
 });
 
-describe("headless steps decide exactly what the Worker's pipeline decides", () => {
+describe("headless steps decide exactly what the server's pipeline decides", () => {
   /** Each bank line's decided fields, keyed by import id (fact ids are random per store). */
   const decided = (core: Core, rows: Awaited<ReturnType<ReturnType<typeof createTally>["rows"]["list"]>>) => {
     const ext = new Map(core.facts.map((f) => [f.id, f.externalId]));
@@ -133,15 +127,15 @@ describe("headless steps decide exactly what the Worker's pipeline decides", () 
   /** The same lines through both, on the test household's rules: every decided field must agree. */
   const agree = async (lines: RawRow[], accounts: string[] = []) => {
     const TODAY = "2026-11-30";
-    // The Worker's way: importRows, then the pipeline, on Postgres.
+    // The server's way: import, then the pipeline, on SQLite.
     const db = await testDb();
-    if (accounts.length) await neonStore(db).tell({ accounts: accounts.map((name) => ({ name })) });
-    const seed = await loadCore(db);
-    await neonStore(db).import(lines);
+    if (accounts.length) await storeOf(db).tell({ accounts: accounts.map((name) => ({ name })) });
+    const seed = await storeOf(db).store.load();
+    await storeOf(db).import(lines);
     // run() matches transfers from the oldest line just imported (older than its usual 60 days here): the same span.
-    const from = (await loadCore(db)).facts.map((f) => f.date).sort()[0];
-    await runPipeline(dbStore(db), { today: TODAY, from });
-    const viaWorker = await loadCore(db);
+    const from = (await storeOf(db).store.load()).facts.map((f) => f.date).sort()[0];
+    await runPipeline(storeOf(db).store, { today: TODAY, from });
+    const viaServer = await storeOf(db).store.load();
 
     // The headless way, from the same told things, in memory.
     const tally = createTally({ store: memoryStore({ things: seed.things }), today: () => TODAY });
@@ -150,9 +144,9 @@ describe("headless steps decide exactly what the Worker's pipeline decides", () 
     const viaTally = await tally.store.load();
 
     const rows = await tally.rows.list();
-    const workerRows = await createTally({ store: memoryStore(viaWorker) }).rows.list();
+    const serverRows = await createTally({ store: memoryStore(viaServer) }).rows.list();
     expect(rows).toHaveLength(lines.length);
-    expect(decided(viaTally, rows)).toEqual(decided(viaWorker, workerRows));
+    expect(decided(viaTally, rows)).toEqual(decided(viaServer, serverRows));
     return rows;
   };
 

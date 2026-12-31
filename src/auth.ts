@@ -1,8 +1,8 @@
 /**
  * @is-ali/tally-sdk/auth: optional sign-in for an app built on the SDK. It only needs the web's own Request, Response,
- * fetch and crypto, so it runs in any framework (Hono, Next.js, plain Bun) and never touches your data. The Worker
- * uses this same file. It says who someone is; userForLogin (from ./postgres) says whose data that opens, for these
- * accounts and for any other sign-in you use instead.
+ * fetch and crypto, so it runs in any framework (Hono, Next.js, plain Bun) and never touches your data. The server's
+ * front (../server) uses this same file. It says who someone is; which ledger that opens is your app's to say: keep it
+ * with the account in your own database, or work it out from the account's id with ledgerIdFor.
  *
  * Account sign-in goes through Neon Auth (Better Auth), configured by NEON_AUTH_URL. The browser talks to your own
  * domain and `proxyAuth` passes those requests on, so the session cookie belongs to your domain (no third-party
@@ -13,9 +13,42 @@
  *     so the token itself never sits where page scripts can read it.
  * Without NEON_AUTH_URL the API token (header or token session) is the only way in.
  *
+ * Running your own accounts instead (Better Auth in your app, say)? Give `signIn` (see SignIn) and Neon Auth isn't used.
+ *
  * Cookies alone never let in a write from another origin (see crossOriginWrite): a sibling subdomain counts as the
  * same "site" for SameSite, so SameSite by itself doesn't stop it.
  */
+/**
+ * Who runs the accounts, when it isn't Neon Auth: your own sign-in, in the same app. Pass it to createFront, or put it
+ * in the `env` you give whoIsCalling. The API token, token sessions and the check for writes from other origins stay
+ * the SDK's work and come first. Throw `AuthUnavailable` where you can't tell who someone is: they get a 503 and stay
+ * signed in. Null means nobody.
+ */
+export interface SignIn {
+  /** The account signed in with this request's cookies. */
+  session(req: Caller): Promise<Session | null>;
+  /**
+   * The account and the app an AI's bearer token speaks for (MCP). Check here that the token was made for this MCP
+   * address, not only that it is yours: a token for something else gets null.
+   */
+  bearer?(token: string): Promise<{ id: string; client: string; ledger?: string } | null>;
+  /** The OAuth server an AI app is sent to. Without it (and `bearer`) only the API token opens /mcp. */
+  issuer?: string;
+  /** Answers /api/auth/*; `path` is what comes after it ("/sign-in/email"). A write from another origin never gets here. */
+  handle?(req: Request, path: string): Promise<Response>;
+}
+
+export interface Session {
+  user: SessionUser;
+  /**
+   * The ledger this account opens: a lower-case uuid, made on first use. Take it from your own database, or from the
+   * account's id with ledgerIdFor; never from something the caller can set, such as an email nobody checked. The
+   * server's front lets an account without one in nowhere.
+   */
+  ledger?: string;
+  /** Set-Cookie values to put on the answer. */
+  renew?: string[];
+}
 
 export interface AuthEnv {
   /** Bearer token for scripts. Leave it out and only accounts get in. */
@@ -27,13 +60,15 @@ export interface AuthEnv {
    * (behind a proxy, or Next.js), or their own writes look like another site's. Default: the request's own origin.
    */
   PUBLIC_ORIGIN?: string;
+  /** Your own accounts, in place of Neon Auth. */
+  signIn?: SignIn;
 }
 
 /** What is read from a request: a Request, or these three put together where a framework only hands you the headers. */
 export type Caller = Pick<Request, "method" | "url" | "headers">;
 
 export interface SessionUser {
-  /** The account's id: what decides whose data it opens (userForLogin). */
+  /** The account's id: what decides whose data it opens. */
   id: string;
   /** Only to show, unless emailVerified: anyone can sign up with an address that isn't theirs. */
   email: string;
@@ -41,8 +76,23 @@ export interface SessionUser {
   name?: string;
 }
 
-/** Account sign-in is on once Neon Auth is set (until then: the API token only). */
-export const authEnabled = (env: AuthEnv) => !!env.NEON_AUTH_URL;
+/** Account sign-in is on once Neon Auth or your own `signIn` is set (until then: the API token only). */
+export const authEnabled = (env: AuthEnv) => !!signInOf(env);
+
+/** The accounts of this app: its own, or Neon Auth's, or none. */
+export const signInOf = (env: AuthEnv): SignIn | null => env.signIn ?? (env.NEON_AUTH_URL ? neonAuth(env) : null);
+
+/** Neon Auth as a SignIn: what you get with NEON_AUTH_URL. It names no ledger: wrap `session` to add yours. */
+export function neonAuth(env: AuthEnv, f: typeof fetch = fetch): SignIn {
+  return {
+    issuer: env.NEON_AUTH_URL?.replace(/\/$/, ""),
+    async session(req) {
+      const { user, renew } = await askSession(env, req.headers.get("cookie"), f);
+      return user && { user, renew };
+    },
+    handle: (req, path) => proxyAuth(env, req, path, f),
+  };
+}
 
 /**
  * Constant-time compare, so the token can't be guessed byte by byte. Both sides are hashed first (same length,
@@ -57,6 +107,19 @@ export async function sameSecret(a: string, b: string): Promise<boolean> {
   let diff = 0;
   for (let i = 0; i < x.length; i++) diff |= x[i]! ^ y[i]!;
   return diff === 0;
+}
+
+/**
+ * A ledger id worked out from an account's id: always the same one, so there is no list to keep. `app` is a word of your
+ * own: two apps with the same accounts get ledgers of their own.
+ */
+export async function ledgerIdFor(app: string, account: string): Promise<string> {
+  if (!account.trim()) throw new Error("ledgerIdFor needs the account's id.");
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${app}:${account}`))).slice(0, 16);
+  // Marked as a name-based uuid (RFC 9562, version 8).
+  hash[6] = (hash[6]! & 0x0f) | 0x80;
+  hash[8] = (hash[8]! & 0x3f) | 0x80;
+  return [...hash].map((b) => b.toString(16).padStart(2, "0")).join("").replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
 }
 
 const SESSION_TTL = 60_000;
@@ -93,7 +156,7 @@ async function askSession(env: AuthEnv, cookie: string | null, f: typeof fetch):
  * `renew`: Set-Cookie values to put on your answer, when there are any. Without them the browser's cookie keeps its
  * first end date, and people have to sign in again every week however often they open the app.
  */
-export type Who = { by: "token" } | { by: "session"; user: SessionUser; renew?: string[] } | null;
+export type Who = { by: "token" } | ({ by: "session" } & Session) | null;
 
 /** The token session's cookie. __Host-: only this exact host, Secure, Path=/ (a subdomain can't set or read it). */
 export const TOKEN_COOKIE = "__Host-tally-session";
@@ -179,8 +242,18 @@ export async function whoIsCalling(env: AuthEnv, req: Caller, f: typeof fetch = 
   // Everything below is a cookie, which the browser adds on its own: never for another origin's writes.
   if (crossOriginWrite(req, env)) return null;
   if (await hasTokenSession(env, req)) return { by: "token" };
-  const { user, renew } = await askSession(env, req.headers.get("cookie"), f);
-  return user && { by: "session", user, ...(renew.length && { renew }) };
+  const signedIn = await (env.signIn ?? neonAuth(env, f)).session(req);
+  if (!signedIn) return null;
+  const { user, ledger, renew } = signedIn;
+  return { by: "session", user, ...(ledger && { ledger }), ...(renew?.length && { renew }) };
+}
+
+/** Your auth route: hands <route>/<path> to whoever runs the accounts. A write from another origin is refused first, whatever the path. */
+export async function answerAuth(env: AuthEnv, req: Request, path: string): Promise<Response> {
+  const signIn = signInOf(env);
+  if (!signIn?.handle) return Response.json({ error: "Sign-in is not set up (no NEON_AUTH_URL)." }, { status: 404 });
+  if (crossOriginWrite(req, env)) return Response.json({ error: "Wrong origin" }, { status: 403 });
+  return signIn.handle(req, path);
 }
 
 /** Better Auth paths a sign-in page uses. Anything else is refused, signing up included: accounts are made in Neon Auth. */

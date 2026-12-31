@@ -1,18 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 import { PIPELINE } from "../src/core/pipeline";
-import { neonStore } from "../src/core/db/neon-store";
-import { classifyRows, ingest, ingestRows, linkImported } from "../src/core/ingest";
+import { classifyRows } from "../src/core/importer";
+import { ingest, ingestRows, linkImported } from "../src/server/bank-rows";
 import { NOBODY, type Know } from "../src/core/rule-engine";
 import type { MerchantRule } from "../src/core/merchant-rules";
 import { tellTally } from "./helpers/know";
 import type { RawRow } from "../src/core/types";
-import { testDb } from "./helpers/pglite";
+import { storeOf, testDb } from "./helpers/db";
 
 const household = { me: ["Robin Example"], partner: ["Partner Example"] };
 const newStore = async () => {
   const db = await testDb({ empty: true });
-  await tellTally(db, household);
-  return neonStore(db, { fetch: noFetch });
+  await tellTally(storeOf(db), household);
+  return storeOf(db, { fetch: noFetch });
 };
 const raw = (importId: string, date: string, name: string, amount: number, account = "Everyday", bankType = "Card Payment"): RawRow =>
   ({ importId, account, date, name, amount, currency: "EUR", amountHome: amount, fee: 0, bankType }) as RawRow;
@@ -66,8 +66,8 @@ describe("one ingest path", () => {
 
   it("a line your rules say is not yours is kept as a fact but is no row, and is not decided again", async () => {
     const db = await testDb({ empty: true });
-    await tellTally(db, { ...household, kitty: { account: "Everyday", pocket: "Kitty" } });
-    const store = neonStore(db, { fetch: noFetch });
+    await tellTally(storeOf(db), { ...household, kitty: { account: "Everyday", pocket: "Kitty" } });
+    const store = storeOf(db, { fetch: noFetch });
     const pocket = { ...raw("p", "2026-11-05", "Lidl", -12), notes: "Everyday Kitty" } as RawRow;
     await ingest({ store }, [pocket, raw("q", "2026-11-05", "Greengrocer", -3)]);
     expect((await store.rows.list({ from: "2026-11-01", to: "2026-11-30" })).map((t) => t.name)).toEqual(["Greengrocer"]);

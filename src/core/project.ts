@@ -4,7 +4,7 @@
  *   judgments  decisions about a subject (a fact, a merchant, a person), with who made them;
  *   things     named things: accounts, people, events, categories, merchants.
  * `project` turns them into the rows, debts, balances and documents the rest of tally already works with,
- * so reports, net worth and the screens don't change. It is pure: the Worker and the browser can both run it.
+ * so reports, net worth and the screens don't change. It is pure: a server and a browser can both run it.
  *
  * Which judgment decides: the newest one that is neither proposed (an Inbox suggestion) nor undone. That is
  * "the last write wins", the same as the old columns; who beats whom comes later as its own change.

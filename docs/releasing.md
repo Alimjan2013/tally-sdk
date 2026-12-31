@@ -17,12 +17,15 @@ Pick the bump and write **one line, at most 120 characters** (a test checks): wh
 
 It lands as a Markdown file in `.changeset/`. For a change nobody outside notices, `bunx changeset --empty`.
 
-| Bump, while the version is 0.x | When |
+| Bump | When |
 |---|---|
 | patch | A fix. No app has to change anything. |
-| minor | Something new, or something that breaks. Start a breaking line with "Breaking:"; what to do about it goes in the pull request. |
+| minor | Something new. What was there works as before. |
+| major | An app may have to change something. The line starts with "Breaking:", and [upgrading](upgrading.md) says what to do. |
 
-Two things always get a line: a change to the database (a migration runs when the app opens it, and going back to an older version doesn't undo it), and totals that change for data that is already there.
+What counts as breaking: a name, an option or a route from the README or `docs/` that is gone or works differently; a table changed other than by adding to it; an answer that means something else under the same name. Files not named in `package.json`'s `exports` are internal.
+
+Two things always get a line: a change to the database (a step runs when the app opens it, and going back to an older version doesn't undo it), and totals that change for data that is already there.
 
 The text is public, so no real names, amounts or accounts (`test/no-real-data.test.ts` reads it too).
 
@@ -38,3 +41,7 @@ There is no calendar: merge the Release pull request when an app needs what is i
 The workflow can open the pull request only when "Allow GitHub Actions to create and approve pull requests" is on (Settings, Actions, General). Without it, `bunx changeset version` in an ordinary pull request does the same.
 
 A released version is never changed or moved. A mistake gets a new patch.
+
+## A version to try first
+
+For a big change, `bunx changeset pre enter next` makes the Release pull request count `X.0.0-next.0`, `-next.1` and so on. GitHub marks those as pre-releases, and an app gets one only by naming its tag. When it has proved itself, `bunx changeset pre exit` makes the next one `X.0.0`, with every line since the last full version.

@@ -1,34 +1,14 @@
 /**
- * Receipts by email. Forward an invoice, booking or receipt to tally's address (Cloudflare Email
- * Routing sends it to this Worker): its text, photos and PDFs are read as one payment document,
+ * Receipts by email. Forward an invoice, booking or receipt to tally's address: its text, photos and PDFs are read as one payment document,
  * saved, and linked to the bank row like a photo from the Shortcut.
  */
 import PostalMime from "postal-mime";
 import { IMAGE_TYPES, MAX_PHOTOS, type DocInput, type ImageType, type Pdf, type Photo } from "./receipts";
 
-export interface EmailEnv {
-  /** The first user's own addresses, comma-separated: receipts from them are theirs. Anyone else sends from their account's verified address. */
-  RECEIPT_SENDERS?: string;
-}
-
 const MAX_ATTACHMENT = 10 * 1024 * 1024;
-
-export const senders = (env: EmailEnv) =>
-  (env.RECEIPT_SENDERS ?? "")
-    .split(",")
-    .map((e) => e.trim().toLowerCase())
-    .filter(Boolean);
 
 /** Lower-case, without a +tag (Gmail's auto-forward sends as you+caf_=…@gmail.com). */
 export const plain = (a: string) => a.trim().toLowerCase().replace(/\+[^@]*@/, "@");
-
-/**
- * Only the envelope sender counts: it is the account that sent (or forwarded) the mail, and SPF
- * checks it. The From header is the shop's on a forward, and anyone can write your address there.
- */
-export function senderAllowed(env: EmailEnv, envelopeFrom: string): boolean {
-  return !!envelopeFrom && senders(env).map(plain).includes(plain(envelopeFrom));
-}
 
 /** Gmail asks the new address to confirm forwarding: that mail must reach a person, not the reader. */
 export const isForwardingConfirmation = (subject: string, from: string) =>

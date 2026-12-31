@@ -2,23 +2,28 @@ import { describe, expect, it } from "vitest";
 import { generateKeyPairSync, createVerify } from "node:crypto";
 import { ebClient, ebJwt, pickBalance, toRawRow, type EbClient, type EbTransaction } from "../src/core/bank/enable-banking";
 import { acc } from "../src/core/accounts";
-import { checkConnections, listAlerts, saveFound } from "../src/core/alerts";
-import { defaultsFor, listConnections, readState, removeConnection, saveSession, setAccountTargets, signState, syncBanks } from "../src/core/bank/sync";
+import { checkConnections } from "../src/core/alerts";
+import { listAlerts, saveFound } from "../src/sqlite/alerts";
+import { defaultsFor, listConnections, removeConnection, saveSession as saveSessionIn, setAccountTargets as setTargetsIn } from "../src/sqlite/bank";
+import { readState, signState } from "../src/server/bank-state";
+import { syncBanks } from "../src/server/bank-sync";
+import type { Db } from "../src/sqlite/db";
 import { withoutCsvDuplicates } from "../src/core/dedupe";
 import { classify } from "./helpers/classify";
-import { load, write } from "../src/core/db/core";
-import { neonStore } from "../src/core/db/neon-store";
 import type { LedgerRow } from "../src/core/types";
 import { knowFor } from "./helpers/know";
-import { testDb as emptyDb } from "./helpers/pglite";
+import { storeOf, testDb as newDb } from "./helpers/db";
 
 /** An account for each bank these tests connect. A bank account is matched to yours by the bank's name. */
 const ACCOUNTS = ["Northbank", "Harbour", "Wise", "Revolut"].map((name) => acc({ name, ledger: true, balance: true, source: "statement", ledgerTarget: true, balanceTarget: true }));
 const testDb = async () => {
-  const db = await emptyDb({ empty: true });
-  for (const a of ACCOUNTS) await neonStore(db).accounts.save(a);
+  const db = await newDb({ empty: true });
+  for (const a of ACCOUNTS) await storeOf(db).accounts.save(a);
   return db;
 };
+
+const saveSession = async (db: Db, session: Parameters<typeof saveSessionIn>[1], until: string | null) => saveSessionIn(db, session, until, await storeOf(db).accounts.list());
+const setAccountTargets = async (db: Db, uid: string, ledger: string | null, balance: string | null) => setTargetsIn(db, uid, ledger, balance, await storeOf(db).accounts.list());
 
 /** A row a CSV import already brought in. */
 const csv = (importId: string, account: string, date: string, name: string, amount: number, extra: Partial<LedgerRow> = {}): LedgerRow => ({
@@ -105,7 +110,7 @@ describe("bank rows", () => {
   });
 
   it("a statement in another currency comes in beside what the sync brought", async () => {
-    const store = neonStore(await testDb());
+    const store = storeOf(await testDb());
     const line = (importId: string, currency: string, date: string) => ({ importId, account: "Wise", date, name: "x", amount: -100, currency, amountHome: currency === "EUR" ? -100 : -13.4, fee: 0, bankType: "CARD" }) as any;
     await store.import([line("eb|Wise|1.CARD-1", "EUR", "2026-11-10")]);
     expect(await store.import([line("wise|DKK|CARD-2|DEBIT", "DKK", "2026-11-12")])).toMatchObject({ created: 1, skipped: 0 });
@@ -113,7 +118,7 @@ describe("bank rows", () => {
 
   it("a statement uploaded after the bank sync leaves out what the sync brought (by reference, else amount and day)", async () => {
     const db = await testDb();
-    const store = neonStore(db);
+    const store = storeOf(db);
     const eb = (id: string, amount: number, currency = "DKK") => ({ importId: `eb|Wise|22222222.${id}`, account: "Wise", date: "2026-12-06", name: "x", amount, currency, amountHome: null, fee: 0, bankType: "OUT" }) as any;
     await store.import([eb("TRANSFER-1000000004", -1465), eb("FEE-TRANSFER-1000000004", -15)]);
     const csvRow = (importId: string, amount: number, date = "2026-12-06") => ({ importId, account: "Wise", date, name: "Sent money to Robin", amount, currency: "DKK", amountHome: null, fee: 15, bankType: "TRANSFER" }) as any;
@@ -124,7 +129,7 @@ describe("bank rows", () => {
 
   it("a Revolut line exported again with its text changed is the same line", async () => {
     const db = await testDb();
-    const store = neonStore(db);
+    const store = storeOf(db);
     const row = (desc: string, started = "2026-08-12 10:00:00") => ({ importId: `revolut|Revolut Joint|Current|${started}|-14.20|${desc}`, account: "Revolut Joint", date: "2026-08-13", name: desc, amount: -14.20, currency: "EUR", amountHome: -14.20, fee: 0, bankType: "Card Payment" }) as any;
     await store.import([row("Vfi Shop Oy Corner Market Lo")]);
     const again = [row("Shop Oy Corner Market Lo"), row("Shop Oy Corner Market Lo", "2026-08-12 18:00:00")];
@@ -143,8 +148,8 @@ describe("bank rows", () => {
 
 describe("state", () => {
   it("round-trips, refuses tampering and old links", async () => {
-    const s = await signState("secret", { aspsp: "Northbank", country: "SE" }, 1000);
-    expect(await readState("secret", s, 2000)).toEqual({ aspsp: "Northbank", country: "SE", user: null });
+    const s = await signState("secret", { aspsp: "Northbank", country: "SE", ledger: "l1" }, 1000);
+    expect(await readState("secret", s, 2000)).toEqual({ aspsp: "Northbank", country: "SE", ledger: "l1" });
     expect(await readState("other", s, 2000)).toBeNull();
     expect(await readState("secret", s, 1000 + 3600_001)).toBeNull();
     expect(await readState("secret", "x.y", 2000)).toBeNull();
@@ -154,7 +159,7 @@ describe("state", () => {
 describe("syncBanks", () => {
   it("imports new Northbank rows once, skips ones a CSV already had, sums Harbour balances", async () => {
     const db = await testDb();
-    await neonStore(db).import([csv("file|2026-11-20|-12.50|Corner Foods", "Northbank", "2026-11-20", "Corner Foods", -12.5)]);
+    await storeOf(db).import([csv("file|2026-11-20|-12.50|Corner Foods", "Northbank", "2026-11-20", "Corner Foods", -12.5)]);
     await saveSession(db, { session_id: "s1", aspsp: { name: "Northbank", country: "SE" }, accounts: [{ uid: "u1", account_id: { iban: "XX001" }, name: "Current", currency: "EUR" }] }, null);
     await setAccountTargets(db, "u1", "Northbank", "Northbank"); // rows are imported once you switch them on
     await saveSession(db, { session_id: "s2", aspsp: { name: "Harbour Bank", country: "SE" }, accounts: [{ uid: "d1", currency: "EUR" }, { uid: "d2", currency: "EUR" }] }, null);
@@ -168,7 +173,7 @@ describe("syncBanks", () => {
     } as unknown as EbClient;
     const imported: any[] = [];
     const balances: any[] = [];
-    const deps = { db, eb, importRows: async (r: any[]) => (imported.push(...r), { created: r.length }), saveBalances: async (b: any[]) => (balances.push(...b), b), today: "2026-11-30" };
+    const deps = { store: storeOf(db), eb, importRows: async (r: any[]) => (imported.push(...r), { created: r.length }), saveBalances: async (b: any[]) => (balances.push(...b), b), today: "2026-11-30" };
     const r = await syncBanks(deps);
     expect(calls).toEqual(["u1:2026-11-20"]); // starts where the CSV rows end; Harbour rows aren't imported
     expect(imported.map((x) => x.name)).toEqual(["Book Corner"]);
@@ -186,7 +191,7 @@ describe("syncBanks", () => {
 
   it("says which of your accounts is on the other side, and keeps no number whole nor anyone else's at all", async () => {
     const db = await testDb();
-    await write(db, [{ op: "putThing", thing: { type: "person", key: null, name: "Kim Example", data: { relation: "me", aliases: ["Kim Example"] } } as any }]);
+    await storeOf(db).store.apply([{ op: "putThing", thing: { type: "person", key: null, name: "Kim Example", data: { relation: "me", aliases: ["Kim Example"] } } as any }]);
     await saveSession(db, { session_id: "s1", aspsp: { name: "Northbank", country: "SE" }, accounts: [{ uid: "u1", account_id: { iban: "XX00 1111" }, currency: "EUR" }] }, null);
     await setAccountTargets(db, "u1", "Northbank", "Northbank");
     await saveSession(db, { session_id: "s2", aspsp: { name: "Revolut", country: "SE" }, accounts: [{ uid: "u2", account_id: { iban: "XX00 2222" }, currency: "EUR" }] }, null);
@@ -194,7 +199,7 @@ describe("syncBanks", () => {
     const to = (id: string, name: string, iban: string) => tx({ entry_reference: id, booking_date: "2026-11-25", creditor: { name }, creditor_account: { iban } });
     const eb = { balances: async () => [], transactions: async (uid: string) => (uid === "u1" ? [to("a", "Kim Example", "XX002222"), to("b", "Kim Example", "XX00 9876"), to("c", "Someone Else", "XX005555")] : []) } as unknown as EbClient;
     const rows: any[] = [];
-    await syncBanks({ db, eb, importRows: async (r: any[]) => (rows.push(...r), {}), saveBalances: async () => [], today: "2026-11-30" });
+    await syncBanks({ store: storeOf(db), eb, importRows: async (r: any[]) => (rows.push(...r), {}), saveBalances: async () => [], today: "2026-11-30" });
     expect(rows.map((r) => r.otherAccount)).toEqual(["Revolut", "…9876", undefined]);
     expect(JSON.stringify(rows)).not.toMatch(/XX00/);
   });
@@ -208,17 +213,17 @@ describe("syncBanks", () => {
       transactions: async () => [tx({ entry_reference: "t1", booking_date: "2026-11-30", transaction_amount: { amount: "20", currency: "EUR" } })],
     } as unknown as EbClient;
     const balances: any[] = [];
-    await syncBanks({ db, eb, importRows: async () => ({}), saveBalances: async (b: any[]) => (balances.push(...b), b), today: "2026-11-30" });
+    await syncBanks({ store: storeOf(db), eb, importRows: async () => ({}), saveBalances: async (b: any[]) => (balances.push(...b), b), today: "2026-11-30" });
     expect(balances).toEqual([{ account: "Northbank", date: "2026-11-29", balance: 100, currency: "EUR" }]);
     // A closing balance with its own date is kept as it is.
     const eb2 = { ...eb, balances: async () => [{ balance_type: "CLBD", reference_date: "2026-11-28", balance_amount: { amount: "90", currency: "EUR" } }] } as unknown as EbClient;
     balances.length = 0;
-    await syncBanks({ db, eb: eb2, importRows: async () => ({}), saveBalances: async (b: any[]) => (balances.push(...b), b), today: "2026-11-30" });
+    await syncBanks({ store: storeOf(db), eb: eb2, importRows: async () => ({}), saveBalances: async (b: any[]) => (balances.push(...b), b), today: "2026-11-30" });
     expect(balances).toEqual([{ account: "Northbank", date: "2026-11-28", balance: 90, currency: "EUR" }]);
     // Yesterday's too: today's rows were never in it.
     const eb3 = { ...eb, balances: async () => [{ balance_type: "CLBD", reference_date: "2026-11-29", balance_amount: { amount: "90", currency: "EUR" } }] } as unknown as EbClient;
     balances.length = 0;
-    await syncBanks({ db, eb: eb3, importRows: async () => ({}), saveBalances: async (b: any[]) => (balances.push(...b), b), today: "2026-11-30" });
+    await syncBanks({ store: storeOf(db), eb: eb3, importRows: async () => ({}), saveBalances: async (b: any[]) => (balances.push(...b), b), today: "2026-11-30" });
     expect(balances).toEqual([{ account: "Northbank", date: "2026-11-29", balance: 90, currency: "EUR" }]);
   });
 
@@ -237,20 +242,20 @@ describe("syncBanks", () => {
       ],
     } as unknown as EbClient;
     const balances: any[] = [];
-    await syncBanks({ db, eb, importRows: async () => ({}), saveBalances: async (b: any[]) => (balances.push(...b), b), today: "2026-11-30" });
+    await syncBanks({ store: storeOf(db), eb, importRows: async () => ({}), saveBalances: async (b: any[]) => (balances.push(...b), b), today: "2026-11-30" });
     expect(balances).toEqual([{ account: "Northbank", date: "2026-11-29", balance: 100, currency: "EUR" }]);
   });
 
   it("brings a pocket in as that pocket: top-ups are your spending, its card spending isn't", async () => {
     const db = await testDb();
     // The CSV already had the pocket's 22 Nov payment, and a same-amount Main payment a day later.
-    await neonStore(db).import([
+    await storeOf(db).import([
       csv("revolut|Kitty|hall", "Revolut", "2026-11-22", "Sports Hall", -20.00, { share: 0, notes: "Revolut Kitty · Paid from the club's kitty" }),
       csv("revolut|Current|hall", "Revolut", "2026-11-23", "Sports Hall", -20.00),
     ]);
     // The pocket is part of what you told tally about your Revolut account.
-    const revolut = (await load(db)).things.find((t) => t.type === "account" && t.name === "Revolut")!;
-    await write(db, [{ op: "setThing", id: revolut.id, set: { data: { ...revolut.data, pockets: ["Kitty"] } } }]);
+    const revolut = (await storeOf(db).store.load()).things.find((t) => t.type === "account" && t.name === "Revolut")!;
+    await storeOf(db).store.apply([{ op: "setThing", id: revolut.id, set: { data: { ...revolut.data, pockets: ["Kitty"] } } }]);
     await saveSession(db, { session_id: "s1", aspsp: { name: "Revolut", country: "SE" }, accounts: [{ uid: "p1", currency: "EUR" }] }, null);
     await expect(setAccountTargets(db, "p1", "Club kitty", null)).rejects.toThrow(/Revolut · Kitty/);
     await setAccountTargets(db, "p1", "Revolut · Kitty", null);
@@ -267,7 +272,7 @@ describe("syncBanks", () => {
       },
     } as unknown as EbClient;
     const imported: any[] = [];
-    await syncBanks({ db, eb, importRows: async (r: any[]) => (imported.push(...r), {}), saveBalances: async () => [], today: "2026-11-30" });
+    await syncBanks({ store: storeOf(db), eb, importRows: async (r: any[]) => (imported.push(...r), {}), saveBalances: async () => [], today: "2026-11-30" });
     expect(calls).toEqual(["p1:2026-11-22"]); // from the last pocket row, not the last Main row
     expect(imported.map((r) => [r.account, r.name, r.notes])).toEqual([
       ["Revolut", "Trophy Shop", "Revolut Kitty"],
@@ -283,7 +288,7 @@ describe("syncBanks", () => {
     await saveSession(db, { session_id: "s1", aspsp: { name: "Northbank", country: "SE" }, accounts: [{ uid: "u1" }] }, null);
     const { EbError } = await import("../src/core/bank/enable-banking");
     const eb = { balances: async () => { throw new EbError("expired", 401); }, transactions: async () => [] } as unknown as EbClient;
-    const r = await syncBanks({ db, eb, importRows: async () => ({}), saveBalances: async () => [] });
+    const r = await syncBanks({ store: storeOf(db), eb, importRows: async () => ({}), saveBalances: async () => [] });
     expect(r.connections[0]).toMatchObject({ ok: false });
     expect((await listConnections(db))[0].status).toBe("expired");
   });
@@ -295,7 +300,7 @@ describe("syncBanks", () => {
     await setAccountTargets(db, "u1", "Northbank", "Northbank");
     const { EbError } = await import("../src/core/bank/enable-banking");
     const eb = { balances: async () => { throw new EbError("expired", 401); }, transactions: async () => [] } as unknown as EbClient;
-    await syncBanks({ db, eb, importRows: async () => ({}), saveBalances: async () => [] });
+    await syncBanks({ store: storeOf(db), eb, importRows: async () => ({}), saveBalances: async () => [] });
     const notices = async () => (await listAlerts(db)).map((a) => a.kind);
     await saveFound(db, ["job_failed"], checkConnections(await listConnections(db), new Date("2026-11-30T04:00:00Z")));
     expect(await notices()).toEqual(["job_failed"]);
@@ -323,7 +328,7 @@ describe("syncBanks", () => {
         },
         transactions: async () => [],
       } as unknown as EbClient;
-      await syncBanks({ db, eb, importRows: async () => ({}), saveBalances: async (b: any[]) => (saved.push(...b), b), today: "2026-11-30" });
+      await syncBanks({ store: storeOf(db), eb, importRows: async () => ({}), saveBalances: async (b: any[]) => (saved.push(...b), b), today: "2026-11-30" });
       return saved.map((b) => [b.account, b.balance]);
     };
     expect(await sync(null)).toEqual([["Harbour", 200], ["Northbank", 100]]);

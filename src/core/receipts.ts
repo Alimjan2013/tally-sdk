@@ -5,11 +5,13 @@
 import { formatMoney } from "./currency";
 import { askObject, type AiOptions, type UserContent } from "./ai";
 import { DAY, addDays, dayOf, isDay, r2 } from "./util";
-import { FILE_KEY } from "./files";
 import { z } from "zod";
 import { rowNameFor } from "./row-name";
 import { fxRate, GUESSED_DAYS_BEFORE, itemsSum, parseSharedBy, shareFor } from "./steps/receipts";
 import { isExchange, isSaving, isTransfer, type Txn } from "./report";
+
+/** documents/<ledger>/2026-11-30/<uuid>, or the older documents/2026-11-30/<uuid> and (emails) documents/2026-11-30/<uuid>.eml */
+export const FILE_KEY = /^documents\/([0-9a-f-]{36}\/)?\d{4}-\d{2}-\d{2}\/[0-9a-f-]{36}(\.eml)?$/;
 
 export const SUB_CATEGORIES = ["Dairy", "Meat & fish", "Fruit & veg", "Bakery", "Snacks & sweets", "Drinks", "Household", "Travel", "Services", "Other"] as const;
 export const DOC_KINDS = ["receipt", "invoice", "booking", "transfer", "other"] as const;

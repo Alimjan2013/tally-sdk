@@ -1,9 +1,8 @@
+import type { LedgerStore } from "../src/sqlite/ledger";
 import { decideBankRow } from "../src/core/rules";
 import { chargesOf } from "../src/core/subscriptions";
 import { chatReply } from "./helpers/openai";
-import { dbStore } from "../src/core/db/core";
 import { beforeEach, describe, expect, it } from "vitest";
-import { neonStore } from "../src/core/db/neon-store";
 import { aiAsker, decisionsRequest } from "../src/core/engine/engine";
 import { historyFor } from "../src/core/steps/model";
 import { findRecurring, findRenamed } from "../src/core/report";
@@ -11,7 +10,7 @@ import { findCandidates } from "../src/core/receipts";
 import { docWindow, merchantFit, pickRow, refFound, scoreRows } from "../src/core/engine/receipt-match";
 import type { Txn } from "../src/core/report";
 import type { LedgerRow } from "../src/core/types";
-import { testDb } from "./helpers/pglite";
+import { storeOf, testDb } from "./helpers/db";
 import { runStep } from "../src/core/pipeline";
 import { line, txn as aTxn } from "./helpers/rows";
 
@@ -126,9 +125,9 @@ describe("history", () => {
 });
 
 describe("engine on the Neon store", () => {
-  let store: ReturnType<typeof neonStore>;
+  let store: LedgerStore;
   beforeEach(async () => {
-    store = neonStore(await testDb(), { fetch: (async () => new Response("{}", { status: 500 })) as any });
+    store = storeOf(await testDb(), { fetch: (async () => new Response("{}", { status: 500 })) as any });
   });
 
   const openRow = (id: string, date: string, amount: number, name: string, extra: Partial<LedgerRow> = {}) => row(id, date, amount, name, { category: null, needsReview: true, ...extra });
@@ -148,7 +147,7 @@ describe("engine on the Neon store", () => {
   it("tells the model what was bought, so one shop can sell two sorts of thing", async () => {
     await store.import([row("seed", "2026-10-02", -4, "Corner Books"), row("seed2", "2026-10-03", -4, "Cafe Corner", { category: "Restaurants" }), ...[["m1", "Noodles"], ["m2", "Noodles"], ["m3", "Rice"], ["m4", undefined]].map(([id, item]) => openRow(id!, "2026-11-02", -6, "BIG PLATFORM", { item }))]);
     const { ai, calls } = fakeAi((p) => ({ kind: "Spend", category: p.item === "Noodles" ? "Restaurants" : "Groceries", confidence: p.item ? 0.95 : 0.5, reason: "-" }));
-    expect(await runStep(dbStore(store.db), "model", { ask: aiAsker(ai), today: "2026-11-30" })).toMatchObject({ byModel: 3, suggested: 1 });
+    expect(await runStep(storeOf(store.db).store, "model", { ask: aiAsker(ai), today: "2026-11-30" })).toMatchObject({ byModel: 3, suggested: 1 });
     expect(calls[0].payments.map((p: any) => p.item).sort()).toEqual(["Noodles", "Rice", null]);
     const asked = decisionsRequest("m", [{ ...txn("a", "2026-11-02", -6, "BIG PLATFORM"), item: "Noodles" }], ["Groceries"], {}, new Map());
     expect(asked.questions[0]!.instructions).toContain("in the shop's words: Noodles");
@@ -160,7 +159,7 @@ describe("engine on the Neon store", () => {
     const now = new Date().toISOString().slice(0, 10);
     const seed = () => store.import([row("s1", now, -4, "Cafe Corner", { category: "Restaurants" }), row("s2", now, -9, "Corner Books", { category: "Shopping" }), openRow("b", now, -11.95, "TRAVEL HOST OY")]);
     const payment = async () => (await store.rows.list({ from: now, to: now })).find((r) => (r.bankName ?? r.name) === "TRAVEL HOST OY")!;
-    const model = (ai: any) => runStep(dbStore(store.db), "model", { ask: aiAsker(ai) });
+    const model = (ai: any) => runStep(storeOf(store.db).store, "model", { ask: aiAsker(ai) });
 
     it("is filed by what was bought, also when the shop's name says something else and it was asked about before", async () => {
       await seed();
@@ -220,7 +219,7 @@ describe("engine on the Neon store", () => {
     const { ai, calls } = fakeAi((p) =>
       /KIOSKI/.test(p.bankText) ? { kind: "Spend", category: "Groceries", confidence: 0.93, reason: "R-Kioski is a kiosk chain." } : { kind: "Spend", category: "Restaurants", confidence: 0.4, reason: "Unclear." },
     );
-    const res = await runStep(dbStore(store.db), "model", { ask: aiAsker(ai), today: "2026-11-30" });
+    const res = await runStep(storeOf(store.db).store, "model", { ask: aiAsker(ai), today: "2026-11-30" });
     expect(res).toMatchObject({ byHistory: 1, byModel: 1, suggested: 1 });
     // The partner payment is a question about people: never sent to the model.
     expect(calls[0].payments.map((p: any) => p.bankText).sort()).toEqual(["R-KIOSKI 123", "XYZ HOLDINGS"]);
@@ -233,7 +232,7 @@ describe("engine on the Neon store", () => {
     expect(sug[by("XYZ HOLDINGS").id]).toMatchObject({ category: "Restaurants", confidence: 0.4, step: "model" });
 
     // Asked once: the next run doesn't ask about the unsure row again.
-    await runStep(dbStore(store.db), "model", { ask: aiAsker(ai), today: "2026-11-30" });
+    await runStep(storeOf(store.db).store, "model", { ask: aiAsker(ai), today: "2026-11-30" });
     expect(calls).toHaveLength(1);
 
     // Undo the model's answer: the row is back in the Inbox as it was.
@@ -299,7 +298,7 @@ describe("engine on the Neon store", () => {
     const items = [{ item: "Phone plan", price: 26, discount: false, subCategory: "Services" }];
     const saved = await store.receipts.save({ date: "2026-11-14", ledgerRow: null, items, replace: false, store: "Phone Co Oy", total: 26, note: "Mobile subscription November", docKind: "invoice" });
     await store.import([row("telco", "2026-11-19", -26, "PTL*Phone Co", { account: "Business" }), row("mp", "2026-11-22", -26, "MobilePay", { account: "Our Home", share: 0.5 })]);
-    const res = await runStep(dbStore(store.db), "receipts", { fetch: store.fetch });
+    const res = await runStep(storeOf(store.db).store, "receipts", { fetch: store.fetch });
     expect(res.linked).toHaveLength(1);
     expect(res.linked[0]).toMatch(/PTL\*Phone Co.*same merchant/);
     const telco = (await store.rows.list({ from: "2026-11-01", to: "2026-11-30" })).find((r) => r.amountHome === -26 && r.account === "Business")!;
@@ -323,8 +322,8 @@ describe("engine on the Neon store", () => {
 
   it("tracks recurring payments", async () => {
     await store.import(["2026-08-03", "2026-09-03", "2026-10-03", "2026-11-03"].map((d, i) => row(`s${i}`, d, -10.99, "Spotify P1234", { category: "Subscriptions" })));
-    await runStep(dbStore(store.db), "recurring", { today: "2026-11-30" });
-    await runStep(dbStore(store.db), "recurring", { today: "2026-11-30" });
+    await runStep(storeOf(store.db).store, "recurring", { today: "2026-11-30" });
+    await runStep(storeOf(store.db).store, "recurring", { today: "2026-11-30" });
     const [r] = await store.recurring.list();
     expect(r).toMatchObject({ merchant: "spotify", amount: 10.99, amountSeen: 10.99, status: "suggested", nextDate: "2026-12-03" });
   });
@@ -340,7 +339,7 @@ describe("engine on the Neon store", () => {
 
   it("asks once whether a new name is the same payment, and takes either answer back", async () => {
     await store.import([["a", "2026-10-28", "Penbot"], ["b", "2026-11-28", "Penbot"], ["c", "2026-12-27", "Inkworks* Penbot Sub"]].map(([id, d, n]) => row(id!, d!, -20, n!, { category: "Subscriptions" })));
-    const run = (today = "2026-12-31") => runStep(dbStore(store.db), "recurring", { today });
+    const run = (today = "2026-12-31") => runStep(storeOf(store.db).store, "recurring", { today });
     await run();
     await run();
     const [r] = await store.recurring.list();
@@ -363,7 +362,7 @@ describe("engine on the Neon store", () => {
     const [b] = await store.rows.list({ from: "2026-11-01", to: "2026-11-30" });
     expect(await store.recurring.setFor(b!.id, { status: "active", every: "month" })).toEqual({ before: null });
     await store.import([row("c", "2026-12-22", -36, "Odd Club", { category: "Health" })]);
-    await runStep(dbStore(store.db), "recurring", { today: "2026-12-31" });
+    await runStep(storeOf(store.db).store, "recurring", { today: "2026-12-31" });
     expect(await store.recurring.list()).toMatchObject([{ merchant: "odd club", status: "active", amount: 36, lastDate: "2026-12-22" }]);
     await store.categories.save("Health", { fixed: true });
     expect(await store.recurring.summary("2026-12-31")).toMatchObject({ monthlyTotal: 36, subscriptions: { monthly: 0 }, fixedCosts: { monthly: 36 }, items: [{ fixed: true, charges: [{}, {}, {}] }], upcoming: [{ amount: 36 }, {}] });
@@ -375,7 +374,7 @@ describe("engine on the Neon store", () => {
     await store.rules.save({ merchant: "prisma", kind: "Spend", category: "Groceries", share: null });
     const { kind: _k, category: _c, share: _s, needsReview: _n, ...prisma } = row("b", "2026-11-03", -7, "Prisma");
     await store.import([row("a", "2026-11-02", -6, "Lidl"), prisma, openRow("c", "2026-11-04", -8, "Unknown")]);
-    expect(await runStep(dbStore(store.db), "rules")).toMatchObject({ decided: 1 });
+    expect(await runStep(storeOf(store.db).store, "rules")).toMatchObject({ decided: 1 });
     const steps = await store.db.query("select distinct by from judgments where batch is not null and subject_type = 'fact' order by by");
     expect(steps.map((s) => s.by)).toEqual(["import", "rule"]);
   });
@@ -391,7 +390,7 @@ describe("Decisions API", () => {
   });
 
   it("files with the Decisions API when it is set up, and falls back to the chat model when it fails", async () => {
-    const store = neonStore(await testDb(), { fetch: (async () => new Response("{}", { status: 500 })) as any });
+    const store = storeOf(await testDb(), { fetch: (async () => new Response("{}", { status: 500 })) as any });
     await store.import([
       row("c0", "2026-10-02", -4, "Cafe Corner", { category: "Restaurants" }),
       row("g0", "2026-10-03", -14, "Lidl"),
@@ -409,7 +408,7 @@ describe("Decisions API", () => {
       );
       return new Response(JSON.stringify({ model: body.model, answers }));
     }) as unknown as typeof fetch;
-    const res = await runStep(dbStore(store.db), "model", { ask: aiAsker({ apiKey: "k", decisionsModel: "gpt-6-luna", fetch: f }), today: "2026-11-30" });
+    const res = await runStep(storeOf(store.db).store, "model", { ask: aiAsker({ apiKey: "k", decisionsModel: "gpt-6-luna", fetch: f }), today: "2026-11-30" });
     expect(res).toMatchObject({ byModel: 1, suggested: 1 });
     expect(bodies[0].url).toBe("https://api.openai.com/v1/decisions");
     expect(bodies[0].body).toMatchObject({ model: "gpt-6-luna", questions: [{ type: "choice" }, { type: "choice" }] });
@@ -418,27 +417,27 @@ describe("Decisions API", () => {
     expect(Object.values(sug)[0]).toMatchObject({ category: "Restaurants", confidence: 0.55, reason: "Restaurants 55%, next Groceries 45%" });
 
     // Decisions API down: the chat model answers instead.
-    const store2 = neonStore(await testDb(), { fetch: (async () => new Response("{}", { status: 500 })) as any });
+    const store2 = storeOf(await testDb(), { fetch: (async () => new Response("{}", { status: 500 })) as any });
     await store2.import([row("c0", "2026-10-02", -4, "Cafe Corner", { category: "Restaurants" }), row("k", "2026-11-03", -3, "R-KIOSKI 123", { category: null, needsReview: true })]);
     const f2 = (async (url: string, init: any) => {
       if (url.endsWith("/decisions")) return new Response("nope", { status: 404 });
       const p = JSON.parse(JSON.parse(init.body).messages[1].content);
       return chatReply(JSON.stringify({ answers: p.payments.map((x: any) => ({ id: x.id, kind: "Spend", category: "Restaurants", confidence: 0.5, reason: "?" })) }));
     }) as unknown as typeof fetch;
-    const r2 = await runStep(dbStore(store2.db), "model", { ask: aiAsker({ apiKey: "k", decisionsModel: "gpt-6-luna", fetch: f2 }), today: "2026-11-30" });
+    const r2 = await runStep(storeOf(store2.db).store, "model", { ask: aiAsker({ apiKey: "k", decisionsModel: "gpt-6-luna", fetch: f2 }), today: "2026-11-30" });
     expect(r2).toMatchObject({ suggested: 1 });
     expect(r2.modelError).toMatch(/decisions 404/);
   });
 
   it("takes \"Not a purchase\" for an answer: nothing suggested, and nobody asked again", async () => {
-    const store = neonStore(await testDb(), { fetch: (async () => new Response("{}", { status: 500 })) as any });
+    const store = storeOf(await testDb(), { fetch: (async () => new Response("{}", { status: 500 })) as any });
     await store.import([row("c0", "2026-10-02", -4, "Cafe Corner", { category: "Restaurants" }), row("k", "2026-11-03", -3, "SAVINGS BOX", { category: null, needsReview: true })]);
     const asked: string[] = [];
     const f = (async (url: string, init: any) => {
       asked.push(url.split("/").at(-1)!);
       return Response.json({ answers: JSON.parse(init.body).questions.map((q: any) => ({ type: "choice", name: q.name, choice: "Not a purchase", probabilities: { "Not a purchase": 0.97 } })) });
     }) as unknown as typeof fetch;
-    const run = () => runStep(dbStore(store.db), "model", { ask: aiAsker({ apiKey: "k", decisionsModel: "d", fetch: f }), today: "2026-11-30" });
+    const run = () => runStep(storeOf(store.db).store, "model", { ask: aiAsker({ apiKey: "k", decisionsModel: "d", fetch: f }), today: "2026-11-30" });
     expect(await run()).toMatchObject({ open: 1, byModel: 0, suggested: 0 });
     expect(await run()).toMatchObject({ open: 1, byModel: 0, suggested: 0 });
     expect(asked).toEqual(["decisions"]);

@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { dbStore } from "../src/core/db/core";
 import { runStep } from "../src/core/pipeline";
 import { DEMO_ACCOUNTS } from "../src/core/demo";
 import { jointSplit, type Person } from "../src/core/people";
@@ -8,8 +7,7 @@ import { summarizeTrip, validateTrip } from "../src/core/trips";
 import { balances, matchMoneyIn, splitParts, type Debt } from "../src/core/debts";
 import type { Txn } from "../src/core/report";
 import { myAmount } from "../src/core/report";
-import { neonStore } from "../src/core/db/neon-store";
-import { testDb } from "./helpers/pglite";
+import { storeOf, testDb } from "./helpers/db";
 
 const txn = (id: string, date: string, amountHome: number, name: string, extra: Partial<Txn> = {}): Txn => ({
   id, date, name, account: "Everyday", amountHome, kind: "Spend", category: "Travel", share: 1, needsReview: false, notes: "", matched: false, ...extra,
@@ -156,36 +154,36 @@ describe("the ledger on Postgres", () => {
   const insertTxn = async (date: string, amount: number, name: string, extra: { trip?: string; account?: string; kind?: string; notes?: string; category?: string | null; needsReview?: boolean } = {}) => {
     const importId = `t${++n}`;
     const { trip, ...rest } = extra;
-    await neonStore(db).import([{ importId, date, name, amount, currency: "EUR", amountHome: amount, fee: 0, bankType: "", account: "Everyday", kind: "Spend", category: "Travel", share: 1, needsReview: false, ...rest } as any]);
-    const [r] = await db.query("select id::text from facts where external_id = $1", [importId]);
-    if (trip) await neonStore(db).trips.tag(trip, [r.id]);
+    await storeOf(db).import([{ importId, date, name, amount, currency: "EUR", amountHome: amount, fee: 0, bankType: "", account: "Everyday", kind: "Spend", category: "Travel", share: 1, needsReview: false, ...rest } as any]);
+    const [r] = await db.query("select id from facts where external_id = ?", [importId]);
+    if (trip) await storeOf(db).trips.tag(trip, [r.id]);
     return r.id as string;
   };
-  const rows = () => neonStore(db).rows.list({ from: "0001-01-01", to: "9999-12-31" });
+  const rows = () => storeOf(db).rows.list({ from: "0001-01-01", to: "9999-12-31" });
   const rowOf = async (id: string) => (await rows()).find((r) => r.id === id)!;
-  const owes = async (p: Person) => (await neonStore(db).debts.list()).filter((d) => d.personId === p.id).reduce((s, d) => s + d.amount, 0);
+  const owes = async (p: Person) => (await storeOf(db).debts.list()).filter((d) => d.personId === p.id).reduce((s, d) => s + d.amount, 0);
   const shareOf = async (id: string) => (await rowOf(id)).share;
 
   beforeEach(async () => {
     db = await testDb();
-    ({ id: groupId } = await neonStore(db).trips.create({ name: "Rome", start: "2026-12-08", end: "2026-12-13" }));
+    ({ id: groupId } = await storeOf(db).trips.create({ name: "Rome", start: "2026-12-08", end: "2026-12-13" }));
     flight = await insertTxn("2026-11-11", -1600, "Norwegian", { trip: groupId });
     hotel = await insertTxn("2026-11-20", -2400, "Hotel Rome", { trip: groupId });
-    a = await neonStore(db).people.create({ name: "Friend A", aliases: ["Matti Korhonen"] });
-    b = await neonStore(db).people.create({ name: "Friend B" });
-    c = await neonStore(db).people.create({ name: "Friend C" });
+    a = await storeOf(db).people.create({ name: "Friend A", aliases: ["Matti Korhonen"] });
+    b = await storeOf(db).people.create({ name: "Friend B" });
+    c = await storeOf(db).people.create({ name: "Friend C" });
   });
 
   it("splits a trip: your share drops to your part, the rest is owed to you", async () => {
-    await neonStore(db).trips.split(groupId, { people: [{ personId: a.id, weight: 2 }, { personId: b.id, weight: 1 }, { personId: c.id, weight: 1 }], myWeight: 1 });
+    await storeOf(db).trips.split(groupId, { people: [{ personId: a.id, weight: 2 }, { personId: b.id, weight: 1 }, { personId: c.id, weight: 1 }], myWeight: 1 });
     expect(await shareOf(flight)).toBe(0.2);
     expect(await owes(a)).toBe(1600);
     expect(await owes(b)).toBe(800);
-    const trip = (await neonStore(db).trips.list())[0];
+    const trip = (await storeOf(db).trips.list())[0];
     expect(trip).toMatchObject({ total: 4000, netCost: 800 });
     expect(trip.parts.find((p) => p.personId === a.id)?.amount).toBe(1600);
     // Splitting again replaces the old split; nobody makes it all yours again.
-    await neonStore(db).debts.split(flight, { people: [], myWeight: 1 });
+    await storeOf(db).debts.split(flight, { people: [], myWeight: 1 });
     expect(await shareOf(flight)).toBe(1);
     expect(await owes(a)).toBe(960);
   });
@@ -193,55 +191,55 @@ describe("the ledger on Postgres", () => {
   it("tags rows by hand, suggests untagged costs from the trip's dates, and deleting the trip only drops the tag", async () => {
     const dinner = await insertTxn("2026-12-09", -80, "Restaurante", { category: "Dining" });
     await insertTxn("2026-12-30", -10, "After the trip");
-    let trip = (await neonStore(db).trips.list())[0];
+    let trip = (await storeOf(db).trips.list())[0];
     expect(trip.suggested.map((r) => r.id)).toEqual([dinner]);
-    const { before } = await neonStore(db).trips.tag(groupId, [dinner]);
+    const { before } = await storeOf(db).trips.tag(groupId, [dinner]);
     expect(before).toEqual([{ id: dinner, trip: null }]);
-    trip = (await neonStore(db).trips.list())[0];
+    trip = (await storeOf(db).trips.list())[0];
     expect(trip.suggested).toEqual([]);
     expect(trip.total).toBe(4080);
     expect(trip.byCategory[1]).toEqual({ category: "Dining", amount: 80 });
-    await neonStore(db).trips.tag(null, [dinner]);
-    expect((await neonStore(db).trips.list())[0].total).toBe(4000);
-    expect(await neonStore(db).trips.delete(groupId)).toEqual({ rows: 2 });
+    await storeOf(db).trips.tag(null, [dinner]);
+    expect((await storeOf(db).trips.list())[0].total).toBe(4000);
+    expect(await storeOf(db).trips.delete(groupId)).toEqual({ rows: 2 });
     expect((await rows()).filter((r) => r.trip)).toEqual([]);
     expect(await rows()).toHaveLength(4);
   });
 
   it("files a repayment from money in, which counts 0, and undo puts the row back", async () => {
-    await neonStore(db).trips.split(groupId, { people: [{ personId: a.id, weight: 2 }, { personId: b.id, weight: 1 }, { personId: c.id, weight: 1 }], myWeight: 1 });
+    await storeOf(db).trips.split(groupId, { people: [{ personId: a.id, weight: 2 }, { personId: b.id, weight: 1 }, { personId: c.id, weight: 1 }], myWeight: 1 });
     const row = await insertTxn("2026-12-02", 1600, "Transfer from MATTI JUHANI KORHONEN", { kind: "Spend", category: null, needsReview: true });
     await insertTxn("2026-12-03", 800, "Salary", { kind: "Earn", category: "Salary", account: "Business" });
-    const res = await runStep(dbStore(db), "settle", { today: "2026-12-05" });
+    const res = await runStep(storeOf(db).store, "settle", { today: "2026-12-05" });
     // The salary is 800, what B owes, but filed income is never taken for a repayment.
     expect(res.settled).toBe(1);
     expect(await rowOf(row)).toMatchObject({ kind: "Move", to: "person", category: null, needsReview: false });
     expect(myAmount(txn(row, "2026-12-02", 1600, "x", { kind: "Move", to: "person" }))).toBe(0);
     expect(await owes(a)).toBe(0);
 
-    const mine = (await neonStore(db).decisions.recent()).find((d) => d.txnId === row)!;
+    const mine = (await storeOf(db).decisions.recent()).find((d) => d.txnId === row)!;
     expect(mine.step).toBe("settle");
-    await neonStore(db).decisions.undo(mine.id);
+    await storeOf(db).decisions.undo(mine.id);
     expect(await rowOf(row)).toMatchObject({ kind: "Spend", category: null, needsReview: true });
     expect(await owes(a)).toBe(1600);
     // An undone settle-up is not made again.
-    await runStep(dbStore(db), "settle", { today: "2026-12-05" });
+    await runStep(storeOf(db).store, "settle", { today: "2026-12-05" });
     expect(await owes(a)).toBe(1600);
   });
 
   it("books a payment app's money to the payer in the bank's note, also when it came before the cost was split", async () => {
     const lunch = await insertTxn("2026-12-01", -60, "Restaurant", { category: "Dining" });
     const back = await insertTxn("2026-12-02", 20, "VIPPS MOBILEPAY AS,", { category: null, needsReview: true, kind: undefined, notes: "MobilePay Matti Korhonen" });
-    const run = () => runStep(dbStore(db), "settle", { today: "2026-12-05" });
+    const run = () => runStep(storeOf(db).store, "settle", { today: "2026-12-05" });
     expect(await run()).toMatchObject({ settled: 0, suggested: 0 });
-    await neonStore(db).debts.split(lunch, { people: [{ personId: a.id, weight: 1 }, { personId: b.id, weight: 1 }], myWeight: 1 });
+    await storeOf(db).debts.split(lunch, { people: [{ personId: a.id, weight: 1 }, { personId: b.id, weight: 1 }], myWeight: 1 });
     expect(await run()).toMatchObject({ settled: 1 });
     expect(await rowOf(back)).toMatchObject({ kind: "Move", to: "person", needsReview: false });
     expect([await owes(a), await owes(b)]).toEqual([0, 20]);
   });
 
   it("takes a cost your employer pays back out of income, never your salary", async () => {
-    const db_ = neonStore(db);
+    const db_ = storeOf(db);
     const work = await db_.people.create({ name: "Employer", relation: "other", aliases: ["EMPLOYER OY"] });
     const course = await insertTxn("2026-12-01", -300, "Course", { kind: "Spend", category: null, needsReview: true });
     await db_.debts.assign(course, work.id);
@@ -249,7 +247,7 @@ describe("the ledger on Postgres", () => {
     const pay = await insertTxn("2026-12-02", 2800, "EMPLOYER OY", income);
     const near = await insertTxn("2026-12-02", 299, "EMPLOYER OY", income);
     const other = await insertTxn("2026-12-02", 300, "SOMEONE ELSE OY", income);
-    const run = () => runStep(dbStore(db), "settle", { today: "2026-12-05" });
+    const run = () => runStep(storeOf(db).store, "settle", { today: "2026-12-05" });
     expect(await run()).toMatchObject({ settled: 0, suggested: 0 });
     const back = await insertTxn("2026-12-03", 300, "EMPLOYER OY", income);
     expect(await run()).toMatchObject({ settled: 1, suggested: 0 });
@@ -263,114 +261,114 @@ describe("the ledger on Postgres", () => {
   });
 
   it("only suggests an equal amount with no name, or far more than they owe, and leaves what a rule filed", async () => {
-    await neonStore(db).trips.split(groupId, { people: [{ personId: a.id, weight: 2 }, { personId: b.id, weight: 1 }, { personId: c.id, weight: 1 }], myWeight: 1 });
+    await storeOf(db).trips.split(groupId, { people: [{ personId: a.id, weight: 2 }, { personId: b.id, weight: 1 }, { personId: c.id, weight: 1 }], myWeight: 1 });
     const same = await insertTxn("2026-12-02", 1600, "VIPPS MOBILEPAY AS", { kind: "Spend", category: null, needsReview: true });
     const refund = await insertTxn("2026-12-02", 800, "Furniture shop", { kind: "Spend", category: "Dining" });
     const more = await insertTxn("2026-12-03", 2500, "Transfer from MATTI JUHANI KORHONEN", { kind: "Spend", category: null, needsReview: true });
-    const run = () => runStep(dbStore(db), "settle", { today: "2026-12-05" });
+    const run = () => runStep(storeOf(db).store, "settle", { today: "2026-12-05" });
     expect(await run()).toMatchObject({ settled: 0, suggested: 2 });
     expect(await run()).toMatchObject({ settled: 0, suggested: 0 }); // asked once
     expect(await owes(a)).toBe(1600);
     expect(await rowOf(refund)).toMatchObject({ kind: "Spend", category: "Dining" });
-    const s = await neonStore(db).decisions.suggestions();
+    const s = await storeOf(db).decisions.suggestions();
     expect(s[same]).toMatchObject({ step: "settle", kind: "Move", to: "person", person: a.id });
     expect(s[more]).toMatchObject({ person: a.id });
-    await neonStore(db).debts.assign(same, a.id);
+    await storeOf(db).debts.assign(same, a.id);
     expect(await owes(a)).toBe(0);
-    expect((await neonStore(db).decisions.suggestions())[same]).toBeUndefined();
+    expect((await storeOf(db).decisions.suggestions())[same]).toBeUndefined();
   });
 
   it("takes a named repayment of any size, and an overpayment means you owe them", async () => {
-    await neonStore(db).trips.split(groupId, { people: [{ personId: a.id, weight: 1 }, { personId: b.id, weight: 1 }, { personId: c.id, weight: 1 }], myWeight: 1 });
+    await storeOf(db).trips.split(groupId, { people: [{ personId: a.id, weight: 1 }, { personId: b.id, weight: 1 }, { personId: c.id, weight: 1 }], myWeight: 1 });
     await insertTxn("2026-11-16", 450, "Transfer from MATTI JUHANI KORHONEN", { kind: "Spend", category: "Trip" });
     await insertTxn("2026-11-27", 565, "Transfer from MATTI JUHANI KORHONEN", { kind: "Spend", category: "Trip" });
-    expect((await runStep(dbStore(db), "settle", { today: "2026-12-01" })).settled).toBe(2);
+    expect((await runStep(storeOf(db).store, "settle", { today: "2026-12-01" })).settled).toBe(2);
     expect(await owes(a)).toBe(-15);
   });
 
   it("lets you say who paid or who you lent to, and take it back", async () => {
     const back = await insertTxn("2026-11-28", 95.50, "Transfer abroad", { kind: "Spend", category: "Trip" });
-    const { id } = await neonStore(db).debts.assign(back, b.id);
+    const { id } = await storeOf(db).debts.assign(back, b.id);
     expect(await owes(b)).toBe(-95.50);
-    await neonStore(db).debts.remove(id);
+    await storeOf(db).debts.remove(id);
     expect(await owes(b)).toBe(0);
     expect(await rowOf(back)).toMatchObject({ kind: "Spend", category: "Trip" });
 
     const loan = await insertTxn("2026-06-06", -120, "Transfer to PARTNER", { kind: "Spend", category: "Other" });
-    expect(await neonStore(db).debts.assign(loan, b.id)).toMatchObject({ kind: "lent" });
+    expect(await storeOf(db).debts.assign(loan, b.id)).toMatchObject({ kind: "lent" });
     expect(await owes(b)).toBe(120);
     // A split cost can't also be a loan.
-    await neonStore(db).debts.split(flight, { people: [{ personId: a.id, weight: 1 }], myWeight: 1 });
-    await expect(neonStore(db).debts.assign(flight, a.id)).rejects.toThrow(/split/);
+    await storeOf(db).debts.split(flight, { people: [{ personId: a.id, weight: 1 }], myWeight: 1 });
+    await expect(storeOf(db).debts.assign(flight, a.id)).rejects.toThrow(/split/);
   });
 
   it("takes a split off for one person, and your share goes back up", async () => {
-    await neonStore(db).debts.split(hotel, { people: [{ personId: a.id, weight: 1 }, { personId: b.id, weight: 1 }, { personId: c.id, weight: 1 }], myWeight: 1 });
+    await storeOf(db).debts.split(hotel, { people: [{ personId: a.id, weight: 1 }, { personId: b.id, weight: 1 }, { personId: c.id, weight: 1 }], myWeight: 1 });
     expect(await shareOf(hotel)).toBe(0.25);
-    const d = (await neonStore(db).debts.list()).find((x) => x.personId === c.id)!;
-    await neonStore(db).debts.remove(d.id);
+    const d = (await storeOf(db).debts.list()).find((x) => x.personId === c.id)!;
+    await storeOf(db).debts.remove(d.id);
     expect(await shareOf(hotel)).toBeCloseTo(1 / 3, 3);
     expect(await owes(c)).toBe(0);
     expect(await owes(a)).toBe(800);
   });
 
   it("writes down a debt with no bank row, and leaves rows you filed yourself alone", async () => {
-    await neonStore(db).debts.add(a.id, 25, "Concert tickets");
+    await storeOf(db).debts.add(a.id, 25, "Concert tickets");
     expect(await owes(a)).toBe(25);
     const row = await insertTxn("2026-12-02", 25, "Transfer from MATTI KORHONEN", { kind: "Spend", category: "Other Income", needsReview: true });
-    await neonStore(db).rows.update(row, { kind: "Spend", category: "Other Income" });
-    expect((await runStep(dbStore(db), "settle", { today: "2026-12-05" })).settled).toBe(0);
+    await storeOf(db).rows.update(row, { kind: "Spend", category: "Other Income" });
+    expect((await runStep(storeOf(db).store, "settle", { today: "2026-12-05" })).settled).toBe(0);
   });
 
   it("a deposit that comes back short: the part kept becomes your cost on the deposit's row, and undo puts it back", async () => {
-    const landlord = await neonStore(db).people.create({ name: "Landlord Oy", relation: "other" });
+    const landlord = await storeOf(db).people.create({ name: "Landlord Oy", relation: "other" });
     const deposit = await insertTxn("2026-09-01", -1000, "Vuokranantaja Oy", { kind: "Spend", category: "Housing" });
-    expect(await neonStore(db).debts.assign(deposit, landlord.id)).toMatchObject({ kind: "lent" });
+    expect(await storeOf(db).debts.assign(deposit, landlord.id)).toMatchObject({ kind: "lent" });
     expect(await rowOf(deposit)).toMatchObject({ kind: "Move", to: "person" });
     const refund = await insertTxn("2026-12-10", 800, "Vuokranantaja Oy", { kind: "Spend", category: null, needsReview: true });
-    await neonStore(db).debts.assign(refund, landlord.id);
+    await storeOf(db).debts.assign(refund, landlord.id);
     expect(await owes(landlord)).toBe(200);
 
-    await expect(neonStore(db).debts.writeOff(landlord.id)).rejects.toThrow(/category/);
-    await expect(neonStore(db).debts.writeOff(landlord.id, { amount: 250, category: "Housing" })).rejects.toThrow(/at most/);
-    const res = await neonStore(db).debts.writeOff(landlord.id, { category: "Housing" });
+    await expect(storeOf(db).debts.writeOff(landlord.id)).rejects.toThrow(/category/);
+    await expect(storeOf(db).debts.writeOff(landlord.id, { amount: 250, category: "Housing" })).rejects.toThrow(/at most/);
+    const res = await storeOf(db).debts.writeOff(landlord.id, { category: "Housing" });
     expect(res).toMatchObject({ cost: 200, cleared: 0 });
     expect(await owes(landlord)).toBe(0);
     const row = await rowOf(deposit);
     expect(row).toMatchObject({ kind: "Spend", category: "Housing", to: null, needsReview: false });
     expect(myAmount(row)).toBe(-200);
     // A row with a kept part can't be split, and the loan under it can't be undone on its own.
-    await expect(neonStore(db).debts.split(deposit, { people: [{ personId: a.id, weight: 1 }], myWeight: 1 })).rejects.toThrow(/kept/);
-    const lent = (await neonStore(db).debts.list()).find((d) => d.txnId === deposit && d.kind === "lent")!;
-    await expect(neonStore(db).debts.remove(lent.id)).rejects.toThrow(/undo that first/);
+    await expect(storeOf(db).debts.split(deposit, { people: [{ personId: a.id, weight: 1 }], myWeight: 1 })).rejects.toThrow(/kept/);
+    const lent = (await storeOf(db).debts.list()).find((d) => d.txnId === deposit && d.kind === "lent")!;
+    await expect(storeOf(db).debts.remove(lent.id)).rejects.toThrow(/undo that first/);
 
-    await neonStore(db).debts.remove(res.id);
+    await storeOf(db).debts.remove(res.id);
     expect(await owes(landlord)).toBe(200);
     expect(await rowOf(deposit)).toMatchObject({ kind: "Move", to: "person" });
     expect(myAmount(await rowOf(deposit))).toBe(0);
   });
 
   it("writing off part of a friend's split raises your share; owed with no row is only cleared", async () => {
-    await neonStore(db).debts.split(hotel, { people: [{ personId: b.id, weight: 1 }], myWeight: 1 });
-    await neonStore(db).debts.add(b.id, 25, "Concert tickets");
+    await storeOf(db).debts.split(hotel, { people: [{ personId: b.id, weight: 1 }], myWeight: 1 });
+    await storeOf(db).debts.add(b.id, 25, "Concert tickets");
     expect(await owes(b)).toBe(1225);
-    const res = await neonStore(db).debts.writeOff(b.id, { amount: 300 });
+    const res = await storeOf(db).debts.writeOff(b.id, { amount: 300 });
     expect(res.cost).toBe(300);
     expect(myAmount(await rowOf(hotel))).toBe(-1500);
     expect(await owes(b)).toBe(925);
     // All the rest: 900 more on the hotel row (its whole part), 25 cleared with nothing to count it on.
-    expect(await neonStore(db).debts.writeOff(b.id)).toMatchObject({ cost: 900, cleared: 25 });
+    expect(await storeOf(db).debts.writeOff(b.id)).toMatchObject({ cost: 900, cleared: 25 });
     expect(await owes(b)).toBe(0);
     expect(myAmount(await rowOf(hotel))).toBe(-2400);
-    await expect(neonStore(db).debts.writeOff(b.id)).rejects.toThrow(/don't owe/);
+    await expect(storeOf(db).debts.writeOff(b.id)).rejects.toThrow(/don't owe/);
   });
 
   it("re-checks when names change", async () => {
-    await neonStore(db).debts.split(hotel, { people: [{ personId: b.id, weight: 1 }], myWeight: 1 });
-    await neonStore(db).people.update(b.id, { aliases: ["Maija Virtanen"] });
+    await storeOf(db).debts.split(hotel, { people: [{ personId: b.id, weight: 1 }], myWeight: 1 });
+    await storeOf(db).people.update(b.id, { aliases: ["Maija Virtanen"] });
     const row = await insertTxn("2026-11-15", 380, "Payment from MAIJA VIRTANEN", { kind: "Spend", category: "Trip" });
-    expect((await runStep(dbStore(db), "settle", { today: "2026-12-01" })).settled).toBe(1);
-    expect((await neonStore(db).debts.list()).find((d) => d.txnId === row && d.kind === "repaid")?.personId).toBe(b.id);
+    expect((await runStep(storeOf(db).store, "settle", { today: "2026-12-01" })).settled).toBe(1);
+    expect((await storeOf(db).debts.list()).find((d) => d.txnId === row && d.kind === "repaid")?.personId).toBe(b.id);
   });
 });
 

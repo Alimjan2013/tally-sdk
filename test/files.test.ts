@@ -1,26 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { FILE_KEY, FILE_PATH, fileKeyOf, fileOwner, listFiles, newFileKey, saveFiles, trySaveFiles } from "../src/core/files";
-import { validateSave } from "../src/core/receipts";
+import type { Files } from "../src/server/platform";
+import { memoryFiles } from "./helpers/app";
+import { FILE_PATH, fileKeyOf, fileOwner, listFiles, newFileKey, saveFiles, trySaveFiles } from "../src/server/files";
+import { FILE_KEY, validateSave } from "../src/core/receipts";
 
-/** Enough of R2 for these tests. */
-function memBucket() {
-  const objs = new Map<string, { data: ArrayBuffer; type?: string }>();
-  return {
-    objs,
-    put: async (key: string, data: ArrayBuffer, o?: { httpMetadata?: { contentType?: string } }) => void objs.set(key, { data, type: o?.httpMetadata?.contentType }),
-    head: async (key: string) => (objs.has(key) ? { size: objs.get(key)!.data.byteLength } : null),
-    list: async ({ prefix }: { prefix: string }) => ({
-      truncated: false,
-      objects: [...objs].filter(([k]) => k.startsWith(prefix)).map(([key, v]) => ({ key, size: v.data.byteLength, httpMetadata: { contentType: v.type } })),
-    }),
-  } as unknown as R2Bucket & { objs: Map<string, unknown> };
-}
 const me = "00000000-0000-4000-8000-0000000000aa";
 const buf = (n: number) => new Uint8Array(n).buffer;
 
 describe("receipt files", () => {
   it("saves a document's files in one folder and lists photos first, in order", async () => {
-    const b = memBucket();
+    const b = memoryFiles();
     const key = await saveFiles(b, [
       { data: buf(3), type: "message/rfc822", name: "mail.eml" },
       { data: buf(1), type: "image/jpeg" },
@@ -42,9 +31,9 @@ describe("receipt files", () => {
   });
 
   it("still lists an email saved the old way, and refuses keys outside documents/", async () => {
-    const b = memBucket();
+    const b = memoryFiles();
     const old = "documents/2026-11-30/0b8a5b2e-55d9-4f43-9a3c-7d7f1f6f9e10.eml";
-    await b.put(old, buf(5));
+    await b.put(old, buf(5), "message/rfc822");
     expect(await listFiles(b, old)).toEqual([{ key: old, name: "email.eml", type: "message/rfc822", size: 5 }]);
     expect([fileOwner(old), fileKeyOf(old), fileKeyOf(old.replace(".eml", "/1.jpg"))]).toEqual([null, old, old.replace(".eml", "")]);
     expect(await listFiles(b, "neon/2026-11-01")).toEqual([]);
@@ -53,7 +42,7 @@ describe("receipt files", () => {
 
   it("never stops a receipt when there is no bucket or it fails", async () => {
     expect(await trySaveFiles(undefined, [{ data: buf(1), type: "image/jpeg" }], me)).toBeUndefined();
-    const broken = { put: async () => Promise.reject(new Error("R2 down")) } as unknown as R2Bucket;
+    const broken = { put: async () => Promise.reject(new Error("R2 down")) } as unknown as Files;
     expect(await trySaveFiles(broken, [{ data: buf(1), type: "image/jpeg" }], me)).toBeUndefined();
   });
 

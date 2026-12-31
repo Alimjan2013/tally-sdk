@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { brandDomain, isBrandDomain } from "../src/core/brands";
-import api from "../src/worker/api";
+import { logoRoutes } from "../src/server/routes/logo";
 
 describe("shop logos", () => {
   it("knows common shops by their bank text, and nothing else", () => {
@@ -27,13 +27,13 @@ describe("shop logos", () => {
       fetched.push(url);
       return url.includes("google") ? new Response("png", { headers: { "content-type": "image/png" } }) : new Response("", { status: 404 });
     });
-    const ok = await api.request("/logo/wolt.com", {}, {} as any);
+    const ok = await logoRoutes.request("/logo/wolt.com");
     expect(ok.status).toBe(200);
     expect(ok.headers.get("content-type")).toBe("image/png");
-    expect((await api.request("/logo/evil.example", {}, {} as any)).status).toBe(404);
+    expect((await logoRoutes.request("/logo/evil.example")).status).toBe(404);
     expect(fetched).toEqual(["https://www.google.com/s2/favicons?domain=wolt.com&sz=128"]);
 
     vi.stubGlobal("fetch", async () => new Response("", { status: 404 }));
-    expect((await api.request("/logo/hsl.fi", {}, {} as any)).status).toBe(404);
+    expect((await logoRoutes.request("/logo/hsl.fi")).status).toBe(404);
   });
 });

@@ -109,7 +109,7 @@ export interface TallyOptions {
   ask?: Asker;
   /** For exchange rates (receipts in another currency). */
   fetch?: typeof fetch;
-  /** "keep": import lines of accounts you haven't told tally about (the Worker, where accounts can come later). Default: throw. */
+  /** "keep": import lines of accounts you haven't told tally about (the server, where accounts can come later). Default: throw. */
   unknownAccounts?: "throw" | "keep";
 }
 

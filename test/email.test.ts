@@ -1,9 +1,8 @@
-import { describe, expect, it } from "vitest";
-import { buildReply, htmlToText, isForwardingConfirmation, parseEmail, replyReferences, senderAllowed } from "../src/core/email";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { buildReply, htmlToText, isForwardingConfirmation, parseEmail, replyReferences } from "../src/core/email";
 import { readReceipt } from "../src/core/receipts";
-import { createWorker, sharedByFromSubject } from "../src/worker/entry";
-
-const handleEmail = createWorker().receiveEmail;
+import { sharedByFromSubject } from "../src/server/ledger";
+import { ledgerOf, memoryFiles, OWNER, testApp } from "./helpers/app";
 
 const pdf = btoa("%PDF-1.4 fake invoice");
 const png = btoa("\x89PNG fake logo");
@@ -59,24 +58,6 @@ describe("receipt email", () => {
     expect(sharedByFromSubject("Re: lunch")).toBeUndefined();
   });
 
-  it("only takes mail from the owner's addresses", () => {
-    const env = { RECEIPT_SENDERS: "robin@example.com" };
-    expect(senderAllowed(env, "robin@example.com")).toBe(true);
-    expect(senderAllowed(env, "Robin+caf_=receipts=tally.example.com@Example.com")).toBe(true);
-    expect(senderAllowed(env, "spam@x.test")).toBe(false);
-    expect(senderAllowed(env, "")).toBe(false);
-    expect(senderAllowed({ RECEIPT_SENDERS: "me@b.test" }, "robin@example.com")).toBe(false);
-    expect(senderAllowed({}, "robin@example.com")).toBe(false); // nobody is the first user by default
-    expect(isForwardingConfirmation("(#123) Gmail Forwarding Confirmation - Receive Mail from x", "forwarding-noreply@google.com")).toBe(true);
-  });
-
-  it("passes mail from strangers on instead of reading it", async () => {
-    let forwarded = "";
-    const message: any = { from: "spam@x.test", to: "receipts@tally.example", raw: new Response(raw).body, forward: async (to: string) => void (forwarded = to), setReject: () => {} };
-    expect(await handleEmail(message, { RECEIPT_SENDERS: "robin@example.com", FORWARD_TO: "robin@example.com", API_TOKEN: "x", NOTION_TOKEN: "", NOTION_DATABASE_ID: "" } as any)).toEqual({ status: "passed-on" });
-    expect(forwarded).toBe("robin@example.com");
-  });
-
   it("sends the email text and the PDF to the model together", async () => {
     const m = await parseEmail(raw);
     let body: any;
@@ -101,6 +82,52 @@ describe("receipt email", () => {
     expect(r).toContain("\r\n\r\nLinked.\r\n— tally");
     expect(htmlToText("<p>a&amp;b</p><br>c")).toBe("a&b\nc");
     expect(htmlToText("&#128512;&#99999999;")).toBe("😀");
+  });
+});
+
+describe("an email that comes in", () => {
+  afterEach(() => (vi.unstubAllGlobals(), vi.restoreAllMocks()));
+  const mail = (from: string, text = raw) => ({ from, to: "receipts@tally.example", raw: new TextEncoder().encode(text).buffer as ArrayBuffer });
+  const answer = (receipt: object) => async () => Response.json({ id: "x", object: "chat.completion", created: 1, model: "m", choices: [{ index: 0, message: { role: "assistant", content: JSON.stringify(receipt) }, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } });
+  const booking = { kind: "booking", summary: "Flights Oslo–Rome", incoming: false, store: "Norwegian", date: "2026-11-20", currency: "EUR", reference: "ABC123", dueDate: null, total: 1631, items: [{ item: "Flights", original: "", price: 1631, discount: false, subCategory: "Travel" }] };
+  const known: Record<string, string> = { "robin@example.com": OWNER, "bea@example.com": ledgerOf("bea") };
+  const start = async (files = memoryFiles()) => ({ files, app: await testApp({ files, settings: { AI_API_KEY: "k" }, ledgerOfSender: async (address) => known[address] ?? null }) });
+
+  it("is saved in the ledger of who sent it, with the original kept, and answered", async () => {
+    vi.stubGlobal("fetch", answer(booking));
+    const { app, files } = await start();
+    // Gmail's own forwarding adds a +tag and capitals.
+    const res = await app.front.mail(mail("Bea+caf_=receipts=tally.example@Example.com"));
+    expect((res as { reply: string }).reply).toContain("In-Reply-To: <abc@mail.example>");
+    const receipts = async (id: string) => (await app.store(id).store.load()).facts.filter((f) => f.type === "document" && f.source === "email");
+    const [saved] = await receipts(ledgerOf("bea"));
+    expect(saved).toMatchObject({ amount: 1631, currency: "EUR" });
+    expect(await receipts(OWNER)).toEqual([]);
+    const kept = (await files.list(`documents/${ledgerOf("bea")}/`)).map((f) => f.key.split("/").pop());
+    expect(kept).toEqual(["invoice.pdf", "mail.eml"]);
+  });
+
+  it("is passed on, unread, when nobody here sent it", async () => {
+    const asked = vi.fn();
+    vi.stubGlobal("fetch", asked);
+    const { app, files } = await start();
+    expect(await app.front.mail(mail("spam@x.test"))).toEqual({ forward: true });
+    expect(await app.front.mail(mail(""))).toEqual({ forward: true });
+    expect(asked).not.toHaveBeenCalled();
+    expect(await files.list("documents/")).toEqual([]);
+  });
+
+  it("is passed on when it is Gmail asking to confirm the forwarding", async () => {
+    const { app } = await start();
+    expect(await app.front.mail(mail("robin@example.com", raw.replace(/Subject: .*/, "Subject: (#123) Gmail Forwarding Confirmation - Receive Mail from x")))).toEqual({ forward: true });
+    expect(isForwardingConfirmation("Hello", "forwarding-noreply@google.com")).toBe(true);
+  });
+
+  it("says so in the reply when it couldn't be read", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubGlobal("fetch", async () => new Response("{}", { status: 400 }));
+    const { app } = await start();
+    expect(((await app.front.mail(mail("robin@example.com"))) as { reply: string }).reply).toContain("Not saved");
   });
 });
 

@@ -1,6 +1,6 @@
 /**
  * Shop names → the shop's web domain, so the app can show the shop's real logo.
- * The logo itself is fetched by the Worker (GET /api/logo/:domain, worker/routes/logo.ts),
+ * The logo itself is fetched by the server (GET /api/logo/:domain, server/routes/logo.ts),
  * only for domains listed here. Unknown shops show a lettered badge instead.
  *
  * Add a shop: one line, a pattern on the bank text or row name, and its domain.
@@ -85,5 +85,5 @@ export function brandDomain(name: string | null | undefined): string | null {
   return null;
 }
 
-/** Only domains in the list above get a logo (the Worker is not an open image proxy). */
+/** Only domains in the list above get a logo (the server is not an open image proxy). */
 export const isBrandDomain = (domain: string) => DOMAINS.has(domain);

@@ -1,26 +1,28 @@
 /** Nothing goes missing quietly: a failed import is fetched again, a failed step is an alert, a rule that can't work is refused. */
 import { describe, expect, it } from "vitest";
-import { listAlerts, recordSteps } from "../src/core/alerts";
-import { listConnections, saveSession, setAccountTargets, syncBanks } from "../src/core/bank/sync";
-import { dbStore } from "../src/core/db/core";
-import { neonStore } from "../src/core/db/neon-store";
-import { ingest } from "../src/core/ingest";
+import { listAlerts, recordSteps } from "../src/sqlite/alerts";
+import { listConnections, saveSession, setAccountTargets } from "../src/sqlite/bank";
+import { syncBanks } from "../src/server/bank-sync";
+import { ingest } from "../src/server/bank-rows";
 import { runPipeline } from "../src/core/pipeline";
 import { buildReport, myAmount, type Txn } from "../src/core/report";
 import { createTally, memoryStore } from "../src/index";
-import { testDb } from "./helpers/pglite";
+import { acc } from "../src/core/accounts";
+import { storeOf, testDb } from "./helpers/db";
+
+const DEFS = [acc({ name: "Business", ledger: true, ledgerTarget: true })];
 
 describe("bank sync", () => {
   const line = (id: string, date: string) => ({ entry_reference: id, transaction_amount: { amount: "10", currency: "EUR" }, credit_debit_indicator: "DBIT", status: "BOOK", booking_date: date, creditor: { name: `Shop ${id}` } });
 
   it("asks for the same days again when the rows were not saved", async () => {
     const db = await testDb();
-    await saveSession(db, { session_id: "s", aspsp: { name: "Business", country: "FI" }, accounts: [{ uid: "u1", currency: "EUR", name: "Main" }] } as any, null);
-    await setAccountTargets(db, "u1", "Business", null);
+    await saveSession(db, { session_id: "s", aspsp: { name: "Business", country: "FI" }, accounts: [{ uid: "u1", currency: "EUR", name: "Main" }] } as any, null, DEFS);
+    await setAccountTargets(db, "u1", "Business", null, DEFS);
     const all = [line("a", "2026-10-01"), line("b", "2026-12-01")];
     const asked: string[] = [];
     const eb: any = { balances: async () => [], transactions: async (_: string, from: string) => (asked.push(from), all.filter((x) => x.booking_date >= from)) };
-    const base = { db, eb, saveBalances: async () => [], today: "2026-12-03" };
+    const base = { store: storeOf(db), eb, saveBalances: async () => [], today: "2026-12-03" };
     await expect(syncBanks({ ...base, importRows: async () => Promise.reject(new Error("database unavailable")) })).rejects.toThrow("database unavailable");
     await expect(syncBanks({ ...base, importRows: async () => ({ created: 1, errors: ["2026-10-01…: too slow"] }) })).rejects.toThrow("too slow");
     expect((await listConnections(db))[0]!.accounts[0]!.syncedUntil).toBeNull();
@@ -33,12 +35,12 @@ describe("bank sync", () => {
 
   it("a line that can't be read is an alert, and doesn't hold up the others", async () => {
     const db = await testDb();
-    const store = neonStore(db);
+    const store = storeOf(db);
     await store.tell({ accounts: [{ name: "Business" }] });
-    await saveSession(db, { session_id: "s", aspsp: { name: "Business", country: "FI" }, accounts: [{ uid: "u1", currency: "EUR", name: "Main" }] } as any, null);
-    await setAccountTargets(db, "u1", "Business", null);
+    await saveSession(db, { session_id: "s", aspsp: { name: "Business", country: "FI" }, accounts: [{ uid: "u1", currency: "EUR", name: "Main" }] } as any, null, DEFS);
+    await setAccountTargets(db, "u1", "Business", null, DEFS);
     const eb: any = { balances: async () => [], transactions: async () => [line("a", "2026-12-01"), line("b", "2026-12-32")] };
-    await syncBanks({ db, eb, saveBalances: async () => [], today: "2026-12-03", importRows: (rows) => ingest({ store }, rows) });
+    await syncBanks({ store, eb, saveBalances: async () => [], today: "2026-12-03", importRows: (rows) => ingest({ store }, rows) });
     expect((await store.rows.list()).map((r) => r.name)).toEqual(["Shop a"]);
     expect((await listConnections(db))[0]!.accounts[0]!.syncedUntil).toBe("2026-12-03");
     expect((await listAlerts(db)).map((a) => `${a.title}: ${a.text}`)).toEqual([expect.stringMatching(/^Reading a bank line failed: .*Shop b.*2026-12-32/)]);
@@ -48,7 +50,7 @@ describe("bank sync", () => {
 describe("a failed step", () => {
   it("opens an alert that names it, and the next good run closes it", async () => {
     const db = await testDb();
-    const store = dbStore(db);
+    const store = storeOf(db).store;
     let broken = true;
     const flaky = { ...store, load: async () => (broken ? Promise.reject(new Error("no connection")) : store.load()) };
     await recordSteps(db, await runPipeline(flaky, { steps: ["rules", "settle"] }));

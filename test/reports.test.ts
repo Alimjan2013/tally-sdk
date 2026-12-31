@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEMO_ACCOUNTS as ACC, demoSnapshots, demoTxns } from "../src/core/demo";
 import type { BalanceRow, Snapshot } from "../src/core/balances";
-import { neonStore } from "../src/core/db/neon-store";
-import { loadWorth, makeMonthlyReport, monthlyReportCron } from "../src/core/db/reports";
+import { loadWorth, makeMonthlyReport } from "../src/server/reports";
 import { buildMonthlyReport, forecastMonth, monthEnd, usualMonths, reportCsv } from "../src/core/monthly-report";
 import { summarize } from "../src/core/balances";
 import { worthSeries } from "../src/core/networth";
@@ -10,7 +9,7 @@ import { buildReport, type Txn } from "../src/core/report";
 import { addDays, addMonth } from "../src/core/util";
 import { nextChargeFrom, summarizeSubscriptions, type RecurringLike } from "../src/core/subscriptions";
 import type { LedgerRow } from "../src/core/types";
-import { testDb } from "./helpers/pglite";
+import { storeOf, testDb } from "./helpers/db";
 import { line, txn } from "./helpers/rows";
 
 const rec = (merchant: string, extra: Partial<RecurringLike> = {}): RecurringLike => ({
@@ -192,20 +191,22 @@ describe("forecast and monthly report", () => {
   });
 });
 
-describe("on Neon (PGlite)", () => {
+describe("from the ledger", () => {
   const lrow = (importId: string, date: string, amount: number, name: string, extra: Partial<LedgerRow> = {}) => line(importId, date, amount, { name, account: "Business", category: "Subscriptions", ...extra });
 
-  it("loads the net worth curve, and saves the month's report on the 1st", async () => {
+  it("works out the net worth curve and the month's report", async () => {
     const db = await testDb();
-    const store = neonStore(db, { fetch: (async () => new Response("{}", { status: 500 })) as any });
+    const store = storeOf(db, { fetch: (async () => new Response("{}", { status: 500 })) as any });
     await store.import([
       lrow("a", "2026-09-03", -9.99, "Spotify P1"),
       lrow("b", "2026-10-03", -9.99, "Spotify P2"),
       lrow("c", "2026-11-03", -11.99, "Spotify P3"),
       lrow("d", "2026-11-01", 2500, "Palkka", { kind: "Earn", category: "Salary" }),
     ]);
-    await db.query(`insert into things (type, key, name, data) values ('merchant', 'spotify', 'Spotify', '{"recurring": {"amount": 11.99, "amountSeen": 9.99, "status": "active", "lastDate": "2026-11-03"}}')`);
-    await db.query(`insert into facts (type, source, account, date, amount, currency) values ('balance', 'Manual', 'Business', '2026-11-10', 3000, 'EUR')`);
+    await store.store.apply([
+      { op: "putThing", thing: { type: "merchant", key: "spotify", name: "Spotify", data: { recurring: { amount: 11.99, amountSeen: 9.99, status: "active", lastDate: "2026-11-03" } } } },
+      { op: "addFact", fact: { id: crypto.randomUUID(), type: "balance", source: "Manual", account: "Business", date: "2026-11-10", amount: 3000, currency: "EUR" } },
+    ]);
 
     const subs = await store.recurring.summary("2026-11-30");
     expect(subs.items[0]).toMatchObject({ name: "Spotify", monthly: 11.99, nextDate: "2026-12-03" });
@@ -221,16 +222,14 @@ describe("on Neon (PGlite)", () => {
     expect(live.complete).toBe(false);
     expect(live.subscriptions.priceChanges).toEqual([{ name: "Spotify", date: "2026-11-03", from: 9.99, to: 11.99 }]);
 
-    const res = await monthlyReportCron(store, new Date("2026-12-01T03:00:00Z"));
-    expect(res.month).toBe("2026-11");
-    const [{ data: r }] = await db.query("select data from monthly_reports where month = $1", ["2026-11"]);
+    const r = await makeMonthlyReport(store, "2026-11", new Date("2026-12-01T03:00:00Z"));
     expect(r.complete).toBe(true);
     expect(r.totals.income).toBe(2500);
     expect(r.netWorth).toEqual({ start: 511.99, end: 3000, change: 2488.01, flow: 2488.01, checks: 0 });
   });
 
   it("moves past days when you say later where a transfer went", async () => {
-    const store = neonStore(await testDb());
+    const store = storeOf(await testDb());
     await store.accounts.save({ name: "Rainy Day", balance: true });
     for (const [account, balance] of [["Business", 900], ["Rainy Day", 100]] as const) await store.balances.addSnapshot({ account, balance, date: "2026-11-01", expected: null, gap: null });
     await store.import([lrow("m", "2026-11-05", -600, "To the fund", { kind: "Spend", account: "Business" })]);
@@ -244,7 +243,7 @@ describe("on Neon (PGlite)", () => {
 
   it("takes money put straight from savings into someone's pocket off once, whenever you check the savings", async () => {
     // The test user's savings rule: "savings vault" is Rainy Day.
-    const store = neonStore(await testDb());
+    const store = storeOf(await testDb());
     await store.accounts.save({ name: "Revolut", balance: true, source: "statement", pockets: ["Kitty"] });
     const savings = async () => (await store.balances.summary("2026-11-20")).summary.accounts.find((a) => a.account === "Rainy Day")!.balance;
     await store.balances.addSnapshot({ account: "Rainy Day", balance: 1000, date: "2026-11-01" });
@@ -256,7 +255,7 @@ describe("on Neon (PGlite)", () => {
   });
 
   it("counts money moved into a fund in another currency in the report's net worth", async () => {
-    const store = neonStore(await testDb());
+    const store = storeOf(await testDb());
     const rates = (async () => Response.json({ rates: { USD: 2 }, date: "2026-11-30" })) as unknown as typeof fetch;
     await store.accounts.save({ name: "Dollar Fund", currency: "USD", balance: true });
     for (const [account, balance] of [["Business", 500], ["Dollar Fund", 100]] as const) await store.balances.addSnapshot({ account, balance, date: "2026-11-01", expected: null, gap: null });
