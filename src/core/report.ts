@@ -57,11 +57,13 @@ export type CategoryAnswer = "gift" | "gift-in" | "refund" | "payback" | "move" 
 /**
  * What you told tally about your categories (category things' data):
  * `apart` ones get their own line in every report (e.g. what a summer house costs) and are never subscriptions;
- * `everyday` ones (e.g. groceries) are never taken for subscriptions either.
+ * `everyday` ones (e.g. groceries) are never taken for subscriptions either;
+ * `fixed` ones (e.g. rent) come back every month too, but are listed as fixed costs, not as subscriptions.
  */
 export interface CategoryTags {
   apart: string[];
   everyday: string[];
+  fixed?: string[];
   answers?: Partial<Record<CategoryAnswer, string>>;
 }
 export const NO_TAGS: CategoryTags = { apart: [], everyday: [] };
@@ -76,7 +78,7 @@ export const categoryTags = (things: { type: string; name: string; archived?: bo
   const cats = things.filter((t) => t.type === "category" && !t.archived);
   const answers: Partial<Record<CategoryAnswer, string>> = {};
   for (const t of [...cats].sort((a, b) => a.name.localeCompare(b.name))) if (t.data.answer && !answers[t.data.answer as CategoryAnswer]) answers[t.data.answer as CategoryAnswer] = t.name;
-  return { apart: cats.filter((t) => t.data.apart).map((t) => t.name).sort(), everyday: cats.filter((t) => t.data.everyday).map((t) => t.name).sort(), answers };
+  return { apart: cats.filter((t) => t.data.apart).map((t) => t.name).sort(), everyday: cats.filter((t) => t.data.everyday).map((t) => t.name).sort(), fixed: cats.filter((t) => t.data.fixed).map((t) => t.name).sort(), answers };
 };
 
 type KindOf = Pick<Txn, "kind" | "amountHome"> & { account?: Account | null; to?: string | null };
@@ -412,6 +414,19 @@ const samePrice = (amounts: number[]) => {
   return amounts.every((a) => Math.abs(a - m) <= Math.max(0.1, m * 0.03));
 };
 
+/** From one monthly charge to the next. */
+const monthApart = (g: number) => g >= 25 && g <= 36;
+
+/**
+ * The payments at the last price, when it is one fixed price paid at least 3 times, every time a month apart, and at
+ * least as often as anything else there: the plan at a shop where you once bought a phone or paid a first bill twice as high.
+ */
+function onePlan(list: Txn[]): Txn[] | null {
+  const price = Math.abs(list.at(-1)!.amountHome!);
+  const plan = list.filter((r) => samePrice([price, Math.abs(r.amountHome!)]));
+  return plan.length >= 3 && plan.length * 2 >= list.length && gapsOf(plan).every(monthApart) ? plan : null;
+}
+
 /**
  * One new price, less than twice or half the old one, right after 3 payments at the old one. For a payment not
  * `known` yet it has to come twice: a single odd bill at a shop with fixed prices looks the same.
@@ -430,22 +445,60 @@ function newPrice(amounts: number[], known: boolean) {
  * The one detector behind the Subscriptions page, the Inbox and Trends. At least 3 months, at most one
  * main payment a month (mainPayments leaves small extras out), a gap of 25 to 35 days, amounts within 10% (or one new price
  * after at least 3 at the old one: newPrice; `known` are the merchants found before), and the last one in the past 45 days.
+ * One fixed price a month among a few other payments there counts too (onePlan).
  * Everyday and kept-apart categories (CategoryTags) are skipped, and so are rows that aren't your money (share 0).
  */
 export function findRecurring(rows: Txn[], today: string, tags: CategoryTags = NO_TAGS, known: ReadonlySet<string> = new Set()): RecurringFound[] {
   const out: RecurringFound[] = [];
   for (const [merchant, paid] of costsByMerchant(rows, tags)) {
-    const list = mainPayments(paid, (r) => Math.abs(r.amountHome!));
-    const months = new Set(list.map((r) => monthOf(r.date)));
-    if (months.size < 3 || list.length > months.size + 1) continue;
-    const g = median(gapsOf(list));
-    if (g < 25 || g > 35) continue;
-    const amounts = list.map((r) => Math.abs(r.amountHome!));
-    if (!steady(amounts.slice(-4)) && !newPrice(amounts, known.has(merchant))) continue;
-    if (daysBetween(list.at(-1)!.date, today) > 45) continue;
+    const main = mainPayments(paid, (r) => Math.abs(r.amountHome!));
+    const list = everyMonth(main, known.has(merchant)) ? main : onePlan(paid);
+    if (!list || daysBetween(list.at(-1)!.date, today) > 45) continue;
     out.push(foundOf(merchant, list, "month"));
   }
   return out.sort((a, b) => b.amount - a.amount);
+}
+
+function everyMonth(list: Txn[], known: boolean) {
+  const months = new Set(list.map((r) => monthOf(r.date)));
+  if (months.size < 3 || list.length > months.size + 1) return false;
+  const g = median(gapsOf(list));
+  if (g < 25 || g > 35) return false;
+  const amounts = list.map((r) => Math.abs(r.amountHome!));
+  return steady(amounts.slice(-4)) || newPrice(amounts, known);
+}
+
+/** A monthly payment the bank seems to print under a new name now. */
+export interface Renamed extends RecurringFound {
+  /** The merchant key it had before, and the bank's text then. */
+  was: string;
+  wasName: string;
+}
+
+/**
+ * A monthly payment that goes on under another name ("Claude", then "Anthropic* Claude Sub"): the new name's first
+ * charge comes a month after the last one at the old name, at the same price and in the same category, and the old name
+ * charges nothing after it. Together at least 3 charges. Only a guess, so it is asked, and not made at all when two old names fit.
+ * `skip` are the merchants to leave alone.
+ */
+export function findRenamed(rows: Txn[], today: string, tags: CategoryTags = NO_TAGS, skip: ReadonlySet<string> = new Set()): Renamed[] {
+  const all = [...costsByMerchant(rows, tags)];
+  const out: Renamed[] = [];
+  for (const [merchant, list] of all) {
+    const first = list[0]!;
+    if (skip.has(merchant) || list.length > 2 || !first.category || daysBetween(list.at(-1)!.date, today) > 45) continue;
+    const price = Math.abs(first.amountHome!);
+    const fits = all.flatMap(([was, old]) => {
+      if (was === merchant || old.at(-1)!.date >= first.date) return [];
+      const before = old.filter((r) => r.category === first.category && samePrice([price, Math.abs(r.amountHome!)]));
+      const both = [...before.slice(-3), ...list];
+      return before.length && both.length >= 3 && before.at(-1) === old.at(-1) && samePrice(both.map((r) => Math.abs(r.amountHome!))) && gapsOf(both).every(monthApart) ? [{ was, old: before }] : [];
+    });
+    if (fits.length !== 1) continue;
+    const { was, old } = fits[0]!;
+    out.push({ ...foundOf(merchant, [...old, ...list], "month"), was, wasName: bankText(old.at(-1)!) });
+  }
+  return out;
 }
 
 /** How late a yearly payment may be before it counts as stopped, in days since the last one. */
@@ -477,7 +530,7 @@ function foundOf(merchant: string, list: Txn[], every: RecurringFound["every"]):
   return {
     every,
     merchant,
-    lastName: last.name,
+    lastName: bankText(last),
     amount: Math.abs(last.amountHome!),
     category: last.category,
     account: last.account,

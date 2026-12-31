@@ -12,6 +12,7 @@ import { judge, thingInsert, thingUpdate, thingsOf } from "../view";
 export interface CategoryRole {
   apart?: boolean;
   everyday?: boolean;
+  fixed?: boolean;
   answer?: CategoryAnswer | null;
 }
 
@@ -36,13 +37,13 @@ export function settingsOps(io: Ledger) {
       if (value.length > 50 || value.some((h) => h.length > 300)) throw new Error("At most 50 habits, each of 300 characters at most.");
       await io.write([thingInsert({ type: "setting", key: HABITS, name: "Habits", data: { value } })]);
     },
-    /** What a category is to you: kept apart, everyday, or where one of tally's own answers files money (one category per answer). */
+    /** What a category is to you: kept apart, everyday, a fixed cost, or where one of tally's own answers files money (one category per answer). */
     async saveCategory(name: string, set: CategoryRole) {
       const l = await io.load();
       const cats = thingsOf(l, "category");
       const cur = cats.find((t) => t.name === name);
       const data: Record<string, unknown> = { ...(cur?.data ?? {}) };
-      for (const k of ["apart", "everyday", "answer"] as const) if (k in set) set[k] ? (data[k] = set[k]) : delete data[k];
+      for (const k of ["apart", "everyday", "fixed", "answer"] as const) if (k in set) set[k] ? (data[k] = set[k]) : delete data[k];
       const stmts: Change[] = [];
       // One category per answer: giving it to this one takes it from any other.
       if (set.answer) for (const t of cats) if (t.name !== name && t.data.answer === set.answer) { const { answer: _a, ...rest } = t.data; stmts.push(thingUpdate(t.id, { data: rest })); }

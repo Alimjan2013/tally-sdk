@@ -44,7 +44,7 @@ function validateCategory(b: any): { name: string; set: CategoryRole } | string 
   const name = typeof b?.name === "string" ? b.name.trim() : "";
   if (!name || name.length > 100) return "name must be a category name";
   const set: CategoryRole = {};
-  for (const k of ["apart", "everyday"] as const) if (k in (b ?? {})) { if (typeof b[k] !== "boolean") return `${k} must be true or false`; set[k] = b[k]; }
+  for (const k of ["apart", "everyday", "fixed"] as const) if (k in (b ?? {})) { if (typeof b[k] !== "boolean") return `${k} must be true or false`; set[k] = b[k]; }
   if ("answer" in (b ?? {})) { if (b.answer !== null && !ANSWERS.includes(b.answer)) return `answer must be one of ${ANSWERS.join(", ")}, or null`; set.answer = b.answer; }
   return { name, set };
 }
@@ -62,7 +62,7 @@ route(rulesRoutes, "post", "/categories/rename", {
   return { ...done, tags: (await st(c).know()).tags };
 });
 
-/** POST /api/categories {name, apart?, everyday?, answer?} -> sets what a category is to you (see CategoryTags in core/report.ts). */
+/** POST /api/categories {name, apart?, everyday?, fixed?, answer?} -> sets what a category is to you (see CategoryTags in core/report.ts). */
 route(rulesRoutes, "post", "/categories", { body: validateCategory }, async (c, { name, set }) => {
   await st(c).categories.save(name, set);
   return { tags: (await st(c).know()).tags };

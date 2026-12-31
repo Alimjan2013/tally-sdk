@@ -55,5 +55,15 @@ route(inboxRoutes, "patch", "/recurring/:id", { body: (b) => b ?? {} }, async (c
   return { ok: true, ...r };
 });
 
+/** POST /api/recurring {rowId, status: active|dismissed|suggested|null, every?: month|year} -> whether this payment comes back; null forgets the answer. */
+route(inboxRoutes, "post", "/recurring", {
+  body: (b) => {
+    if (b?.status !== null && !["active", "dismissed", "suggested"].includes(b?.status)) return "status must be active, dismissed, suggested or null";
+    if (b.every !== undefined && b.every !== "month" && b.every !== "year") return "every must be month or year";
+    return { rowId: String(b.rowId ?? ""), status: b.status as "active" | "dismissed" | "suggested" | null, every: b.every as "month" | "year" | undefined };
+  },
+  ids: [],
+}, async (c, { rowId, ...change }) => ({ ok: true, ...(await st(c).recurring.setFor(rowId, change)) }));
+
 /** POST /api/engine/run -> run the whole pipeline now (rules, transfers, receipts, settle-up, model, recurring). */
 route(inboxRoutes, "post", "/engine/run", { ids: [] }, (c) => (st(c), pipelineNow(c.env)));

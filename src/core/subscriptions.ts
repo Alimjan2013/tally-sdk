@@ -24,6 +24,8 @@ export interface RecurringLike {
   nextDate: string | null;
   hits: number;
   status: "suggested" | "active" | "dismissed";
+  /** Merchant keys the bank printed it under before. */
+  also?: string[];
 }
 
 export interface Charge {
@@ -47,6 +49,8 @@ export interface Subscription {
   merchant: string;
   name: string;
   category: string | null;
+  /** In a category you marked as fixed costs (rent): listed apart from the subscriptions. */
+  fixed: boolean;
   status: "suggested" | "active";
   every: "month" | "year";
   /** Your share of the last charge. */
@@ -84,9 +88,11 @@ export interface UpcomingCharge {
 export interface SubscriptionSummary {
   asOf: string;
   items: Subscription[];
-  /** Still charging (not quiet). */
+  /** Everything still charging (not quiet): the two below together. */
   monthlyTotal: number;
   yearlyTotal: number;
+  subscriptions: { monthly: number; yearly: number };
+  fixedCosts: { monthly: number; yearly: number };
   /** Next 60 days. */
   upcoming: UpcomingCharge[];
   quiet: Subscription[];
@@ -99,16 +105,20 @@ const quietAfter = { month: QUIET_DAYS, year: YEAR_AND_A_MONTH };
 /** How far back a payment's charges are read, in days: 13 months, or the last three of a yearly one. */
 export const SEEN_DAYS = { month: 400, year: 1200 };
 
-/** A price differs when it moved more than 10 cents and 2%. */
-export const priceMoved = (a: number, b: number) => Math.abs(a - b) > Math.max(0.1, Math.abs(a) * 0.02);
+/** A price differs when it moved more than 10 cents and 3%: less is an exchange rate, or a phone bill with a call on it. */
+export const priceMoved = (a: number, b: number) => Math.abs(a - b) > Math.max(0.1, Math.abs(a) * 0.03);
+/** A price that never moved by a cent in 3 charges says more: then 1% is a new one (rent). */
+const firmPriceMoved = (before: number[], b: number) => before.length === 3 && before.every((p) => p === before[0]) && Math.abs(b - before[0]!) >= before[0]! * 0.01;
 
 /**
  * The rows that are charges of this payment: expenses whose bank text has its merchant key. A shop that also
  * charges small extras (rent and a water bill) counts only the payments near `price` or above; for a yearly payment one extra is enough.
+ * A payment of more than 3 times the price, or less than a third, is something else bought there (a phone, at the phone company).
  */
 export function chargesOf(rows: Txn[], merchant: string, price?: number, every: "month" | "year" = "month"): Charge[] {
   const main = every === "year" ? atLeastHalf : mainPayments;
-  return main(rowsOf(rows, merchant), (t) => -t.amountHome!, price).map((t) => ({ id: t.id, date: t.date, price: r2(-t.amountHome!), mine: r2(-myAmount(t)), account: t.account }));
+  const list = rowsOf(rows, merchant).filter((t) => !price || (-t.amountHome! <= price * 3 && -t.amountHome! >= price / 3));
+  return main(list, (t) => -t.amountHome!, price).map((t) => ({ id: t.id, date: t.date, price: r2(-t.amountHome!), mine: r2(-myAmount(t)), account: t.account }));
 }
 const rowsOf = (rows: Txn[], merchant: string) =>
   rows.filter((t) => t.kind === "Spend" && t.amountHome != null && t.amountHome < 0 && merchantKey(bankText(t)) === merchant).sort((a, b) => a.date.localeCompare(b.date));
@@ -124,7 +134,7 @@ export function priceChangesOf(charges: Charge[]): PriceChange[] {
   for (let i = 1; i < charges.length; i++) {
     const a = charges[i - 1].price;
     const b = charges[i].price;
-    if (priceMoved(a, b)) out.push({ date: charges[i].date, from: a, to: b });
+    if (priceMoved(a, b) || firmPriceMoved(charges.slice(Math.max(0, i - 3), i).map((c) => c.price), b)) out.push({ date: charges[i].date, from: a, to: b });
   }
   return out;
 }
@@ -163,12 +173,14 @@ export function buildSubscription(r: RecurringLike, all: Txn[], today: string, t
   const daysSinceLast = lastDate ? daysBetween(lastDate, today) : null;
   const quiet = daysSinceLast != null && daysSinceLast > quietAfter[every];
   const yearAgo = addMonth(today, -12);
+  // As its rows are filed now, so a renamed or changed category shows at once.
+  const category = (last && rows.find((t) => t.id === last.id)?.category) || r.category;
   return {
     id: r.id,
     merchant: r.merchant,
     name: displayName(r, rows),
-    // As its rows are filed now, so a renamed or changed category shows at once.
-    category: (last && rows.find((t) => t.id === last.id)?.category) || r.category,
+    category,
+    fixed: !!category && !!tags.fixed?.includes(category),
     status: r.status,
     every,
     charge: r2(charge),
@@ -188,22 +200,32 @@ export function buildSubscription(r: RecurringLike, all: Txn[], today: string, t
   };
 }
 
+/** Old merchant key -> the one it goes by now, for the payments the bank gave a new name (`also`), through every name it had. */
+export function newNames(recurring: Pick<RecurringLike, "merchant" | "status" | "also">[]): Map<string, string> {
+  const now = new Map<string, string>();
+  for (const r of recurring) if (r.status !== "dismissed") for (const was of r.also ?? []) if (was !== r.merchant) now.set(was, r.merchant);
+  for (const was of now.keys()) for (let i = 0; i < now.size && now.has(now.get(was)!); i++) now.set(was, now.get(now.get(was)!)!);
+  return now;
+}
+
 /**
  * One shop the bank prints two ways ("Fonia" and "Fonia Mobile") is one payment: when one key starts the other and
  * the prices are close, their charges are put together under the one you confirmed, else the one charging last.
+ * So is one the bank gave a new name (`also`).
  * A text that only gained words ("Fonia Mobile" while just "Fonia" is known) belongs to that entry, as findRecurring counts it.
  */
-function joined(recurring: RecurringLike[], rows: Txn[]): { list: RecurringLike[]; rows: Txn[] } {
+export function joined(recurring: RecurringLike[], rows: Txn[]): { list: RecurringLike[]; rows: Txn[] } {
   const live = recurring.filter((r) => r.status !== "dismissed");
   const order = [...live].sort((a, b) => Number(b.status === "active") - Number(a.status === "active") || (b.lastDate ?? "").localeCompare(a.lastDate ?? ""));
-  const into = new Map<string, string>();
+  const into = newNames(live);
   const list: RecurringLike[] = [];
   for (const r of order) {
+    if (into.has(r.merchant)) continue;
     const same = list.find((x) => (x.every ?? "month") === (r.every ?? "month") && sameMerchantKey(x.merchant, r.merchant) && Math.abs(x.amount - r.amount) <= Math.max(x.amount, r.amount) * 0.25);
     if (same) into.set(r.merchant, same.merchant);
     else list.push(r);
   }
-  const known = new Set(recurring.map((r) => r.merchant));
+  const known = new Set([...recurring.map((r) => r.merchant), ...into.keys()]);
   for (const t of rows) {
     const key = merchantKey(bankText(t));
     if (known.has(key) || into.has(key)) continue;
@@ -234,12 +256,15 @@ export function summarizeSubscriptions(recurring: RecurringLike[], rows: Txn[], 
   const priceChanges = items
     .flatMap((s) => s.priceChanges.filter((p) => p.date > yearAgo).map((p) => ({ ...p, id: s.id, name: s.name })))
     .sort((a, b) => b.date.localeCompare(a.date));
-  const sum = (list: Subscription[], by: "monthly" | "yearly" = "monthly") => r2(list.reduce((t, s) => t + s[by], 0));
+  const sum = (list: Subscription[]) => ({ monthly: r2(list.reduce((t, s) => t + s.monthly, 0)), yearly: r2(list.reduce((t, s) => t + s.yearly, 0)) });
+  const total = sum(live);
   return {
     asOf: today,
     items,
-    monthlyTotal: sum(live),
-    yearlyTotal: sum(live, "yearly"),
+    monthlyTotal: total.monthly,
+    yearlyTotal: total.yearly,
+    subscriptions: sum(live.filter((s) => !s.fixed)),
+    fixedCosts: sum(live.filter((s) => s.fixed)),
     upcoming,
     quiet: items.filter((s) => s.quiet),
     priceChanges,

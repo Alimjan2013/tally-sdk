@@ -53,7 +53,7 @@ export interface Telling {
   /** Your accounts. Only `name` is needed: the rest stays as you told it before, or starts as an everyday account of yours in your home currency. */
   accounts?: AccountInput[];
   /** Categories and what they mean: kept apart from everyday spending, counted as everyday, or an answer tally uses. */
-  categories?: (string | { name: string; apart?: boolean; everyday?: boolean; answer?: CategoryAnswer })[];
+  categories?: (string | { name: string; apart?: boolean; everyday?: boolean; fixed?: boolean; answer?: CategoryAnswer })[];
   /** People, and the names banks print for them. Relation "me" and "partner" are used by rules. */
   people?: { name: string; relation: string; aliases: string[] }[];
   /** Row rules, first match wins: what a new bank line is (see rule-engine.ts for `when` and `then`). */
@@ -286,6 +286,8 @@ export function createTally(o: TallyOptions) {
     recurring: {
       list: decision.listRecurring,
       set: decision.setRecurring,
+      /** What you say about a payment: it comes back every month or year ("active"), or it doesn't ("dismissed"); null forgets the answer. */
+      setFor: decision.setRecurringFor,
       /** What they cost you: a month, a year, what comes next, prices that changed, and the ones gone quiet. Dismissed ones are left out. */
       async summary(day?: string) {
         const today = day ?? (await ctx()).today;

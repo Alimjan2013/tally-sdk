@@ -143,6 +143,8 @@ export interface Decision {
   amount?: number;
   skip?: boolean;
   about?: About;
+  /** The category is only the guess of your word lists (`categories`): a rule for the shop itself knows better. */
+  guessed?: true;
   /** Which rule decided. */
   ruleId: string;
 }
@@ -194,7 +196,7 @@ export function decide(r: RawRow, know: Know, joint: boolean): Decision | null {
       : t.review === "noHomeAmount" ? r.amountHome === null
       : t.review;
     const to = t.to === "@account" ? r.account : t.to === "@savings" ? savingsAccount(`${r.name} ${r.notes ?? ""}`, know) : t.to;
-    return { kind: t.kind, category, ...(to ? { to } : {}), review, note: t.note, share: t.share, amount: t.amount === "negate" ? -r.amount : undefined, ...(t.skip ? { skip: true } : {}), ...(t.about ? { about: t.about } : {}), ruleId: rule.id };
+    return { kind: t.kind, category, ...(to ? { to } : {}), review, note: t.note, share: t.share, amount: t.amount === "negate" ? -r.amount : undefined, ...(t.skip ? { skip: true } : {}), ...(t.about ? { about: t.about } : {}), ...(t.category === "@merchant" ? { guessed: true as const } : {}), ruleId: rule.id };
   }
   return null;
 }
