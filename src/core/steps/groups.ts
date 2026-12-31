@@ -164,7 +164,7 @@ export function groupsStep(l: Loaded, groups: GroupState[], ctx: Pick<StepContex
     const paid = costs.filter((c) => c.paidBy === owner.id && mine(c)).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
     const { rows, onSettleOut } = ownerRows(share, paid.map((c) => ({ id: c.factId!, cents: Math.abs(cents(rowById.get(c.factId!)!.amountHome!)) })));
     const mainCategory = paid.map((c) => rowById.get(c.factId!)!).sort((a, b) => a.amountHome! - b.amountHome!)[0]?.category ?? null;
-    const events = (t: Txn) => swapEvent(l, l.current("fact", t.id, "events")?.value ?? [], (l.things.find((x) => x.id === g.eventId)?.data.kind as "trip" | "group") ?? "trip", g.eventId);
+    const events = (t: Txn) => swapEvent(l, l.current("fact", t.id, "events")?.value ?? [], g.eventId);
     for (const [i, c] of paid.entries()) {
       const t = rowById.get(c.factId!)!;
       const total = Math.abs(cents(t.amountHome!));

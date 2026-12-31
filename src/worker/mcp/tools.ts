@@ -26,15 +26,15 @@ const sum = (list: number[]) => fromCents(list.reduce((s, x) => s + toCents(x), 
 
 type Names = Map<string, string>;
 const eventNames = async (store: NeonStore): Promise<Names> => {
-  const [{ trips }, { groups }] = await Promise.all([view(store, "trips"), view(store, "groups")]);
-  return new Map([...trips, ...groups].map((e) => [e.id, e.name]));
+  const { trips } = await view(store, "trips");
+  return new Map(trips.map((e) => [e.id, e.name]));
 };
 
 const movedTo = (r: Txn) => (r.to === r.account ? "exchanged inside the account" : r.to ? `${(r.amountHome ?? 0) < 0 ? "to" : "from"} ${r.to === "person" ? "a person" : r.to}` : "between own accounts");
 
 /** A payment as a model reads it: only what is there, so a list stays short. */
 function payment(r: Txn, events: Names, home: string) {
-  const event = [r.trip, r.group].flatMap((id) => (id ? [events.get(id) ?? id] : []));
+  const event = r.trip ? [events.get(r.trip) ?? r.trip] : [];
   return {
     id: r.id,
     date: r.date,
@@ -83,9 +83,9 @@ function costs(m: MonthReport | undefined) {
 /** The payments that make up each category of a month, biggest first. */
 async function behind(store: NeonStore, month: { rows: Txn[] }, report: MonthReport | undefined) {
   const { rows } = month;
-  // Money back in a group comes off what the group cost, in whatever month that was.
-  const groups = [...new Set(rows.flatMap((r) => (isPayback(r) && r.group ? [r.group] : [])))];
-  const more = await Promise.all(groups.map((event) => findRows(store.db, store, { from: "1970-01-01", to: "9999-12-31", event })));
+  // Money back in an event may come off what the event cost, in whatever month that was.
+  const events = [...new Set(rows.flatMap((r) => (isPayback(r) && r.trip ? [r.trip] : [])))];
+  const more = await Promise.all(events.map((event) => findRows(store.db, store, { from: "1970-01-01", to: "9999-12-31", event })));
   const parts = categoryParts([...new Map([...rows, ...more.flatMap((m) => m.rows)].map((r) => [r.id, r])).values()]);
   const known = new Set(costs(report).map((c) => c.category));
   const out = new Map<string, { row: Txn; cost: number }[]>();
@@ -161,7 +161,7 @@ export const READ_TOOLS: Tool[] = [
       to: DAY.optional().describe("Default: today."),
       account: z.string().optional().describe("Exact name, from the accounts tool."),
       category: z.string().optional().describe("Exact name, from the setup tool."),
-      event: z.string().optional().describe("The id of a trip or group, from the setup tool."),
+      event: z.string().optional().describe("The id of an event, from the setup tool."),
       needs_answer: z.literal(true).optional().describe("Only payments tally couldn't file."),
       limit: z.number().int().min(1).max(100).optional().describe("Default 30."),
     },
@@ -406,10 +406,10 @@ export const READ_TOOLS: Tool[] = [
   tool({
     name: "setup",
     title: "How the user keeps their books",
-    description: "The user's categories, rules, habits in their own words, trips and groups, home currency and time zone. Read it before you suggest a category or file a payment: their rules and habits are how they want it done.",
+    description: "The user's categories, rules, habits in their own words, events (trips, or payments that belong together), home currency and time zone. Read it before you suggest a category or file a payment: their rules and habits are how they want it done.",
     input: {},
     async run(store) {
-      const [settings, categories, { rules }, items, { trips }, { groups }, know, habits] = await Promise.all([view(store, "settings"), store.categories.list(), view(store, "rules"), view(store, "rule-items"), view(store, "trips"), view(store, "groups"), store.know(), store.habits.list()]);
+      const [settings, categories, { rules }, items, { trips }, know, habits] = await Promise.all([view(store, "settings"), store.categories.list(), view(store, "rules"), view(store, "rule-items"), view(store, "trips"), store.know(), store.habits.list()]);
       return {
         today: await store.today(),
         ...settings,
@@ -418,8 +418,7 @@ export const READ_TOOLS: Tool[] = [
         categories_kept_apart: know.tags?.apart ?? [],
         rules_by_shop: rules.map((r) => ({ shop: r.merchant, kind: r.kind, category: r.category, ...(r.to ? { to: r.to } : {}), ...(r.share != null ? { share: r.share } : {}) })),
         other_rules: items.rules,
-        trips: trips.map(({ id, name, start, end, notes }) => ({ id, name, start, end, ...(notes ? { notes } : {}) })),
-        groups: groups.map((g) => ({ id: g.id, name: g.name, date: g.date })),
+        events: trips.map(({ id, name, start, end, notes }) => ({ id, name, start, end, ...(notes ? { notes } : {}) })),
       };
     },
   }),

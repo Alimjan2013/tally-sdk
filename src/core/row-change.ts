@@ -25,8 +25,8 @@ export function setRow(l: Loaded, t: Txn, next: Record<string, unknown>, by: Mak
   return judgeFields({ id: t.id, by, batch: o.batch ?? null, confidence: o.confidence, reason: o.reason }, changed(fieldsOf(l, t), next));
 }
 
-/** A row's events (trips, groups, any project) with the one of this kind swapped for `id` (or taken off). */
-export function swapEvent(l: Pick<Loaded, "things">, events: string[], kind: "trip" | "group", id: string | null): string[] {
-  const kindOf = (e: string) => l.things.find((t) => t.id === e)?.data.kind;
-  return [...events.filter((e) => kindOf(e) !== kind), ...(id ? [id] : [])];
+/** A row's events with the one it is in swapped for `id` (or taken off). */
+export function swapEvent(l: Pick<Loaded, "things">, events: string[], id: string | null): string[] {
+  const isEvent = (e: string) => l.things.some((t) => t.id === e && t.type === "event");
+  return [...events.filter((e) => !isEvent(e)), ...(id ? [id] : [])];
 }

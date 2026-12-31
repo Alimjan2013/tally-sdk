@@ -15,8 +15,6 @@ export interface TxnPatch {
   share?: number;
   /** What a line in another currency is worth in your home currency, when the bank didn't say (signed like the line). */
   amountHome?: number;
-  /** Group id, or null to take the row out of its group. */
-  group?: string | null;
   /** Trip id, or null to take the trip tag off. */
   trip?: string | null;
   notes?: string;
@@ -49,11 +47,6 @@ export function validatePatch(body: any): TxnPatch | string {
   if ("amountHome" in body) {
     if (typeof body.amountHome !== "number" || !Number.isFinite(body.amountHome) || Math.abs(body.amountHome) > 1e9) return "amountHome must be a number";
     out.amountHome = body.amountHome;
-  }
-  if ("group" in body) {
-    if (body.group !== null && (typeof body.group !== "string" || !/^[0-9a-z-]{1,40}$/i.test(body.group)))
-      return "group must be a group id or null";
-    out.group = body.group;
   }
   if ("trip" in body) {
     if (body.trip !== null && (typeof body.trip !== "string" || !/^[0-9a-f-]{36}$/i.test(body.trip))) return "trip must be a trip id or null";

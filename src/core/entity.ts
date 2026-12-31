@@ -1,5 +1,5 @@
 /**
- * One definition per kind of thing you set up (people, trips, groups): the same field list validates a
+ * One definition per kind of thing you set up (people, events): the same field list validates a
  * request and builds the thing. A thing keeps its name in `name` and every other field in `data`.
  */
 import type { Thing } from "./project";
@@ -27,7 +27,7 @@ export const f = {
 };
 
 export function defineEntity<T extends { id: string }, I extends object>(def: {
-  /** Error text: "person", "trip", "group". */
+  /** Error text: "person", "trip". */
   entity: string;
   type: Thing["type"];
   /** For events: which kind ("trip", "group"). */

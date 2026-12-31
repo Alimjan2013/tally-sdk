@@ -81,7 +81,7 @@ export const EDIT_TOOLS: EditTool[] = [
     title: "Change payments",
     card: true,
     description:
-      "File or correct payments, one or up to 200 at once: kind, category, the user's share, name, a note, the trip or group. Each entry says what changes for its payments; the rest stays. A refund is kind Spend in the category of what was bought, so it comes off spending. Filing a payment also answers it in to_do. For money sent to or from a person use answer_questions instead, and split_payments for a bill shared with someone.",
+      "File or correct payments, one or up to 200 at once: kind, category, the user's share, name, a note, the event. Each entry says what changes for its payments; the rest stays. A refund is kind Spend in the category of what was bought, so it comes off spending. Filing a payment also answers it in to_do. For money sent to or from a person use answer_questions instead, and split_payments for a bill shared with someone.",
     input: {
       changes: z
         .array(
@@ -93,7 +93,7 @@ export const EDIT_TOOLS: EditTool[] = [
             share: z.number().min(0).max(1).optional().describe("The user's part of the cost, 0 to 1. 1: all theirs."),
             name: z.string().min(1).max(200).optional().describe("What to call it. The bank's own text is kept."),
             add_note: z.string().min(1).max(500).optional().describe("Added behind the note that is there."),
-            event: z.uuid().nullable().optional().describe("The id of a trip or group from the setup tool; null takes it out."),
+            event: z.uuid().nullable().optional().describe("The id of an event from the setup tool; null takes it out."),
           }),
         )
         .min(1)
@@ -101,18 +101,17 @@ export const EDIT_TOOLS: EditTool[] = [
       new_category: z.literal(true).optional().describe("The user agreed to a category they don't have yet."),
     },
     async run(tally, { changes, new_category }) {
-      const [trips, groups] = await Promise.all([tally.trips.list(), tally.groups.list()]);
+      const trips = await tally.trips.list();
       const list = [];
       for (const { payment_ids, add_note, event, ...set } of changes) {
         if (!Object.keys(set).length && !add_note && event === undefined) throw new Error("An entry says nothing to change.");
         whole(set.name, add_note);
         await knownCategory(tally, set.category, new_category);
-        const kind = event && (trips.some((t) => t.id === event) ? "trip" : groups.some((g) => g.id === event) ? "group" : null);
-        if (kind === null && event) throw new Error("No trip or group has that id.");
+        if (event && !trips.some((t) => t.id === event)) throw new Error("No event has that id.");
         for (const id of payment_ids) {
           const r = await paymentOf(tally, id);
           const notes = add_note && !r.notes.includes(add_note) ? [r.notes, add_note].filter(Boolean).join(" · ") : undefined;
-          list.push({ id, change: { ...set, notes, ...(kind ? { [kind]: event } : event === null ? { trip: null, group: null } : {}) } });
+          list.push({ id, change: { ...set, notes, ...(event !== undefined ? { trip: event } : {}) } });
         }
       }
       if (list.length > 200) throw new Error("At most 200 payments at once.");

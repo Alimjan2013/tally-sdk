@@ -218,14 +218,14 @@ function tables(env: MirrorEnv, changedData: Map<string, Record<string, any>>): 
       key: "groups",
       databaseId: env.groups,
       rows: (l) =>
-        l.things.filter((t) => t.type === "event" && t.data.kind === "group").map((t) => ({ id: t.id, notion_id: t.data.notionId ?? null, name: t.name, date: t.data.date ?? null, notes: t.data.notes ?? "" })),
+        l.things.filter((t) => t.type === "event").map((t) => ({ id: t.id, notion_id: t.data.notionId ?? null, name: t.name, date: t.data.start ?? null, notes: t.data.notes ?? "" })),
       saveId: (l, row, id) => {
         const data = dataOf(row.id, l.things.find((x) => x.id === row.id)!.data);
         data.notionId = id;
         changedData.set(row.id, data);
         return { op: "setThing", id: row.id, set: { data } };
       },
-      // Type and My part were never kept in tally's groups: Notion keeps what it has.
+      // Type and My part were never kept in tally's events: Notion keeps what it has.
       fields: [title("Name", (r) => str(r.name)), date("Date", "date"), text("Notes", "notes")],
     },
     {
@@ -241,7 +241,7 @@ function tables(env: MirrorEnv, changedData: Map<string, Record<string, any>>): 
             id: t.id, notion_id: x.data.notionId ?? null, import_id: x.externalId, account: t.account, date: t.date, name: t.name, bank_text: t.bankName ?? null,
             amount_eur: t.amountHome, orig_amount: t.origAmount, orig_currency: t.origCurrency, fee_eur: num(x.data.fee) ?? 0, bank_type: x.data.bankType ?? null,
             kind: t.kind, category: t.category, share: t.share, needs_review: t.needsReview, notes: t.notes,
-            group_notion: t.group ? groupNotion.get(t.group) ?? null : null, matched_id: matched, matched_notion: matched ? facts.get(matched)?.data.notionId ?? null : null, group_id: t.group,
+            group_notion: t.trip ? groupNotion.get(t.trip) ?? null : null, matched_id: matched, matched_notion: matched ? facts.get(matched)?.data.notionId ?? null : null, group_id: t.trip,
           };
         });
       },

@@ -180,8 +180,6 @@ export function createTally(o: TallyOptions) {
         return (await rowsOps.getTxn(ids[0]))!;
       },
     },
-    /** Rows that belong together (a shared bill, a gift): a filtered view, not a split. */
-    groups: { list: rowsOps.listGroups, create: rowsOps.createGroup, update: rowsOps.updateGroup },
     /** Categories: the ones you made and the ones rows use; what each means to you; rename or merge one everywhere. */
     categories: { list: rowsOps.categoryOptions, save: settings.saveCategory, rename: settings.renameCategory },
     /** Rules that decide new rows, the merchant rules ("items") under them, and the rule worth asking about after an answer (`offer` saves nothing). */

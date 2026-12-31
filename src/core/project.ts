@@ -179,7 +179,6 @@ export function project({ facts, judgments, things }: Core): State {
     const sign = val(f.id, "sign") === -1 ? -1 : 1;
     const about = val(f.id, "about");
     const events: string[] = val(f.id, "events") ?? [];
-    const eventOf = (kind: string) => events.find((id) => thingById.get(id)?.data.kind === kind) ?? null;
     return {
       id: f.id,
       date: f.date,
@@ -195,8 +194,7 @@ export function project({ facts, judgments, things }: Core): State {
       // A bank line nobody has decided yet is a question too.
       needsReview: !!val(f.id, "review") || (!!f.account && val(f.id, "kind") == null),
       notes: val(f.id, "notes") ?? "",
-      group: eventOf("group"),
-      trip: eventOf("trip"),
+      trip: events.find((id) => thingById.get(id)?.type === "event") ?? null,
       origAmount: f.data.origAmount == null ? null : f.data.origAmount * sign,
       origCurrency: f.data.origCurrency ?? null,
       ...(f.data.otherAccount ? { otherAccount: f.data.otherAccount } : {}),

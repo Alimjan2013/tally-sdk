@@ -170,8 +170,8 @@ export function findRows(db: Db, src: ReadSource, f: RowFilter): Promise<Ledger>
     passes.push((r) => (r.category ?? "") === f.category);
   }
   if (f.event) {
-    where.push(`${given(f.event)}::text in (data->>'trip', data->>'group')`);
-    passes.push((r) => r.trip === f.event || r.group === f.event);
+    where.push(`${given(f.event)}::text = data->>'trip'`);
+    passes.push((r) => r.trip === f.event);
   }
   if (f.needsReview) {
     where.push("(data->>'needsReview')::boolean");

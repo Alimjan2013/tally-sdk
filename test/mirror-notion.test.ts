@@ -79,7 +79,7 @@ describe("mirror Neon to Notion", () => {
     const env = { token: "x", ledger: L, groups: G, receipts: R, balances: B, fetch: notion.f };
     // Neon as it was after the one-time copy from Notion (p-gone was deleted in tally since).
     const store = neonStore(db);
-    await db.query(`insert into things (type, name, data) values ('event', 'Rome', '{"kind": "group", "notionId": "g-1", "date": "2026-12-08", "notes": ""}')`);
+    await db.query(`insert into things (type, name, data) values ('event', 'Rome', '{"kind": "trip", "notionId": "g-1", "start": "2026-12-08", "notes": ""}')`);
     await store.import([
       { importId: "s|1", account: "Business", date: "2026-11-01", name: "Greengrocer", amount: -20, currency: "EUR", amountHome: -20, fee: 0, bankType: "", kind: "Spend", category: "Groceries", share: 0.333333, needsReview: false } as any,
     ]);
@@ -106,7 +106,7 @@ describe("mirror Neon to Notion", () => {
     await store.import([move("r|2", "Everyday", "To joint", -50, 1), move("rj|2", "Our Home", "From Everyday", 50, 0.5)]);
     const [a] = await db.query("select id::text from facts where external_id = 'r|2'");
     const [b] = await db.query("select id::text from facts where external_id = 'rj|2'");
-    await store.rows.update(a.id, { group: g.id });
+    await store.rows.update(a.id, { trip: g.id });
     await db.query("insert into judgments (subject_type, subject_id, field, value, by) values ('fact', $1, 'transfer', to_jsonb($2::text), 'transfer')", [a.id, b.id]);
     await store.receipts.remove({ ledgerRow: p1Row.id });
     await store.balances.addSnapshot({ account: "Everyday", date: "2026-11-30", balance: 40.5, currency: "EUR", source: "Manual", expected: null, gap: null, note: "" } as any);
