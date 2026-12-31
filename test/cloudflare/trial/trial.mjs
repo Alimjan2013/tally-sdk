@@ -24,6 +24,8 @@ const wait = (s) => new Promise((r) => setTimeout(r, s * 1000));
 const say = (what, o) => console.log(`RESULT ${what} ${JSON.stringify(o)}`);
 
 let base;
+/** The one file it makes. */
+let saved;
 async function call(path, method = "GET") {
   const started = performance.now();
   const res = await fetch(`${base}/${path}`, { method, headers: { authorization: `Bearer ${token}` } });
@@ -110,10 +112,11 @@ async function goingBack() {
 
 async function backup() {
   await call("a/fill?n=2500", "POST");
-  const saved = await call("a/backup", "POST");
-  const loaded = await call(`copy/operator/load?key=${saved.key}`);
+  const copy = await call("a/backup", "POST");
+  saved = copy.key;
+  const loaded = await call(`copy/operator/load?key=${saved}`);
   const [from, to] = [await call("a/report"), await call("copy/report")];
-  return { saveMs: saved.ms, loadMs: loaded.ms, rows: loaded.rows, same: from.rows === to.rows && from.spent === to.spent };
+  return { saveMs: copy.ms, loadMs: loaded.ms, rows: loaded.rows, same: from.rows === to.rows && from.spent === to.spent };
 }
 
 async function upgrade() {
@@ -154,6 +157,6 @@ try {
 } finally {
   rmSync(`${here}/upgrade.jsonc`);
   try { wrangler("delete", "--force"); } catch (e) { console.error(e.message); process.exitCode = 1; }
-  try { wrangler("r2", "object", "delete", `tally-trial/backups/a/${new Date().toISOString().slice(0, 10)}.ndjson`, "--remote"); } catch {}
+  if (saved) try { wrangler("r2", "object", "delete", `tally-trial/${saved}`, "--remote"); } catch (e) { console.error(e.message); }
   try { wrangler("r2", "bucket", "delete", "tally-trial"); } catch (e) { console.error(e.message); process.exitCode = 1; }
 }

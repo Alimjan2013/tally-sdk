@@ -26,6 +26,9 @@ declare const UPGRADED: boolean | undefined;
 const LATER = ["create table later_idea (id text primary key)"];
 const schema: Schema = typeof UPGRADED !== "undefined" && UPGRADED ? [...LEDGER, LATER] : LEDGER;
 
+/** The trial calls its ledgers by a short name; each name is always the same made-up UUID. */
+export const idOf = (name: string) => `22222222-2222-4222-8222-${[...name].map((c) => c.charCodeAt(0).toString(16)).join("").slice(-12).padStart(12, "0")}`;
+
 const SHOPS = ["Corner shop", "Green grocer", "Bus company", "Cinema", "Bakery"];
 const CATEGORIES = ["Groceries", "Groceries", "Transport", "Going out", "Groceries"];
 
@@ -103,12 +106,13 @@ export class Event extends tallyObject<TrialEnv>({ ...shared, schema: [...EVENT,
 
 /** /<ledger>/<what the ledger answers>, and /<ledger>/operator/<what an operator does>. */
 export default workerHandlers<TrialEnv>({
-  ledgers: async () => ["watched"],
+  ledgers: async () => [idOf("watched")],
   front: (env) => ({
     async fetch(req) {
       if (req.headers.get("authorization") !== `Bearer ${env.TOKEN}`) return new Response("Not signed in", { status: 401 });
       const url = new URL(req.url);
-      const [, id = "", ...rest] = url.pathname.split("/");
+      const [, name = "", ...rest] = url.pathname.split("/");
+      const id = idOf(name);
       const object = () => objectOf(env.LEDGERS, id, env.PLACE);
       // A Worker's clock stands still while it computes and moves on with each answer from outside: this is the object's time.
       const started = Date.now();
@@ -132,6 +136,9 @@ export default workerHandlers<TrialEnv>({
       return new Response("Not found", { status: 404 });
     },
     mail: async ({ from }) => (from.startsWith("stranger") ? { forward: true } : { reply: `To: ${from}\r\n\r\nSaved` }),
-    watch: (ids) => Promise.all(ids.map((id) => shared.host(env).ledger(id).fetch(new Request("https://ledger/fill?n=1", { method: "POST" })))),
+    async watch(ids) {
+      await Promise.all(ids.map((id) => shared.host(env).ledger(id).fetch(new Request("https://ledger/fill?n=1", { method: "POST" }))));
+      return { failed: [] };
+    },
   }),
 });
