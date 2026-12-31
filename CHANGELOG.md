@@ -1,5 +1,11 @@
 # @is-ali/tally-sdk
 
+## 0.31.0
+
+### Minor Changes
+
+- MCP: a change card can ask `proposal_state` whether its proposal was saved or undone elsewhere. ([#80](https://github.com/Alimjan2013/tally-sdk/pull/80))
+
 ## 0.30.0
 
 ### Minor Changes
