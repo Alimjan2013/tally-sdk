@@ -70,7 +70,7 @@ export async function setAiAccess(db: Db, client: string, access: AiAccess): Pro
 }
 
 export async function listAiChanges(db: Db, limit = 50): Promise<AiChange[]> {
-  const rows = await db.query("select id, at, client, tool, why, did, undone_at from ai_changes order by at desc limit ?", [limit]);
+  const rows = await db.query("select id, at, client, tool, why, did, undone_at from ai_changes order by at desc, rowid desc limit ?", [limit]);
   return rows.map((r) => ({ id: r.id, at: r.at, app: appName(r.client), tool: r.tool, why: r.why, did: parsed(r.did), undone: r.undone_at }));
 }
 

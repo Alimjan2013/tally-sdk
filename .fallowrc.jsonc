@@ -3,9 +3,9 @@
 // Full report: `bun run fallow`. Before deleting anything it flags: `bunx fallow dead-code --trace <file>:<export>`.
 {
   "$schema": "./node_modules/fallow/schema.json",
-  // The public API is what package.json exports (src/index.ts, src/worker.ts, src/postgres.ts, src/auth.ts, src/sources/public.ts, plugin entries); every
-  // other export must be used inside the SDK. Scripts are run by hand; examples are run by newcomers (and test/examples.test.ts).
-  "entry": ["src/index.ts", "src/worker.ts", "src/postgres.ts", "src/auth.ts", "src/sources/public.ts", "src/plugins/*/index.ts", "scripts/*.ts", "examples/*.ts", ".changeset/changelog.mjs"],
+  // The public API is what package.json exports (src/index.ts, src/auth.ts, src/sources/public.ts and each part's index.ts); every
+  // other export must be used inside the SDK. Examples are run by newcomers (and test/examples.test.ts).
+  "entry": ["src/index.ts", "src/{sqlite,server,node,cloudflare,testing}/index.ts", "src/auth.ts", "src/sources/public.ts", "src/plugins/*/index.ts", "examples/*.ts", ".changeset/changelog.mjs"],
   // Code only tests reach counts as unused: tests don't keep code alive.
   "ignoreExportsUsedInFile": true,
   "production": { "deadCode": true },

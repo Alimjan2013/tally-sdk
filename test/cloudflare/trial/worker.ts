@@ -47,8 +47,8 @@ function made(n: number): Change[] {
 }
 
 function unit(id: string, platform: Platform): Unit {
-  // The tests every platform has to pass use UUIDs; the trial's own ledgers have names.
-  if (!id.startsWith("22222222-2222-4222-8222-")) return contractUnit(id, platform);
+  // The tests every platform has to pass use ids of their own; the trial's ledgers have idOf's.
+  if (!id.startsWith("22222222-")) return contractUnit(id, platform);
   const { db, files, wakeAt } = platform;
   // Says which copy of the object answered, so a caller can tell that it was started anew.
   const instance = crypto.randomUUID();

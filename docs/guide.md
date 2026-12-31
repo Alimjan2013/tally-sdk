@@ -15,7 +15,7 @@ Everything you can do with a tally. New here? Start with the [quick start](../RE
 3. `run()` decides: values for foreign lines, your rules, transfers, waiting receipts, shared events, settle-up, the model step, monthly payments. `changed` in its answer lists the rows it decided something about.
 4. `report(month)` gives the numbers; `rows.list()` gives the rows, each with `needsReview: true` if it waits for you.
 
-The model step files rows only from your own history, unless you give it a model: `createTally({ store, ask: aiAsker({ apiKey }) })`, with `aiAsker` from `@is-ali/tally-sdk/worker`. It sends the AI model only payments to shops that neither a rule nor your history files: the bank's text, what was bought when the bill says it (`item`, without long numbers), a linked receipt's name, the amount, the account and the date. Payments to people are never sent.
+The model step files rows only from your own history, unless you give it a model: `createTally({ store, ask: aiAsker({ apiKey }) })`, with `aiAsker` from `@is-ali/tally-sdk/server`. It sends the AI model only payments to shops that neither a rule nor your history files: the bank's text, what was bought when the bill says it (`item`, without long numbers), a linked receipt's name, the amount, the account and the date. Payments to people are never sent.
 
 Personal details are swapped for placeholders (`<PERSON_1>`, `<NUMBER_1>`) in every text that goes to an AI model, and put back in the answer: your people's names and aliases, emails, phone numbers, addresses, and account, card, order and booking numbers. Shops, items, amounts, dates and a card's last four digits stay. A name you haven't told tally, or an address written in an unusual way, can get through; receipt photos and PDFs are sent as they are. An asker of your own gets the names as its last argument (`names`) and has to do this itself.
 
@@ -183,7 +183,7 @@ Split by `weights` (1 = an equal part), fixed `amounts`, or receipt `items` (a d
 
 `ownerRows` puts your part on the rows you paid and returns the rest as `onSettleOut`, for your settle-up transfer. So your part of a friend's dinner shows under the category of the row you paid (say, the hotel): the price of never having a cost without a bank row.
 
-To let friends add costs themselves, see [shared events](worker.md#shared-events).
+To let friends add costs themselves, see [shared events](server.md#shared-events).
 
 ## An account you bring in later
 
@@ -205,18 +205,21 @@ Until tally knows an account, money you sent there counted when it left. To brin
 ## Keep the data
 
 ```ts
-import { PGlite } from "@electric-sql/pglite"; // bun add @electric-sql/pglite
 import { createTally } from "@is-ali/tally-sdk";
-import { openPostgres, pgliteDb } from "@is-ali/tally-sdk/postgres";
+import { openFolder } from "@is-ali/tally-sdk/node"; // Node 22.13 or newer, or Bun
 
-const pg = new PGlite("./my-money"); // Postgres in a local folder
-const tally = createTally({ store: await openPostgres(pgliteDb(pg)) });
+const folder = openFolder("./my-money"); // made when it isn't there
+const tally = createTally({ store: await folder.store("00000000-0000-4000-8000-000000000001") });
 // ... tell, import, run, report ...
-await pg.close(); // a script that leaves PGlite open never exits
+await folder.close();
 ```
 
-On Neon, use `neonDb(url)` instead of `pgliteDb(pg)`. Opening brings the schema up to date; pass `{ migrate: false }` as the third argument when another app looks after the database. For more than one person, see [sign-in](worker.md#sign-in).
+Each person has a ledger of their own, a SQLite file named by an id you choose: any UUID in small letters. There is no database to install. With more than one person, take the id from your [sign-in](server.md#sign-in), never from the request.
+
+This keeps the books and makes no backups. `openServer` on the same folder adds those, with bank sync and the JSON API: see [server](server.md#run-it).
+
+Another SQLite driver? `openSqlite(db)` from `@is-ali/tally-sdk/sqlite` takes anything with `query` and `batch` (`Db`). A store of another kind has two methods, `load` and `apply`; `storeContract` from `@is-ali/tally-sdk/testing` tells you whether it is right.
 
 ## Next.js
 
-In `next.config.ts`, set `transpilePackages: ["@is-ali/tally-sdk"]`, and `serverExternalPackages: ["@electric-sql/pglite"]` if you use PGlite.
+In `next.config.ts`, set `transpilePackages: ["@is-ali/tally-sdk"]`. A server route that opens a folder needs the Node.js runtime, not Edge, and one server process.

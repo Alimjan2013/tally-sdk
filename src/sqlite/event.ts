@@ -241,7 +241,7 @@ function eventStore(db: Db, eventId: string) {
     /** Lock (or open again) the event's page: links keep working, read-only. Returns how many links there are. */
     lockLinks: async (locked: boolean): Promise<number> => (await db.query("update links set can_edit = ? where revoked_at is null returning token_hash", [locked ? 0 : 1])).length,
     async links(): Promise<ShareLink[]> {
-      const rows = await db.query(`select * from links where ${OPEN_LINK} order by created_at desc`, [now()]);
+      const rows = await db.query(`select * from links where ${OPEN_LINK} order by created_at desc, rowid desc`, [now()]);
       return rows.map((r) => ({ created: r.created_at, expiresAt: r.expires_at, canEdit: !!r.can_edit, scansPerWeek: r.scans_per_week }));
     },
     /** What a link may do, or null: unknown, revoked or too old. */

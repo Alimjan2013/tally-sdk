@@ -11,8 +11,8 @@ It is a TypeScript library with no UI: use it in a script, an agent or your own 
 - **Counts your real cost.** It pairs transfers between your own accounts, takes off refunds, counts your half of a joint account, splits a bill with friends and matches the money they send back.
 - **Reports each month.** Income, spending by category, saved and kept, in one home currency. The parts always add up to the total, to the cent.
 - **Finds what repeats.** Subscriptions, rent and other monthly payments, and when each charges next. Balances and net worth too.
-- **Keeps the data where you want.** In memory, in a local folder, or in Postgres, where each user sees only their own rows.
-- **Comes with a server if you need one.** A Cloudflare Worker with a JSON API, bank sync, receipt reading, sign-in and backups.
+- **Keeps the data where you want.** In memory, in a folder on your own computer, or on Cloudflare. Each person has a SQLite database of their own.
+- **Comes with a server if you need one.** A JSON API with bank sync, receipt reading, sign-in, backups and tools for AI apps. The same one runs in Node, in Bun and on Cloudflare.
 
 ## Install
 
@@ -96,16 +96,21 @@ To keep the data, [swap the store](docs/guide.md#keep-the-data); nothing else ch
 | | |
 |---|---|
 | [Guide](docs/guide.md) | every method, rules, reports, splits, currencies, storing data |
-| [Server](docs/worker.md) | the ready-made Worker, sign-in, many users, shared event pages, settings |
+| [Server](docs/server.md) | running it, sign-in, many people, shared event pages, AI apps, settings |
+| [Cloudflare](docs/cloudflare.md) | the server on Workers and Durable Objects |
+| [From 0.x to 1.0](docs/upgrading.md) | what changed and what to do about it |
 | [How it works](docs/architecture.md) | for changing the SDK: the pipeline, the folders, reads and writes |
 
 | Import from | What you get |
 |---|---|
 | `@is-ali/tally-sdk` | `createTally`, `memoryStore`, the money math and the types; safe in a browser |
 | `@is-ali/tally-sdk/sources` | `csv` and the bank file readers; safe in a browser |
-| `@is-ali/tally-sdk/postgres` | the store that keeps data: Neon, or PGlite in a local folder |
+| `@is-ali/tally-sdk/node` | keep it in a folder: `openFolder` for the data, `openServer` for the whole server |
+| `@is-ali/tally-sdk/cloudflare` | the same on Cloudflare |
 | `@is-ali/tally-sdk/auth` | optional sign-in for any server |
-| `@is-ali/tally-sdk/worker` | `createWorker`, the whole server; `aiAsker`, a model that helps file payments |
+| `@is-ali/tally-sdk/server` | the server without a platform, for an adapter of your own; `aiAsker`, a model that helps file payments |
+| `@is-ali/tally-sdk/sqlite` | the store, for a SQLite driver of your own; reading and writing backups |
+| `@is-ali/tally-sdk/testing` | the tests an adapter or a store of your own has to pass |
 | `@is-ali/tally-sdk/plugins/notion-mirror` | optional read-only copy to Notion |
 
 Anything else is internal and can change in any commit.

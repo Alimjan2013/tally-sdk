@@ -24,13 +24,6 @@ export const MAX_PARAMS = 100;
 /** "?, ?, ?" for a list of values. */
 export const marks = (values: readonly unknown[]) => values.map(() => "?").join(", ");
 
-/** Runs `run` on the values in groups that fit in one statement, `others` being the values it has besides. */
-export async function inGroups<V, T>(values: readonly V[], run: (some: V[]) => Promise<T[]>, others = 0): Promise<T[]> {
-  const out: T[] = [];
-  for (let i = 0; i < values.length; i += MAX_PARAMS - others) out.push(...(await run(values.slice(i, i + MAX_PARAMS - others))));
-  return out;
-}
-
 export const json = (v: unknown): string => JSON.stringify(v ?? null);
 export const parsed = <T = any>(v: unknown): T => (v == null ? null : JSON.parse(v as string)) as T;
 /** Times are text in one format, so they sort and compare as text. */

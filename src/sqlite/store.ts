@@ -69,7 +69,7 @@ function statementFor(ch: Change, at: string): Statement | null {
 
 const VERSION: Statement = { text: "select version from ledger" };
 
-/** A store on this database, which `openLedger` (./ledger.ts) has brought up to date. */
+/** A store on this database, which `migrate` has brought up to date. */
 export function sqliteStore(db: Db, groups?: GroupsIO): Store {
   let last: { version: number; core: Core } | undefined;
   /** The version each core was read at. */
