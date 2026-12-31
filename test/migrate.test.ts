@@ -21,8 +21,7 @@ describe("applyMigrations", () => {
 
   it("makes a group an event without dates, with its payments and their amounts as they were", async () => {
     const db = pgliteDb(new PGlite());
-    const { "0014_groups_are_events": last, ...before } = files;
-    expect(last).toBeTruthy();
+    const before = Object.fromEntries(Object.entries(files).filter(([version]) => version < "0014"));
     await applyMigrations(db, before);
     await db.query(`select set_config('tally.user_id', '${OWNER_ID}', false)`);
     const store = neonStore(db);
@@ -30,7 +29,7 @@ describe("applyMigrations", () => {
     const [{ id }] = await db.query(`insert into things (type, name, data) values ('event', 'Phone', '{"kind": "group", "date": "2026-11-04", "notes": "x"}') returning id::text`);
     await db.query(`insert into judgments (subject_type, subject_id, field, value, by) select 'fact', id::text, 'events', jsonb_build_array($1::text), 'you' from facts`, [id]);
     const was = (await store.report("2026-11"))!;
-    expect(await applyMigrations(db, files)).toEqual(["0014_groups_are_events"]);
+    expect(await applyMigrations(db, files)).toEqual(Object.keys(files).filter((version) => version >= "0014"));
     const fresh = neonStore(db);
     expect((await fresh.trips.list())[0]).toMatchObject({ id, name: "Phone", notes: "x", start: null, end: null, netCost: 200, suggested: [], rows: [{}, {}] });
     expect(await fresh.report("2026-11")).toEqual(was);

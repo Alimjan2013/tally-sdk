@@ -40,6 +40,7 @@ export default createWorker({
 | `RECEIPT_SENDERS` | the first user's own addresses for receipts by email; others use their account's verified address |
 | `SHARE_ORIGINS`, `SHARE_SCANS_PER_DAY` | the shared-event page's host; receipt scans a day for all links of one owner (30) |
 | `MCP_URL` | the address of the [MCP server](#an-ai-that-keeps-your-tally-mcp). Leave it out and there is none |
+| `MCP_LIMIT` | how often one user's AIs may call the MCP server: Cloudflare's [rate limiting binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/), or anything with its `limit({ key })`. Over it they get a 429. Leave it out and there is no limit |
 | `BACKUPS` | an R2 bucket for backups and receipt files |
 
 Bank sync also needs `EB_APP_ID` and `EB_PRIVATE_KEY` from Enable Banking. `WorkerEnv` in `src/worker/entry.ts` lists every setting.
@@ -98,9 +99,13 @@ Set `MCP_URL` to `/mcp` on your server's public address, e.g. `https://money.exa
 | `POST /upload/statement {name, text, bank, …}` | one file in, as `POST /api/import/statement` |
 | `POST /upload/finish {from}` | links what came in, and closes the link |
 
-**A change is worked out on a copy first** (`src/core/together.ts`). So `preview` can say what it does to payments, balances and months without saving; a call saves all of it or nothing; and one undo takes back all of it, or says what rests on it by now. Each says why, and that stays with the payment. No tool links a bank, deletes an account or an original, or touches sign-in.
+**A change takes two calls.** The tools that change something only propose: each works on a copy (`src/core/together.ts`), says what it would do to payments, balances and months, and gives a `proposal_id`. `save_change` with that id saves all of it or nothing. When the books moved on since, and it would now do something else, it saves nothing and says what it would do now. Saving twice makes one change. A proposal belongs to the app that made it and is kept for 7 days (`ai_proposals`). One undo takes back all of it, or says what rests on it by now. Each says why, and that stays with the payment. No tool links a bank, deletes an account or an original, or touches sign-in.
 
-**A change can be a card in the chat.** Give `createWorker({ mcpChangeView })` one HTML file with its script and styles inside, and a client that knows [MCP Apps](https://modelcontextprotocol.io/extensions/apps/build) (Claude, ChatGPT) draws it for `change_payments`, `split_payments` and `answer_questions`. The page gets the tool's answer as `structuredContent` (`saved`, `change_id`, `currency`, `changed`); it saves a preview by calling the same tool without `preview`, and undoes with `undo`. It is a clearer way to say yes, not a lock: an app that may change things can also save without it.
+So a client can let the proposing tools run by themselves, as they only read, and ask its user about the two that write over something: `save_change` and `undo` (`destructiveHint`).
+
+**Ids are short here.** An answer gives the first eight characters of an id, and a tool takes those or the full one. The REST API keeps full ids.
+
+**A change can be a card in the chat.** Give `createWorker({ mcpChangeView })` one HTML file with its script and styles inside, and a client that knows [MCP Apps](https://modelcontextprotocol.io/extensions/apps/build) (Claude, ChatGPT) draws it for `change_payments`, `split_payments` and `answer_questions`. The page gets the tool's answer as `structuredContent` (`saved`, `proposal_id`, `currency`, `changed`); it saves with `save_change`, whose answer is alike with a `change_id`, and undoes with `undo`. It is a clearer way to say yes, not a lock: an app that may change things can also save without it.
 
 A client brings a bearer token; the app's cookie is never enough.
 

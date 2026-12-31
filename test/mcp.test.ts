@@ -100,9 +100,20 @@ describe("who gets in", () => {
 describe("what it answers", () => {
   it("says which tools read and which change", async () => {
     const { tools } = await answer(await rpc("tools/list", {}, { authorization: "Bearer t" }));
-    const names = (reads: boolean) => tools.filter((t: any) => t.annotations.readOnlyHint === reads).map((t: any) => t.name);
-    expect(names(true)).toEqual(["month_overview", "find_payments", "people", "to_do", "accounts", "net_worth", "subscriptions", "history", "setup"]);
-    expect(names(false)).toEqual(["change_payments", "split_payments", "answer_questions", "settle_person", "remember", "add_payment", "add_receipt", "check_balance", "undo"]);
+    const names = (hints: object) => tools.filter((t: any) => Object.entries(hints).every(([k, v]) => t.annotations[k] === v)).map((t: any) => t.name);
+    const proposes = ["change_payments", "split_payments", "answer_questions", "settle_person", "remember", "add_payment", "add_receipt", "check_balance"];
+    expect(names({ readOnlyHint: true })).toEqual(["month_overview", "find_payments", "people", "to_do", "accounts", "net_worth", "subscriptions", "history", "setup", ...proposes]);
+    expect(names({ readOnlyHint: false, destructiveHint: true, idempotentHint: true })).toEqual(["save_change", "undo"]);
+  });
+
+  it("a user who calls too often waits, others don't", async () => {
+    const keys: string[] = [];
+    const MCP_LIMIT = { limit: async ({ key }: { key: string }) => (keys.push(key), { success: key !== "token" }) };
+    const res = await app.request(MCP_URL, { method: "POST", headers: { authorization: "Bearer t" } }, { ...env, MCP_LIMIT });
+    expect(res.status).toBe(429);
+    expect(res.headers.get("retry-after")).toBe("60");
+    expect((await app.request(MCP_URL, { method: "POST", headers: { authorization: `Bearer ${await tokenFor("auth-owner")}` } }, { ...env, MCP_LIMIT })).status).not.toBe(429);
+    expect(keys).toEqual(["token", "auth-owner"]);
   });
 
   it("every tool answers, and none changes anything", async () => {
@@ -216,6 +227,6 @@ describe("what it answers", () => {
     const { payments } = await ask("find_payments", { text: "liisa", to: "2026-12-01" });
     expect(payments[0].name).toBe("To Liisa Esimerkki …1111");
     expect(payments[0].notes).toBe("call [phone], [email]");
-    expect(payments[0]).toMatchObject({ id: ids.get(`To Liisa Esimerkki ${IBAN}`), date: "2026-11-21", amount: -55.5 });
+    expect(payments[0]).toMatchObject({ id: ids.get(`To Liisa Esimerkki ${IBAN}`)!.slice(0, 8), date: "2026-11-21", amount: -55.5 });
   });
 });

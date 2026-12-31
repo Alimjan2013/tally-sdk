@@ -1,7 +1,7 @@
 /** The AIs a user connected over MCP (src/worker/mcp): what each may do, what each changed, and taking that back. */
 import { createTally, type Tally } from "../tally";
 import { Changed } from "../store";
-import { draft, effectOf, traceOf, undoTrace, type Effect, type Trace } from "../together";
+import { draft, effectOf, traceOf, undoTrace, type Effect } from "../together";
 import type { Db } from "./client";
 import type { NeonStore } from "./neon-store";
 
@@ -87,29 +87,84 @@ export interface AiCaller {
   why: string;
 }
 
+type Work = (tally: Tally) => Promise<Record<string, unknown> | void>;
+interface Outcome {
+  did: Effect;
+  /** What the tool said beside it. */
+  result: Record<string, unknown>;
+}
+
+/** `v` without the ids of what isn't in the books yet: saving gives it new ones. */
+function withoutIds<T>(v: T, made: ReadonlySet<unknown>): T {
+  const drop = (_: string, x: unknown) => {
+    if (made.has(x)) return undefined;
+    if (!Array.isArray(x)) return x;
+    const left = x.filter((y) => !made.has(y));
+    return x.length && !left.length ? undefined : left;
+  };
+  return JSON.parse(JSON.stringify(v, drop));
+}
+
+/** Runs `work` on a copy of the ledger. `outcome` is what it comes to, `shown` that as the user is shown it, before it is saved. */
+async function tryOut(store: NeonStore, by: AiCaller, work: Work) {
+  const before = await store.store.load();
+  const trial = draft(before, `${appName(by.client)}: ${by.why}`);
+  const result = (await work(createTally({ store: trial, fetch: store.fetch, unknownAccounts: "keep" }))) ?? {};
+  const outcome: Outcome = { did: effectOf(before, trial.now(), await store.today()), result };
+  const trace = traceOf(before, trial.now());
+  const made = new Set([...trace.facts, ...trace.things.flatMap((t) => (t.before ? [] : [t.after!.id]))]);
+  const shown = withoutIds(outcome, made);
+  const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(shown))))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return { before, changes: trial.changes, trace, outcome, shown, hash };
+}
+
+/** How long a proposal can be saved. */
+export const PROPOSAL_DAYS = 7;
+
+/** Works out what a change would do and keeps it to be saved with `saveProposal`. `id` is null when it would change nothing. */
+export async function propose(store: NeonStore, by: AiCaller, input: Record<string, unknown>, work: Work): Promise<Outcome & { id: string | null }> {
+  const { changes, shown, hash } = await tryOut(store, by, work);
+  if (!changes.length) return { id: null, ...shown };
+  await store.db.query(`delete from ai_proposals where created_at < now() - interval '${PROPOSAL_DAYS} days'`);
+  const [row] = await store.db.query("insert into ai_proposals (client, tool, why, input, shown) values ($1, $2, $3, $4::jsonb, $5) returning id::text", [by.client, by.tool, by.why, JSON.stringify(input), hash]);
+  return { id: row.id, ...shown };
+}
+
 /**
- * Runs `work` on a copy of the ledger and saves all of it, or with `preview` nothing. `did` is what is different in the
- * books. `id` is what `undoAiChange` takes; null when nothing was saved.
+ * Saves what was proposed, all of it or nothing. It is worked out again first: when the books moved on and it would now do
+ * something else, nothing is saved (`id` null) and the proposal becomes what it would do now. Saved twice, it is one
+ * change. `id` is what `undoAiChange` takes.
  */
-export function aiChange<T>(store: NeonStore, by: AiCaller, preview: boolean, work: (tally: Tally) => Promise<T>): Promise<{ id: string | null; did: Effect; result: T }> {
+export function saveProposal(store: NeonStore, client: string, id: string, workOf: (tool: string, input: any) => Work): Promise<Outcome & { id: string | null; tool: string }> {
   return onLatest(async () => {
-    const before = await store.store.load();
-    const trial = draft(before, `${appName(by.client)}: ${by.why}`);
-    const tally = createTally({ store: trial, fetch: store.fetch, unknownAccounts: "keep" });
-    const result = await work(tally);
-    const did = effectOf(before, trial.now(), await store.today());
-    if (preview || !trial.changes.length) return { id: null, did, result };
-    const id = crypto.randomUUID();
-    const trace: Trace = traceOf(before, trial.now());
+    const [p] = await store.db.query(
+      `select p.tool, p.why, p.input, p.shown, p.change_id::text, c.did, c.undone_at from ai_proposals p left join ai_changes c on c.id = p.change_id
+       where p.id = $1 and p.client = $2 and p.created_at > now() - interval '${PROPOSAL_DAYS} days'`,
+      [id, client],
+    );
+    if (!p) throw new Error(`There is no such proposal, or it is more than ${PROPOSAL_DAYS} days old. Propose it again.`);
+    if (p.did && !p.undone_at) return { id: p.change_id, tool: p.tool, did: p.did, result: {} };
+    const { before, changes, trace, outcome, shown, hash } = await tryOut(store, { client, tool: p.tool, why: p.why }, workOf(p.tool, p.input));
+    if (hash !== p.shown) {
+      await store.db.query("update ai_proposals set shown = $2 where id = $1", [id, hash]);
+      return { id: null, tool: p.tool, ...shown };
+    }
+    const change = crypto.randomUUID();
+    // Two saves at once: one of them takes it, the other gets what that one saved.
+    const took = await store.db.query("update ai_proposals set change_id = $2 where id = $1 and change_id is not distinct from $3::uuid returning id", [id, change, p.change_id]);
+    if (!took.length) throw new Changed();
     // Kept first: a change that is saved can always be taken back.
-    await store.db.query("insert into ai_changes (id, client, tool, why, did, trace) values ($1, $2, $3, $4, $5::jsonb, $6::jsonb)", [id, by.client, by.tool, by.why, JSON.stringify(did), JSON.stringify(trace)]);
+    await store.db.query("insert into ai_changes (id, client, tool, why, did, trace) values ($1, $2, $3, $4, $5::jsonb, $6::jsonb)", [change, client, p.tool, p.why, JSON.stringify(outcome.did), JSON.stringify(trace)]);
     try {
-      await store.store.apply(trial.changes, before);
+      await store.store.apply(changes, before);
     } catch (e) {
-      await store.db.query("delete from ai_changes where id = $1", [id]);
+      await store.db.transaction([
+        { text: "delete from ai_changes where id = $1", params: [change] },
+        { text: "update ai_proposals set change_id = $2::uuid where id = $1", params: [id, p.change_id] },
+      ]);
       throw e;
     }
-    return { id, did, result };
+    return { id: change, tool: p.tool, ...outcome };
   });
 }
 

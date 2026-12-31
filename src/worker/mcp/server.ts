@@ -11,9 +11,10 @@ import { AuthUnavailable, sameSecret } from "../../auth";
 import { withoutNumbers } from "../../core/mask";
 import type { NeonStore } from "../../core/db/neon-store";
 import type { Env } from "../context";
-import { accessOf, aiChange, OWN_TOKEN, type AiAccess } from "../../core/db/ai-apps";
+import { accessOf, OWN_TOKEN, propose, saveProposal, type AiAccess } from "../../core/db/ai-apps";
 import { view as readView, warmSoon } from "../views";
-import { EDIT_TOOLS, told, UNDO, UPLOAD } from "./edits";
+import { EDIT_TOOLS, SAVE, told, UNDO, UPLOAD } from "./edits";
+import { fullIds, shortIds, WrongId } from "./ids";
 import { READ_TOOLS } from "./tools";
 
 export interface McpEnv {
@@ -21,6 +22,8 @@ export interface McpEnv {
   MCP_URL?: string;
   /** The address of your upload page (docs/worker.md), e.g. https://money.example/u. Leave it out and no AI can give out upload links. */
   UPLOAD_PAGE?: string;
+  /** How often one user's AIs may call, e.g. Cloudflare's rate limiting binding. Leave it out and there is no limit. */
+  MCP_LIMIT?: { limit(of: { key: string }): Promise<{ success: boolean }> };
 }
 
 const INSTRUCTIONS = `tally is the user's own bookkeeping: every payment from their banks, and what each one really cost them.
@@ -37,9 +40,10 @@ How to work
 - Ask only what the data can't tell, one question at a time, the biggest amount first.
 
 How to change something
-- Do what the user asked for and what clearly follows from it, nothing else. What only you concluded, tell them first.
-- Read setup before you file anything. Give many payments in one call: it is saved, shown and undone as one change.
-- Use preview when it is more than a few payments, or when you are not sure what it does to the totals.
+- It takes two steps. The tools that change something only propose: they say what would change and give a proposal_id. Nothing is saved until save_change gets that id.
+- Save straight away when the user asked for exactly this and the proposal does just that. Show it to them first when you decided a part of it, or when it does something they may not expect.
+- Do what the user asked for and what clearly follows from it, nothing else.
+- Read setup before you file anything. Give many payments in one call: it is shown, saved and undone as one change.
 - Afterwards say what changed, and what it did to the month, in a sentence or two. Every change can be undone with its change_id; the user sees them all in tally, under Settings.
 - When the user corrects you in a way that will come up again, offer to remember it.
 
@@ -50,7 +54,7 @@ What to be careful with
 const CARD_INSTRUCTIONS = `
 
 The card
-- Where the user's app can draw it, a preview from change_payments, split_payments or answer_questions is shown to them as a card with a Save button. Then stop there and let them tap it; save it yourself only when they say so in words. You are told what they tapped.`;
+- Where the user's app can draw it, a proposal from change_payments, split_payments or answer_questions is shown to them as a card with a Save button. Then stop there and let them tap it; call save_change yourself only when they say so in words. You are told what they tapped.`;
 
 /** Who is calling, what they may do, and how to go on with something after the answer is sent. */
 interface Caller {
@@ -68,43 +72,57 @@ const MAY_NOT = "The user lets you read their tally, not change it. Tell them wh
 const CHANGE_VIEW = "ui://tally/change";
 const VIEW_TYPE = "text/html;profile=mcp-app";
 
+const failed = (e: Error) => ({ isError: true, content: [{ type: "text" as const, text: e instanceof WrongId ? e.message : withoutNumbers(e.message) }] });
+
 /** One server for one request: it can reach this user's store and nothing else. */
 function serverFor(store: NeonStore, caller: Caller) {
   const server = new McpServer({ name: "tally", version: "1.0.0" }, { instructions: caller.changeView ? INSTRUCTIONS + CARD_INSTRUCTIONS : INSTRUCTIONS });
   for (const t of READ_TOOLS)
     server.registerTool(t.name, { title: t.title, description: t.description, inputSchema: t.input, annotations: { readOnlyHint: true, openWorldHint: false } }, async (input: unknown) => {
       try {
-        return { content: [{ type: "text" as const, text: JSON.stringify(withoutNumbers(await t.run(store, input))) }] };
+        return { content: [{ type: "text" as const, text: JSON.stringify(shortIds(withoutNumbers(await t.run(store, await fullIds(store.db, input))))) }] };
       } catch (e) {
         console.error("mcp", t.name, e);
-        return { isError: true, content: [{ type: "text" as const, text: withoutNumbers((e as Error).message) }] };
+        return failed(e as Error);
       }
     });
   const view = caller.changeView;
   // No csp: everything is in the file, so it may load from nowhere.
   if (view) server.registerResource("Change", CHANGE_VIEW, { mimeType: VIEW_TYPE }, async () => ({ contents: [{ uri: CHANGE_VIEW, mimeType: VIEW_TYPE, text: view, _meta: { ui: { prefersBorder: true } } }] }));
   // Listed for everyone: a client keeps the list it got when it connected, and the user may allow changes later.
-  const change = (name: string, about: { title: string; description: string; input: any }, run: (input: any) => Promise<unknown>, clean: (out: unknown) => unknown = withoutNumbers, card = false) =>
-    server.registerTool(name, { ...(card && view ? { _meta: { ui: { resourceUri: CHANGE_VIEW } } } : {}), title: about.title, description: about.description, inputSchema: about.input, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } }, async (input: unknown) => {
+  const tool = (about: { name: string; title: string; description: string; input: any; card?: true }, hints: { readOnlyHint: boolean; destructiveHint?: boolean; idempotentHint?: boolean }, run: (input: any) => Promise<Record<string, unknown>>, clean = withoutNumbers) =>
+    server.registerTool(about.name, { ...(about.card && view ? { _meta: { ui: { resourceUri: CHANGE_VIEW } } } : {}), title: about.title, description: about.description, inputSchema: about.input, annotations: { ...hints, openWorldHint: false } }, async (input: unknown) => {
       try {
         if (caller.access !== "edit") throw new Error(MAY_NOT);
-        const out = await run(input);
-        caller.later(warmSoon(store));
-        const said = clean(out) as Record<string, unknown>;
-        return { content: [{ type: "text" as const, text: JSON.stringify(said) }], ...(card && view ? { structuredContent: said } : {}) };
+        const said = shortIds(clean(await run(await fullIds(store.db, input)))) as Record<string, unknown>;
+        return { content: [{ type: "text" as const, text: JSON.stringify(said) }], ...(view ? { structuredContent: said } : {}) };
       } catch (e) {
-        return { isError: true, content: [{ type: "text" as const, text: withoutNumbers((e as Error).message) }] };
+        return failed(e as Error);
       }
     });
+  // What the card needs to write an amount.
+  const currency = async (name: string) => (view && EDIT_TOOLS.find((t) => t.name === name)?.card ? { currency: (await readView(store, "settings")).currency } : {});
+
   for (const t of EDIT_TOOLS)
-    change(t.name, t, async ({ why, preview, ...input }) => {
-      const { id, did, result } = await aiChange(store, { client: caller.client, tool: t.name, why }, !!preview, (tally) => t.run(tally, input));
-      return { ...(id ? { saved: true, change_id: id } : { saved: false, ...(preview ? { would_change: true } : { note: "Nothing was different from what is there." }) }), ...result, ...(t.card && view ? { currency: (await readView(store, "settings")).currency } : {}), changed: told(did) };
-    }, withoutNumbers, t.card);
-  change(UNDO.name, UNDO, (input) => UNDO.run(store, input));
+    tool(t, { readOnlyHint: true }, async ({ why, ...input }) => {
+      const { id, did, result } = await propose(store, { client: caller.client, tool: t.name, why }, input, (tally) => t.run(tally, input));
+      return { saved: false, ...(id ? { proposal_id: id } : { note: "Nothing would be different from what is there." }), ...result, ...(await currency(t.name)), changed: told(did) };
+    });
+  // It can write over what was there, so a client may ask its user first; undo takes back what was saved.
+  const overwrites = { readOnlyHint: false, destructiveHint: true, idempotentHint: true };
+  tool(SAVE, overwrites, async ({ proposal_id }) => {
+    const { id, tool: by, did, result } = await saveProposal(store, caller.client, proposal_id, (name, input) => (tally) => EDIT_TOOLS.find((t) => t.name === name)!.run(tally, input));
+    if (id) caller.later(warmSoon(store));
+    return { ...(id ? { saved: true, change_id: id } : { saved: false, proposal_id, note: "Nothing was saved: the books changed since this was proposed. This is what it would do now." }), ...result, ...(await currency(by)), changed: told(did) };
+  });
+  tool(UNDO, overwrites, async (input) => {
+    const undone = await UNDO.run(store, input);
+    caller.later(warmSoon(store));
+    return undone;
+  });
   // As it is: a secret can look like a number to hide.
   const page = caller.uploadPage;
-  if (page) change(UPLOAD.name, UPLOAD, ({ why }) => UPLOAD.run(store, { client: caller.client, why }, page), (out) => out);
+  if (page) tool(UPLOAD, { readOnlyHint: false, destructiveHint: false, idempotentHint: false }, ({ why }) => UPLOAD.run(store, { client: caller.client, why }, page), (out) => out);
   return server;
 }
 
@@ -150,6 +168,8 @@ export function mcpRoutes<E extends Env & McpEnv>(storeOf: (env: E, who: NonNull
         const invalid = c.req.header("authorization") ? ', error="invalid_token"' : "";
         return c.json({ error: "Not signed in" }, 401, { "WWW-Authenticate": `Bearer resource_metadata="${metadataUrl(c.env.MCP_URL)}", scope="openid offline_access"${invalid}` });
       }
+      const limit = await c.env.MCP_LIMIT?.limit({ key: who.by === "token" ? OWN_TOKEN : who.id });
+      if (limit?.success === false) return c.json({ error: "Too many calls. Wait a minute, then go on." }, 429, { "Retry-After": "60" });
       const store = await storeOf(c.env, who);
       if (!store) return c.json({ error: "This account has no tally yet. Open tally and sign in once, then connect again." }, 403);
       const client = who.by === "token" ? OWN_TOKEN : who.client;
