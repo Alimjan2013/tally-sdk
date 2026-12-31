@@ -9,10 +9,11 @@ import { load } from "../db/core";
 import type { Txn } from "../report";
 import { bankNotesOf } from "../view";
 import type { Account, RawRow } from "../types";
-import { accountsFrom } from "../know";
+import { accountsFrom, knowFrom } from "../know";
+import type { Know } from "../rule-engine";
 import { balanceTargets, ledgerTargets, pocketTargets, targetOf, type AccountDef } from "../accounts";
 import { type BalanceKey, type StatementBalance } from "../balances";
-import { b64url, EbError, pendingSum, pickBalance, toRawRow, type EbAccount, type EbClient, type EbSession } from "./enable-banking";
+import { b64url, EbError, otherSide, pendingSum, pickBalance, toRawRow, type EbAccount, type EbClient, type EbSession } from "./enable-banking";
 
 /**
  * Where a new bank account goes by default: the balance of your account named like the bank, when the
@@ -217,6 +218,14 @@ export async function syncBanks({ db, eb, importRows, saveBalances, today = new 
   const lacks = (accounts: BankAccountRow[]) => accounts.forEach((a) => a.balanceAccount && partial.add(a.balanceAccount));
   for (const c of all) if (c.status !== "active" && !conns.some((o) => o.bank === c.bank)) lacks(c.accounts);
   const yesterday = addDays(today, -1);
+  const numbers = new Map(all.flatMap((c) => c.accounts).flatMap((a) => (a.iban && a.ledgerAccount ? [[a.iban.replace(/\s+/g, "").toUpperCase(), targetOf(a.ledgerAccount).account] as const] : [])));
+  /** Which account of yours is on the other side. Someone else's number is not kept. */
+  const named = (r: RawRow | null, number: string | null, know: Know): RawRow | null => {
+    if (!r || !number) return r;
+    const ours = numbers.get(number);
+    if (ours) return ours === r.account ? r : { ...r, otherAccount: ours };
+    return know.me.test(r.name) && !know.partner.test(r.name) ? { ...r, otherAccount: `…${number.slice(-4)}` } : r;
+  };
   const report: SyncResult["connections"] = [];
   for (const c of conns) {
     const entry: SyncResult["connections"][number] = { bank: c.bank, ok: true, accounts: [] };
@@ -272,7 +281,7 @@ export async function syncBanks({ db, eb, importRows, saveBalances, today = new 
         }
         const txns = await eb.transactions(a.uid, from);
         acc.fetched = txns.length;
-        const mine = (await Promise.all(txns.map((t) => toRawRow(t, into)))).filter((r): r is RawRow => !!r);
+        const mine = (await Promise.all(txns.map(async (t) => named(await toRawRow(t, into), otherSide(t), knowFrom(l.things))))).filter((r): r is RawRow => !!r);
         if (pocketNote) for (const r of mine) r.notes = pocketNote;
         addBalance(mine.filter((r) => r.date >= today).reduce((t, r) => t + r.amount, 0), pendingSum(txns, today));
         const facts = new Map(l.core.facts.map((x) => [x.id, x]));

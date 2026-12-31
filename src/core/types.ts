@@ -39,6 +39,11 @@ export interface LedgerRow {
   paidWith?: string;
   /** What was bought, in the shop's words, when the file says it. The model step sends it to the model, so never a name, a message or a number that points to someone. */
   item?: string;
+  /**
+   * A transfer to or from an account of yours, when the bank says which: the name of an account tally reads, or the last
+   * four characters of a number it doesn't know ("…1234"). Never the whole number, and nothing for anyone else's account.
+   */
+  otherAccount?: string;
   /** Decided by one of your merchant rules (not the importer's own rules). */
   byRule?: boolean;
 }

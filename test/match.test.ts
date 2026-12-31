@@ -120,6 +120,39 @@ describe("a transfer whose other side is not in yet", () => {
     expect(await run("2026-11-20")).toMatchObject({ to: null, matched: true });
   });
 
+  it("asks once where an unknown account number leads, and files the next one there at once", async () => {
+    const { tally, run } = await setup();
+    const to = (id: string, date: string, otherAccount: string) => tally.import([{ importId: id, account: "Salary bank", date, name: "Own account", amount: -50, currency: "EUR", fee: 0, bankType: "OUT", otherAccount }]);
+    const row = async (date: string) => (await tally.rows.list()).find((r) => r.date === date)!;
+    await to("a", "2026-11-11", "…1234");
+    await run("2026-11-12");
+    expect(await row("2026-11-11")).toMatchObject({ to: null, needsReview: false });
+    await run("2026-11-16");
+    expect(await row("2026-11-11")).toMatchObject({ to: null, needsReview: true, otherAccount: "…1234" });
+    await tally.rows.update((await row("2026-11-11")).id, { kind: "Move", to: "Fixed Term", needsReview: false });
+    await to("b", "2026-11-17", "…1234");
+    await to("c", "2026-11-18", "Card bank");
+    await run("2026-11-18");
+    expect(await row("2026-11-17")).toMatchObject({ to: "Fixed Term", needsReview: false });
+    // Money back from there is known too.
+    await tally.import([{ importId: "d", account: "Salary bank", date: "2026-11-19", name: "Own account", amount: 20, currency: "EUR", fee: 0, bankType: "IN", otherAccount: "…1234" }]);
+    await run("2026-11-19");
+    expect(await row("2026-11-19")).toMatchObject({ to: "Fixed Term", needsReview: false });
+    // An account tally reads never turns into savings, however late its own line is.
+    await run("2026-11-30");
+    expect(await row("2026-11-18")).toMatchObject({ to: null, needsReview: false });
+  });
+
+  it("takes an account number whose transfers paired before as your own account", async () => {
+    const { tally, run } = await setup();
+    const line = (id: string, account: string, date: string, amount: number, otherAccount?: string) => ({ importId: id, account, date, name: "Own account", amount, currency: "EUR", fee: 0, bankType: "", otherAccount });
+    await tally.import([line("a", "Salary bank", "2026-11-11", -70, "…9999"), line("b", "Card bank", "2026-11-12", 70)]);
+    await run("2026-11-12");
+    await tally.import([line("c", "Salary bank", "2026-11-13", -80, "…9999")]);
+    await run("2026-11-25");
+    expect((await tally.rows.list()).find((r) => r.date === "2026-11-13")).toMatchObject({ to: null, needsReview: false });
+  });
+
   it("files it to savings once it is late", async () => {
     const { run } = await setup();
     await run("2026-11-10");
