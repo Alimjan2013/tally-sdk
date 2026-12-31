@@ -1,5 +1,13 @@
 # @is-ali/tally-sdk
 
+## 0.29.0
+
+### Minor Changes
+
+- An AI gets a year of months, several shops or many new payments in one MCP call instead of one each. ([#76](https://github.com/Alimjan2013/tally-sdk/pull/76))
+- The MCP `setup` tool leaves out the general rules unless asked, and names the accounts. ([#76](https://github.com/Alimjan2013/tally-sdk/pull/76))
+- A saved receipt can be read by its id, also while it waits for its payment: receipts.get and GET /receipts/:receiptId. ([#75](https://github.com/Alimjan2013/tally-sdk/pull/75))
+
 ## 0.28.0
 
 ### Minor Changes
