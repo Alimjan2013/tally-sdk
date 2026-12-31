@@ -1,0 +1,22 @@
+{
+  "name": "tally-trial",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  // Next to the ledgers, so what is measured is the ledger and not the way to it.
+  "placement": { "region": "aws:eu-central-1" },
+  // Every minute, so a short trial sees it. A real one needs one a day.
+  "triggers": { "crons": ["* * * * *"] },
+  "durable_objects": {
+    "bindings": [
+      { "name": "LEDGERS", "class_name": "Ledger" },
+      { "name": "EVENTS", "class_name": "Event" }
+    ]
+  },
+  "exports": {
+    "Ledger": { "type": "durable-object", "storage": "sqlite" },
+    "Event": { "type": "durable-object", "storage": "sqlite" }
+  },
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "tally-trial" }],
+  "vars": { "PLACE": "eu" }
+}
