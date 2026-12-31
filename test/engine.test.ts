@@ -268,11 +268,19 @@ describe("engine on the Neon store", () => {
     await store.undo(batch);
     expect(await store.rules.offer(r2.id)).toMatchObject({ times: 3 });
     // Yes: covered, so nothing left to ask. A rule you removed is a no as well.
-    await store.rules.save(offer!);
+    const old = await store.rules.save(offer!);
     expect((await store.rules.list())[0]).toMatchObject({ merchant: "gc market", source: "you" });
     expect(await store.rules.offer(r2.id)).toBeNull();
-    await store.rules.delete((await store.rules.list())[0]!.id);
+    const changed = await store.rules.save({ ...offer!, category: "Household" });
+    await store.undo(changed.batch);
+    expect((await store.rules.list())[0]).toMatchObject({ id: old.id, category: "Groceries" });
+    const gone = await store.rules.delete(old.id);
     expect(await store.rules.offer(r2.id)).toBeNull();
+    // Undo of the removal brings the rule back; undo of the yes asks again.
+    await store.undo(gone!.batch);
+    expect(await store.rules.list()).toHaveLength(1);
+    await store.undo(old.batch);
+    expect(await store.rules.offer(r2.id)).toMatchObject({ times: 3 });
   });
 
   it("offers no rule for payments of an event, and doesn't count them", async () => {
@@ -368,7 +376,7 @@ describe("engine on the Neon store", () => {
     const { kind: _k, category: _c, share: _s, needsReview: _n, ...prisma } = row("b", "2026-11-03", -7, "Prisma");
     await store.import([row("a", "2026-11-02", -6, "Lidl"), prisma, openRow("c", "2026-11-04", -8, "Unknown")]);
     expect(await runStep(dbStore(store.db), "rules")).toMatchObject({ decided: 1 });
-    const steps = await store.db.query("select distinct by from judgments where batch is not null order by by");
+    const steps = await store.db.query("select distinct by from judgments where batch is not null and subject_type = 'fact' order by by");
     expect(steps.map((s) => s.by)).toEqual(["import", "rule"]);
   });
 });

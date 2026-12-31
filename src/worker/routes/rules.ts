@@ -12,13 +12,16 @@ export const rulesRoutes = new Hono<AppType>();
 /** GET /api/rules -> the merchant rules applied at import. */
 rulesRoutes.get("/rules", async (c) => c.json(await view(st(c), "rules")));
 
-/** POST /api/rules {merchant, kind, category, share?} -> adds (or replaces) the rule for that merchant. */
-route(rulesRoutes, "post", "/rules", { body: validateRule }, async (c, input) => ({ rule: await st(c).rules.save(input) }));
+/** POST /api/rules {merchant, kind, category, share?} -> adds (or replaces) the rule for that merchant (undo: POST /decisions/:batch/undo). */
+route(rulesRoutes, "post", "/rules", { body: validateRule }, async (c, input) => {
+  const { batch, ...rule } = await st(c).rules.save(input);
+  return { rule, batch };
+});
 
-/** DELETE /api/rules/:id -> stops applying the rule . */
+/** DELETE /api/rules/:id -> stops applying the rule (undo: POST /decisions/:batch/undo). */
 route(rulesRoutes, "delete", "/rules/:id", {}, async (c, _in, id) => {
-  await st(c).rules.delete(id);
-  return { ok: true };
+  const done = await st(c).rules.delete(id);
+  return { ok: true, batch: done?.batch ?? null };
 });
 
 /** POST /api/rules/decline {merchant} -> no rule for this shop, and don't ask again (undo: POST /decisions/:batch/undo). */
