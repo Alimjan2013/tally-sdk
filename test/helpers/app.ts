@@ -2,6 +2,7 @@
 import type { SignIn } from "../../src/auth";
 import { createEvent, createFront, createLedger, type FrontOptions, type Host, type Settings, type Unit, type UnitOptions } from "../../src/server";
 import type { Files } from "../../src/server/platform";
+import { eventOf, groupsOf, type OwnerCalls } from "../../src/server/shared-events";
 import type { Db } from "../../src/sqlite/db";
 import { ledgerStore, type LedgerStore } from "../../src/sqlite/ledger";
 import { migrate } from "../../src/sqlite/migrate";
@@ -53,6 +54,8 @@ export interface TestApp {
   /** Every database there is, also those only asked about. */
   dbs: Map<string, Db>;
   unit(kind: "ledger" | "event", id: string): Unit;
+  /** A shared event as its owner's ledger sees it. */
+  event(id: string, ledger?: string): OwnerCalls;
   /** When each was asked to be woken. */
   alarms: Map<string, Date | null>;
   /** What was still going on after the answers is done. */
@@ -91,10 +94,11 @@ export async function testApp(o: { settings?: Settings; empty?: boolean; databas
     front,
     settings,
     request: (path, init) => front.fetch(new Request(new URL(path, "https://tally.test"), init)),
-    store: (id = OWNER) => ledgerStore(db("ledger", id)),
+    store: (id = OWNER) => ledgerStore(db("ledger", id), { groups: groupsOf(db("ledger", id), id, host) }),
     db,
     dbs,
     unit,
+    event: (id, ledger = OWNER) => eventOf(host.event(id), ledger),
     alarms,
     async settled() {
       while (working.size) await Promise.all(working);

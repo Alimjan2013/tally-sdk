@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { createTally, memoryStore } from "../src/index";
-import { write } from "../src/core/db/core";
-import { addUser } from "../src/core/users";
 import { classify } from "./helpers/classify";
 import { storeOf, testDb } from "./helpers/db";
 import { tellTally } from "./helpers/know";
@@ -12,9 +10,7 @@ const raw = (name: string, amount: number, extra: Partial<RawRow> = {}) =>
 
 describe("what you told tally is data, not code", () => {
   it("a new user has no rules: every row asks, nothing is guessed", async () => {
-    const db = await testDb();
-    const bea = db.as((await addUser(db.root, "bea@x.test")).id);
-    const know = await storeOf(bea).know();
+    const know = await storeOf(await testDb({ empty: true })).know();
     expect(know).toMatchObject({ rules: [], unpaired: [], categories: [], savings: [], accounts: [] });
     expect(classify(raw("Greengrocer", -5), know)).toMatchObject({ kind: "Spend", category: null, needsReview: true });
   });
@@ -22,14 +18,14 @@ describe("what you told tally is data, not code", () => {
   it("your rules and people decide, and a rule you add is used on the next import", async () => {
     const db = await testDb();
     const store = storeOf(db);
-    // The test owner's rules are its data (test/helpers/pglite.ts); names come from the people you add.
-    await write(db, [{ op: "putThing", thing: { type: "person", name: "Me", data: { relation: "me", aliases: ["Matti Meikalainen"] } } }]);
+    // The test owner's rules are its data (test/helpers/know.ts); names come from the people you add.
+    await store.store.apply([{ op: "putThing", thing: { type: "person", name: "Me", data: { relation: "me", aliases: ["Matti Meikalainen"] } } }]);
     const know = await store.know();
     expect(classify(raw("Greengrocer Central", -5), know)).toMatchObject({ category: "Groceries", needsReview: false });
     expect(classify(raw("Transfer to MEIKALAINEN MATTI", -50, { bankType: "Transfer" }), know)).toMatchObject({ kind: "Move", notes: "Own account" });
     expect(classify(raw("Payment from EXAMPLE EMPLOYER OY", 3000, { account: "Business", bankType: "" }), know)).toMatchObject({ kind: "Earn", category: "Salary" });
 
-    await write(db, [{ op: "putThing", thing: { type: "rule", key: "kiosk", name: "kiosk", data: { list: "category", order: -1, pattern: "kiosk", category: "Snacks" } } }]);
+    await store.store.apply([{ op: "putThing", thing: { type: "rule", key: "kiosk", name: "kiosk", data: { list: "category", order: -1, pattern: "kiosk", category: "Snacks" } } }]);
     expect(classify(raw("Kiosk 24", -2), await store.know())).toMatchObject({ category: "Snacks" });
   });
 
@@ -72,7 +68,7 @@ describe("renaming a category", () => {
     const store = storeOf(db);
     await store.categories.save("Gym", { everyday: true });
     await store.categories.save("Health", { apart: true });
-    await write(db, [{ op: "putThing", thing: { type: "rule", key: "gym", name: "gym", data: { list: "category", order: 0, pattern: "gym", category: "Gym" } } }]);
+    await store.store.apply([{ op: "putThing", thing: { type: "rule", key: "gym", name: "gym", data: { list: "category", order: 0, pattern: "gym", category: "Gym" } } }]);
     await store.rules.save({ merchant: "fitbox", kind: "Spend", category: "Gym", share: null });
     await store.import([
       { ...raw("Fitbox", -30), kind: "Spend", category: "Gym", share: 1, needsReview: false },
@@ -91,7 +87,7 @@ describe("renaming a category", () => {
     expect(know.tags).toMatchObject({ apart: ["Health"], everyday: [] });
     expect((await store.rules.list()).find((r) => r.merchant === "fitbox")?.category).toBe("Health");
 
-    await write(db, [{ op: "undoBatch", batch: done.batch }]);
+    await store.store.apply([{ op: "undoBatch", batch: done.batch }]);
     const undone = await store.rows.list({ from: "2026-11-01", to: "2026-11-30" });
     expect(undone.find((r) => r.name === "Fitbox")?.category).toBe("Gym");
   });

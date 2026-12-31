@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isAlipay, isWechat, parseAlipay, parseWechat, seemsForeignCard, walletPeriod } from "../src/core/parsers/wallets";
 import { pdfWords } from "../src/core/parsers/cmb";
 import { bill } from "./cmb-card-bill";
-import { linkLogin, OWNER_ID } from "../src/core/users";
 import { ingest } from "../src/server/bank-rows";
 import { runStep } from "../src/core/pipeline";
 import { withWaiting } from "../src/core/start-account";
@@ -10,11 +9,11 @@ import { viewOf } from "../src/core/view";
 import type { RawRow } from "../src/core/types";
 import { detectSource } from "../src/sources";
 import { tellTally } from "./helpers/know";
-import { storeOf, testDb } from "./helpers/db";
+import { OWNER, testApp, type TestApp } from "./helpers/app";
+import type { LedgerCtx } from "../src/server/context";
 
-const h = vi.hoisted(() => ({ db: null as any }));
-vi.mock("../src/core/db/client", async (orig) => ({ ...(await orig<any>()), neonDb: () => h.db.root }));
-import api from "../src/server/api";
+let app: TestApp;
+
 
 // Bills laid out as Alipay and WeChat describe them, with made-up lines.
 const alipay = (lines: string[], from = "2026-01-01", to = "2026-03-31") =>
@@ -102,9 +101,8 @@ describe("the bills themselves", () => {
   });
 });
 
-const env = { DATABASE_URL: "postgres://x", API_TOKEN: "t", NEON_AUTH_URL: "https://auth.test" } as any;
 const post = async (path: string, body: unknown) => {
-  const res = await api.request(path, { method: "POST", body: JSON.stringify(body), headers: { Authorization: "Bearer t", "content-type": "application/json" } }, env);
+  const res = await app.request(`/api${path}`, { method: "POST", body: JSON.stringify(body), headers: { Authorization: "Bearer t", "content-type": "application/json" } });
   return { status: res.status, body: (await res.json()) as any };
 };
 const send = (text: string, bank: string, elsewhere?: Record<string, boolean>) => post("/import/statement", { name: "bill.csv", text, bank, elsewhere });
@@ -117,7 +115,7 @@ const say = async (given: Record<string, string | null> = {}, account = "China")
 };
 const planned = async (account = "China") => (await say({}, account), (await post("/accounts/start/preview", { account })).body.preview);
 /** A store that has read nothing yet: each request in the Worker starts like this. */
-const fresh = () => storeOf(h.db.as(OWNER_ID));
+const fresh = () => app.store();
 const months = async () => {
   const { buildReport } = await import("../src/core/report");
   const store = fresh();
@@ -127,8 +125,7 @@ const months = async () => {
 describe("bringing the account in", () => {
   // 1 euro = 7.80 yuan every day.
   beforeEach(async () => {
-    h.db = await testDb({ empty: true });
-    await linkLogin(h.db.root, "auth-owner", OWNER_ID);
+    app = await testApp({ empty: true });
     vi.stubGlobal("fetch", async (url: string) => {
       const days = Array.from({ length: 100 }, (_, i) => new Date(Date.UTC(2025, 11, 25 + i)).toISOString().slice(0, 10));
       return String(url).includes("frankfurter") ? Response.json({ base: "EUR", rates: Object.fromEntries(days.map((d) => [d, { CNY: 7.8 }])) }) : new Response("{}", { status: 500 });
@@ -211,7 +208,7 @@ describe("bringing the account in", () => {
 
   it("the same bill twice, or one that overlaps it, adds nothing twice", async () => {
     await send(alipay([A.meal, A.coat]), "alipay");
-    const count = async () => (await h.db.query("select count(*)::int as n from facts where account = 'China'"))[0].n;
+    const count = async () => (await app.db("ledger", OWNER).query("select count(*) as n from facts where account = 'China'"))[0].n;
     expect(await count()).toBe(2);
     await send(alipay([A.meal, A.coat]), "alipay");
     await send(alipay([A.coat, A.coatBack], "2026-02-01", "2026-04-30"), "alipay");
@@ -239,7 +236,7 @@ describe("bringing the account in", () => {
     await fresh().tell({ categories: ["Eating out", "Shopping", "Books", "Travel"] });
     await send(alipay([A.meal, A.coat, A.coatBack, "2026-01-07 10:00:00,图书教育,书店,/,书,支出,39.00,余额宝,交易成功,2026010722009,,,", "2026-01-08 10:00:00,酒店旅游,旅馆,/,房,支出,300.00,余额宝,交易成功,2026010822010,,,"]), "alipay");
     await send(wechat([W.shop, packet("6001", "支出", "78.00"), packet("6002", "收入", "7.80")]), "wechat");
-    const rows = async () => Object.fromEntries(withWaiting(viewOf(await dbStore(h.db.as(OWNER_ID)).load())).rows.filter((r) => r.account === "China").map((r) => [`${r.name} ${r.origAmount}`, [r.kind, r.category, r.needsReview]]));
+    const rows = async () => Object.fromEntries(withWaiting(viewOf(await app.store().store.load())).rows.filter((r) => r.account === "China").map((r) => [`${r.name} ${r.origAmount}`, [r.kind, r.category, r.needsReview]]));
     expect(Object.values(await rows()).every(([, category, review]) => !category && review)).toBe(true);
     expect((await questions()).sort((a, b) => a.id.localeCompare(b.id, "en"))).toEqual([
       { id: "red-packet-in", lines: 1, amount: 7.8, suggestion: "Other Income" },
@@ -254,7 +251,7 @@ describe("bringing the account in", () => {
     // No model is asked about lines you are about to file yourself.
     let asked = 0;
     const ask = async (list: any[]) => ((asked += list.length), { answers: [] });
-    await runStep(dbStore(h.db.as(OWNER_ID)), "model", { ask });
+    await runStep(app.store().store, "model", { ask });
     expect(asked).toBe(0);
 
     expect((await post("/accounts/answers", { account: "China", answers: { 餐饮美食: 3 } })).status).toBe(400);
@@ -267,7 +264,7 @@ describe("bringing the account in", () => {
     expect([now["朋友 -78"]![2], now["朋友 7.8"]![2], now["衣服店 -390"]![2]]).toEqual([true, true, true]);
     // Answered is answered, "ask me each time" too; the next bill is filed by it.
     expect(await questions()).toEqual([]);
-    await runStep(dbStore(h.db.as(OWNER_ID)), "model", { ask });
+    await runStep(app.store().store, "model", { ask });
     expect(asked).toBe(2);
     await send(alipay(["2026-02-20 12:30:00,餐饮美食,烤肉店,/,晚饭,支出,156.00,余额宝,交易成功,2026022022011,,,"]), "alipay");
     expect((await rows())["烤肉店 -156"]).toEqual(["Spend", "Eating out", false]);
@@ -277,7 +274,7 @@ describe("bringing the account in", () => {
   it("the rules an earlier version made stay as they are, counting or waiting: nothing is asked again and no line moves", async () => {
     await send(alipay([A.meal, A.coat, A.visa, "2026-01-08 10:00:00,酒店旅游,旅馆,/,房,支出,300.00,余额宝,交易成功,2026010822010,,,"]), "alipay", { "Visa(9999)": false });
     await send(wechat(["2026-01-12 18:00:00,微信红包（单发）,朋友,/,支出,¥78.00,零钱,支付成功,6001,/,/"]), "wechat");
-    const store = () => dbStore(h.db.as(OWNER_ID));
+    const store = () => app.store().store;
     const old = (id: string, order: number, bankType: string[], category: string, direction?: string) => ({ op: "putThing" as const, thing: { type: "rule" as const, key: `China:${id}`, name: `China:${id}`, data: { list: "row", order, when: { account: "China", ...(direction ? { direction } : {}), bankType }, then: { kind: "Spend", category } } } });
     const both = (...types: string[]) => types.flatMap((t) => [t, `退款·${t}`]);
     await store().apply([
@@ -316,7 +313,7 @@ describe("bringing the account in", () => {
     await post("/accounts/start", { account: "China CNY" });
     // Once it counts, the next bill still goes there.
     await send(alipay([A.coat]), "alipay");
-    expect((await h.db.query("select account, count(*)::int as n from facts where account like 'China%' group by 1 order by 1"))).toEqual([{ account: "China", n: 1 }, { account: "China CNY", n: 3 }]);
+    expect((await app.db("ledger", OWNER).query("select account, count(*) as n from facts where account like 'China%' group by 1 order by 1"))).toEqual([{ account: "China", n: 1 }, { account: "China CNY", n: 3 }]);
   });
 
   it("knows your own money from abroad by who sent it, red packets as you said, and asks about a shop once", async () => {
@@ -325,7 +322,7 @@ describe("bringing the account in", () => {
     await send(alipay([abroad!, friend!]), "alipay");
     await send(wechat([paid("6001", "商户消费", "杂货铺"), paid("6002", "商户消费", "杂货铺"), paid("6003", "转账", "朋友"), paid("6004", "微信红包（单发）", "朋友")]), "wechat");
     await say();
-    const store = dbStore(h.db.as(OWNER_ID));
+    const store = app.store().store;
     const china = async () => withWaiting(viewOf(await store.load())).rows.filter((r) => r.account === "China");
     const find = async (id: string) => {
       const fact = (await store.load()).facts.find((f) => f.externalId?.includes(id))!;
@@ -346,12 +343,12 @@ describe("bringing the account in", () => {
   it("a waiting account's rules get better with tally, for the lines already there too", async () => {
     await send(alipay([`2026-01-10 08:00:00,其他,跨境收款,/,跨境收款-来自Example Robin,收入,780.00,余额宝,交易成功,20260110220,,,`]), "alipay");
     // Each time as a new request reads it.
-    const load = () => dbStore(h.db.as(OWNER_ID)).load();
+    const load = () => app.store().store.load();
     const rows = async () => withWaiting(viewOf(await load())).rows.filter((r) => r.account === "China");
     const ruleNames = async () => (await load()).things.filter((t) => t.type === "rule" && t.name.startsWith("China:")).map((t) => t.name).sort();
     const now = await ruleNames();
     // As an earlier version left it: no rule for this line, one that is gone now, and the line asking who it was from.
-    const store = dbStore(h.db.as(OWNER_ID));
+    const store = app.store().store;
     const core = await store.load();
     const rule = core.things.find((t) => t.key === "China:from-abroad")!;
     const line = core.facts.find((f) => f.account === "China")!;
@@ -401,7 +398,7 @@ describe("bringing the account in", () => {
       await send(alipay([A.fromMe.replace("余额宝", "招商银行储蓄卡(1234)")]), "alipay");
     };
     const after = async () => {
-      const l = withWaiting(viewOf(await dbStore(h.db.as(OWNER_ID)).load()));
+      const l = withWaiting(viewOf(await app.store().store.load()));
       return l.rows.filter((r) => r.account === "China").map((r) => [r.date, r.origAmount, r.kind, r.needsReview]).sort((a, b) => String(a).localeCompare(String(b)));
     };
     const want = [["2026-01-04", 780, "Move", false], ["2026-01-06", -23.40, "Spend", true], ["2026-01-06", -23.40, "Spend", true], ["2026-01-07", -23.40, "Spend", true], ["2026-01-08", -78, "Spend", true], ["2026-01-09", 3000, "Move", false], ["2026-01-10", 8000, "Move", false], ["2026-01-21", 0.13, "Earn", false]];
@@ -441,7 +438,7 @@ describe("bringing the account in", () => {
       wechat: [wechat([fruit("10", "8001")], "2026-01-01", "2026-01-11"), "wechat"],
       wechatLater: [wechat([fruit("10", "8001"), fruit("12", "8002")], "2026-01-01", "2026-01-31"), "wechat"],
     };
-    const spent = async () => withWaiting(viewOf(await dbStore(h.db.as(OWNER_ID)).load())).rows.filter((r) => r.account === "China" && r.kind === "Spend").map((r) => `${r.date} ${r.origAmount}`).sort();
+    const spent = async () => withWaiting(viewOf(await app.store().store.load())).rows.filter((r) => r.account === "China" && r.kind === "Spend").map((r) => `${r.date} ${r.origAmount}`).sort();
     const want = ["2026-01-05 -78", "2026-01-07 -156", "2026-01-10 -39", "2026-01-12 -39", "2026-01-20 -15.6"];
     // The banks' own first, the wallets' weeks later; then each of them once more.
     for (const name of ["card", "saved", "savedLater", "alipay", "wechat", "wechatLater", "alipayLater", "saved", "card"]) expect((await send(...files[name]!)).body.errors).toEqual([]);
@@ -458,7 +455,7 @@ describe("bringing the account in", () => {
     const text = bill("2026-02-18", [["消费", ["01/20", "01/22", "SOME SHOP", "78.00", "1234"], "其他", ["01/20", "01/22", "Card Rebate1", "-15.60", "1234"], ["02/01", "02/02", "某项目", "7.80", "1234"]]], ["70.20", "0.00", "0.00", "70.20", "0.00", "0.00"]);
     expect((await post("/import/preview", { files: [{ name: "a.pdf", text }] })).body.files[0]).toMatchObject({ total: 3, leftOut: { repaid: { lines: 0 } } });
     await send(text, "cmb-card");
-    const rows = withWaiting(viewOf(await dbStore(h.db.as(OWNER_ID)).load())).rows.filter((r) => r.account === "China");
+    const rows = withWaiting(viewOf(await app.store().store.load())).rows.filter((r) => r.account === "China");
     expect(rows.map((r) => [r.name, r.kind, r.needsReview]).sort()).toEqual([["Card Rebate1", "Spend", false], ["SOME SHOP", "Spend", true], ["某项目", "Spend", true]]);
     const [january] = (await planned()).months;
     expect(january.after.spending - january.before.spending).toBe(8);
@@ -485,11 +482,11 @@ describe("bringing the account in", () => {
 
   it("the notice about last month's bills comes once the account counts, and goes when the file is in", async () => {
     const { billsNow } = await import("../src/server/ingest");
-    const { listAlerts } = await import("../src/core/alerts");
-    const open = async () => (await listAlerts(h.db.as(OWNER_ID))).filter((a) => a.kind === "bills_missing").map((a) => a.ref);
+    const { listAlerts } = await import("../src/sqlite/alerts");
+    const open = async () => (await listAlerts(app.db("ledger", OWNER))).filter((a) => a.kind === "bills_missing").map((a) => a.ref);
     const monthEnd = new Date(new Date().setUTCDate(0)).toISOString().slice(0, 10);
     await send(alipay([A.meal], "2026-01-01", "2026-01-10"), "alipay");
-    await billsNow({ ...env, TALLY_USER_ID: OWNER_ID });
+    await billsNow({ store: app.store() } as LedgerCtx);
     expect(await open()).toEqual([]);
     await say();
     const { from } = (await post("/accounts/start", { account: "China" })).body;
