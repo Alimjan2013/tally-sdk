@@ -56,8 +56,8 @@ export interface WorkerOptions {
   mirror?: Mirror;
   /** The card an AI's chat shows for a change (MCP Apps): one HTML file with everything in it. Without it a chat shows text only. */
   mcpChangeView?: string;
-  /** Your own accounts instead of Neon Auth (see SignIn in ../auth): who is signed in, and whose tally that opens. */
-  signIn?: (env: WorkerEnv) => SignIn;
+  /** Your own accounts instead of Neon Auth (see SignIn in ../auth): who is signed in, and whose tally that opens. Undefined where they aren't set up. */
+  signIn?: (env: WorkerEnv) => SignIn | undefined;
   /** The app's own routes on the Worker (a privacy page, ...). */
   routes?: (app: Hono<{ Bindings: WorkerEnv }>) => void;
 }
