@@ -4,6 +4,7 @@ import { Changed } from "../store";
 import { draft, effectOf, traceOf, undoTrace, type Effect } from "../together";
 import type { Db } from "./client";
 import type { NeonStore } from "./neon-store";
+import { toCents } from "../util";
 
 /** "off": cut off, it gets nothing. */
 export const AI_ACCESS = ["read", "edit", "off"] as const;
@@ -105,6 +106,16 @@ function withoutIds<T>(v: T, made: ReadonlySet<unknown>): T {
   return JSON.parse(JSON.stringify(v, drop));
 }
 
+/** Tells two outcomes apart. Of a sum only how far it moves: another change saved in between shifts a month, not what this one does. */
+async function fingerprint({ did, result }: Outcome): Promise<string> {
+  const by = (_: string, v: unknown) => {
+    const p = v as { was?: unknown; now?: unknown } | null;
+    return typeof p?.was === "number" && typeof p.now === "number" ? { ...p, was: undefined, now: undefined, by: toCents(p.now) - toCents(p.was) } : v;
+  };
+  const told = JSON.stringify({ ...did, balances: JSON.parse(JSON.stringify(did.balances, by)), months: JSON.parse(JSON.stringify(did.months, by)), result });
+  return [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(told)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 /** Runs `work` on a copy of the ledger. `outcome` is what it comes to, `shown` that as the user is shown it, before it is saved. */
 async function tryOut(store: NeonStore, by: AiCaller, work: Work) {
   const before = await store.store.load();
@@ -114,7 +125,7 @@ async function tryOut(store: NeonStore, by: AiCaller, work: Work) {
   const trace = traceOf(before, trial.now());
   const made = new Set([...trace.facts, ...trace.things.flatMap((t) => (t.before ? [] : [t.after!.id]))]);
   const shown = withoutIds(outcome, made);
-  const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(shown))))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const hash = await fingerprint(shown);
   return { before, changes: trial.changes, trace, outcome, shown, hash };
 }
 

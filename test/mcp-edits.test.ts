@@ -208,6 +208,13 @@ describe("a proposal", () => {
     expect((await now().rows.get(id("Taxi")))!.category).toBe("Other");
   });
 
+  it("two proposals for the same month are both saved as they were shown", async () => {
+    const one = await ask("change_payments", taxi());
+    const two = await ask("split_payments", { payment_ids: [id("Big Lunch")], with: [{ person: "Liisa Esimerkki", parts: 1 }], my_parts: 1, why });
+    expect((await ask("save_change", { proposal_id: one.proposal_id })).saved).toBe(true);
+    expect(await ask("save_change", { proposal_id: two.proposal_id })).toMatchObject({ saved: true, changed: { months: [{ month: "2026-11", spent: { was: 240, now: 195 } }] } });
+  });
+
   it("two saves at once make one change, also of what adds something", async () => {
     const { proposal_id, ...said } = await ask("add_payment", { payments: [{ account: "Everyday", date: "2026-11-25", name: "Noodle bar", amount: -9.5, category: "Groceries" }], why });
     // It isn't in the books yet, so it has no id to use.
