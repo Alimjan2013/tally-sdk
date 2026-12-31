@@ -61,7 +61,7 @@ export async function recordUnread(db: Db, unread: string[]) {
 }
 
 export async function listAlerts(db: Db, status: "open" | "all" = "open"): Promise<Alert[]> {
-  const rows = await db.query(`select * from alerts ${status === "open" ? "where status = 'open'" : ""} order by last_seen desc limit 100`);
+  const rows = await db.query(`select * from alerts ${status === "open" ? "where status = 'open'" : ""} order by last_seen desc, rowid desc limit 100`);
   return rows.map((r) => {
     const f: Found = { kind: r.kind, subject: r.subject, ref: r.ref, detail: parsed(r.detail) };
     return { ...f, id: r.id, status: r.status, times: r.times, firstSeen: r.first_seen, lastSeen: r.last_seen, ...describe(f) };
