@@ -13,7 +13,7 @@ import { closeUpload, keepUploadOpen, openUpload, recordUpload, uploadBy, type U
 import { forUser, rootDb, storeFor, usesStore } from "../../core/store-env";
 import { SOURCES } from "../../sources";
 import type { Env } from "../context";
-import { warmSoon } from "../views";
+import { warmSoon } from "../reads";
 import { finishImport, fromDay, importStatement, previewFiles, readFiles } from "./imports";
 
 export const uploadRoutes = new Hono<{ Bindings: Env; Variables: { link: UploadLink } }>();
@@ -31,7 +31,7 @@ uploadRoutes.use("*", async (c, next) => {
 });
 
 /** What a step of the import changed is kept, so that undoing takes it along. */
-async function kept<T>(env: Env, link: UploadLink, work: () => Promise<T>): Promise<T> {
+async function kept<T>(ctx: LedgerCtx, link: UploadLink, work: () => Promise<T>): Promise<T> {
   const before = await storeFor(env).store.load();
   try {
     return await work();

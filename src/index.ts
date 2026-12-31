@@ -1,8 +1,8 @@
 /**
  * @is-ali/tally-sdk: what a UI (or any client of the API) needs. Safe in the browser: the values
  * come only from modules without database, AI or server imports (test/architecture.test.ts checks
- * this); everything else here is a type. Bank files: "@is-ali/tally-sdk/sources". The Postgres store:
- * "@is-ali/tally-sdk/postgres". The Worker: "@is-ali/tally-sdk/worker".
+ * this); everything else here is a type. Bank files: "@is-ali/tally-sdk/sources". A store that keeps data:
+ * "@is-ali/tally-sdk/sqlite". The server around it: "@is-ali/tally-sdk/server", on "./cloudflare" or "./node".
  */
 export { accountOf, isJoint, rowBalanceNames, type AccountDef } from "./core/accounts";
 export { brandDomain } from "./core/brands";
@@ -37,7 +37,7 @@ export type { BillQuestion, StartPreview } from "./core/start-account";
 export type { PersonEntry, PersonMoney, PlaceAnswer, PlaceQuestion, PlacesView } from "./core/ops/places";
 export type { AutoDecision, Recurring, Suggestion } from "./core/ops/decisions";
 export type { HistoryChange, HistoryQuery, HistoryRow } from "./core/ops/history";
-export type { AiAccess, AiApp, AiChange } from "./core/db/ai-apps";
+export type { AiAccess, AiApp, AiChange } from "./sqlite/ai-apps";
 export type { Answered, Effect } from "./core/together";
 export type { ScoredRow } from "./core/engine/receipt-match";
 export type { SavedReceipt } from "./core/receipts";

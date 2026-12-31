@@ -7,7 +7,7 @@
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { Hono } from "hono";
 import { createRemoteJWKSet, errors, jwtVerify, type JWTVerifyGetKey } from "jose";
-import { AuthUnavailable, sameSecret } from "../../auth";
+import { AuthUnavailable, sameSecret, signInOf } from "../../auth";
 import { withoutNumbers } from "../../core/mask";
 import type { NeonStore } from "../../core/db/neon-store";
 import type { Env } from "../context";
@@ -143,11 +143,16 @@ const keySets = new Map<string, JWTVerifyGetKey>();
 const keysOf = (issuer: string) => keySets.get(issuer) ?? keySets.set(issuer, createRemoteJWKSet(new URL(`${issuer}/.well-known/jwks.json`))).get(issuer)!;
 
 /** Who a bearer token speaks for: the operator, an account (its id at the provider), or nobody. */
-export async function bearerOf(env: Pick<Env, "API_TOKEN" | "NEON_AUTH_URL"> & McpEnv, req: Request): Promise<{ by: "token" } | { by: "account"; id: string; client: string } | null> {
+export async function bearerOf(env: Pick<Env, "API_TOKEN" | "NEON_AUTH_URL" | "signIn"> & McpEnv, req: Request): Promise<{ by: "token" } | { by: "account"; id: string; client: string; ledger?: string } | null> {
   const token = /^Bearer (\S+)$/i.exec(req.headers.get("authorization") ?? "")?.[1];
   if (!token) return null;
   if (env.API_TOKEN && (await sameSecret(token, env.API_TOKEN))) return { by: "token" };
-  if (!env.NEON_AUTH_URL || !env.MCP_URL) return null;
+  if (!env.MCP_URL) return null;
+  if (env.signIn) {
+    const account = await env.signIn.bearer?.(token);
+    return account ? { by: "account", ...account } : null;
+  }
+  if (!env.NEON_AUTH_URL) return null;
   const issuer = env.NEON_AUTH_URL.replace(/\/$/, "");
   try {
     // Every branch of an auth project signs with the same keys, so who issued it and for which address both count.
@@ -169,8 +174,9 @@ export function mcpRoutes<E extends Env & McpEnv>(storeOf: (env: E, who: NonNull
   // Where a client learns who signs people in (RFC 9728).
   for (const path of ["/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"])
     app.get(path, (c) => {
-      if (!c.env.MCP_URL || !c.env.NEON_AUTH_URL) return c.json({ error: "not found" }, 404);
-      return c.json({ resource: c.env.MCP_URL, authorization_servers: [c.env.NEON_AUTH_URL.replace(/\/$/, "")], bearer_methods_supported: ["header"], scopes_supported: ["openid", "offline_access"], resource_name: "tally" }, 200, { "Access-Control-Allow-Origin": "*" });
+      const issuer = signInOf(c.env)?.issuer;
+      if (!c.env.MCP_URL || !issuer) return c.json({ error: "not found" }, 404);
+      return c.json({ resource: c.env.MCP_URL, authorization_servers: [issuer], bearer_methods_supported: ["header"], scopes_supported: ["openid", "offline_access"], resource_name: "tally" }, 200, { "Access-Control-Allow-Origin": "*" });
     });
 
   app.all("/mcp", async (c) => {

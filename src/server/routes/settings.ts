@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { isTimeZone } from "../../core/time-zone";
 import { st, type AppType } from "../context";
 import { route } from "../route";
-import { view } from "../views";
+import { view } from "../reads";
 
 export const settingsRoutes = new Hono<AppType>();
 

@@ -1,9 +1,17 @@
-import { classifyRows } from "./ingest";
 import { getSource } from "../sources";
-import type { Know } from "./rules";
+import { decideBankRow, type Know } from "./rules";
 import type { StatementBalance } from "./balances";
 import type { LedgerRow, RawRow } from "./types";
 import type { MerchantRule } from "./merchant-rules";
+
+/** What your rules would make of these lines (the import preview and the import's summary): the same decision the rules step writes. */
+export function classifyRows(raw: RawRow[], know: Know, rules: MerchantRule[] = []): { rows: LedgerRow[]; applied: number } {
+  const rows = raw.flatMap((r) => {
+    const d = decideBankRow(r, know, rules);
+    return "skip" in d ? [] : [d.sign === -1 ? { ...d.row, amount: -r.amount, amountHome: d.row.amountHome === null ? null : -d.row.amountHome } : d.row];
+  });
+  return { rows, applied: rows.filter((r) => r.byRule).length };
+}
 
 /** What the import page calls this file: its source's label, or the source's own name for it ("Wise EUR"). */
 export function statementLabel(bank: string, text: string, fileName = ""): string {

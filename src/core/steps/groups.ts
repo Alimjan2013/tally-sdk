@@ -1,7 +1,7 @@
 /**
  * Shared events in the owner's ledger (an engine step, run before settle-up).
  *
- * The group tables (core/db/groups.ts) say who paid what and who shares it. The owner's money still comes
+ * The group tables (sqlite/event.ts) say who paid what and who shares it. The owner's money still comes
  * only from bank rows, so this step does three things:
  *
  * 1. Links claims to bank rows: a cost the owner wrote down as paid by them, or money between the owner and a
@@ -20,7 +20,7 @@
  * row is. A field you changed by hand after that stays yours.
  */
 import { costParts, groupBalances, ownerRows, type GroupCost } from "../group-split";
-import type { Group, GroupMember, GroupPaymentRow } from "../db/groups";
+import type { Group, GroupMember, GroupPaymentRow } from "../shared-event";
 import { addDays, toCents as cents } from "../util";
 import { judge, undoJudgment, type Loaded } from "../view";
 import { setRow, swapEvent } from "../row-change";
@@ -189,7 +189,7 @@ export function groupsStep(l: Loaded, groups: GroupState[], ctx: Pick<StepContex
   for (const [id, w] of want) {
     const t = rowById.get(id)!;
     const cur = l.current("fact", id, "shared");
-    // Compared field by field: Postgres jsonb keeps keys in its own order.
+    // Compared field by field: key order says nothing.
     const same = cur?.by === "group" && cur.value?.event === w.ref.event && cur.value?.part === w.ref.part && cur.value?.id === w.ref.id;
     // A field you changed by hand after the row joined the event stays as you set it.
     const next = Object.fromEntries(Object.entries(w.next).filter(([f]) => {

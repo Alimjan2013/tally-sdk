@@ -3,7 +3,7 @@ import { validateRule } from "../../core/merchant-rules";
 import { st, type AppType } from "../context";
 import type { CategoryRole } from "../../core/ops/settings";
 import { route } from "../route";
-import { view } from "../views";
+import { view } from "../reads";
 
 export const rulesRoutes = new Hono<AppType>();
 

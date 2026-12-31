@@ -1,10 +1,11 @@
 import { Hono } from "hono";
 import { checksNow, fileByReceipt, pipelineNow } from "../ingest";
-import { JOB, listAlerts, recordJob, setAlertStatus } from "../../core/alerts";
+import { JOB } from "../../core/alerts";
+import { listAlerts, recordJob, setAlertStatus } from "../../sqlite/alerts";
 import { WHOSE, type Whose } from "../../core/joint";
 import { type AppType, st } from "../context";
 import { route } from "../route";
-import { view } from "../views";
+import { view } from "../reads";
 
 export const inboxRoutes = new Hono<AppType>();
 
@@ -66,4 +67,4 @@ route(inboxRoutes, "post", "/recurring", {
 }, async (c, { rowId, ...change }) => ({ ok: true, ...(await st(c).recurring.setFor(rowId, change)) }));
 
 /** POST /api/engine/run -> run the whole pipeline now (rules, transfers, receipts, settle-up, model, recurring). */
-route(inboxRoutes, "post", "/engine/run", { ids: [] }, (c) => (st(c), pipelineNow(c.env)));
+route(inboxRoutes, "post", "/engine/run", { ids: [] }, (c) => pipelineNow(c.env));

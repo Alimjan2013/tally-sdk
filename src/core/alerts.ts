@@ -14,7 +14,6 @@
  */
 import { DEFAULT_CURRENCY, formatMoney } from "./currency";
 import { DAY, r2, addDays, daysBetween } from "./util";
-import type { Db } from "./db/client";
 import { cashNames, type AccountDef } from "./accounts";
 import { toBalanceAccounts, movements, type BalanceKey, type BalanceRow, type Snapshot } from "./balances";
 import { CONVERSION } from "./fx";
@@ -227,67 +226,6 @@ export function checkBills(accounts: AccountDef[], sourceOf: (id: string) => { l
   });
 }
 
-// ---------- storage ----------
-
-/**
- * Saves what a check found: new problems open, ones seen again stay open (or dismissed), and open
- * ones of these kinds that weren't found are resolved. `subjects` limits resolving to one job.
- */
-export async function saveFound(db: Db, kinds: AlertKind[], found: Found[], subjects?: string[]) {
-  const stmts: { text: string; params: unknown[] }[] = found.map((f) => ({
-    text: `insert into alerts (kind, subject, ref, detail) values ($1, $2, $3, $4)
-           on conflict (owner_id, kind, subject, ref) do update set detail = excluded.detail, last_seen = now(),
-             times = alerts.times + 1,
-             status = case when alerts.status = 'dismissed' then 'dismissed' else 'open' end,
-             resolved_at = case when alerts.status = 'dismissed' then alerts.resolved_at else null end`,
-    params: [f.kind, f.subject, f.ref, JSON.stringify(f.detail)],
-  }));
-  const keys = found.map((f) => `${f.kind}\u001f${f.subject}\u001f${f.ref}`);
-  stmts.push({
-    text: `update alerts set status = 'resolved', resolved_at = now()
-           where status = 'open' and kind = any($1::text[]) and ($3::text[] is null or subject = any($3::text[]))
-             and not (kind || chr(31) || subject || chr(31) || ref = any($2::text[]))`,
-    params: [kinds, keys, subjects ?? null],
-  });
-  await db.transaction(stmts);
-  return { found: found.length };
-}
-
-/** Runs a job and keeps its alert: failures open (or count up) "<job> failed", a success resolves it. */
-export async function recordJob<T>(db: Db | null, job: string, fn: () => Promise<T>): Promise<T> {
-  try {
-    const r = await fn();
-    if (db) await saveFound(db, ["job_failed"], [], [job]).catch((e) => console.error("alert not saved", e));
-    return r;
-  } catch (e) {
-    const error = ((e as Error)?.message ?? String(e)).slice(0, 500);
-    if (db) await saveFound(db, ["job_failed"], [{ kind: "job_failed", subject: job, ref: "", detail: { error, at: new Date().toISOString() } }], []).catch((x) => console.error("alert not saved", x));
-    throw e;
-  }
-}
-
-/**
- * Keeps one alert per pipeline step ("Judgment engine · rules"): a step that failed opens it, a step that ran
- * resolves it, and steps that didn't run are left alone. The pipeline goes on after a failed step, so without
- * this nobody would hear of it. Returns `out` as it came.
- */
-export async function recordSteps<T extends Record<string, unknown>>(db: Db, out: T): Promise<T> {
-  const subject = (step: string) => `${JOB.engine} · ${step}`;
-  const error = (r: unknown) => (r as { error?: string; modelError?: string } | null)?.error ?? (r as { modelError?: string } | null)?.modelError;
-  const found: Found[] = Object.entries(out)
-    .filter(([, r]) => error(r))
-    .map(([step, r]) => ({ kind: "job_failed", subject: subject(step), ref: "", detail: { error: error(r)!.slice(0, 500), at: new Date().toISOString() } }));
-  await saveFound(db, ["job_failed"], found, Object.keys(out).map(subject)).catch((e) => console.error("alert not saved", e));
-  return out;
-}
-
-/** One alert per bank line that can't be read, so a payment never just goes missing. It stays until you've seen it. */
-export async function recordUnread(db: Db, unread: string[]) {
-  if (!unread.length) return;
-  const found: Found[] = unread.map((line) => ({ kind: "job_failed", subject: "Reading a bank line", ref: line.slice(0, 200), detail: { error: `It is not in your totals, add it by hand: ${line}`.slice(0, 500) } }));
-  await saveFound(db, ["job_failed"], found, []);
-}
-
 /** A balance can be below zero: keep its sign ("−€7.29"). */
 const signed = (n: unknown, cur = DEFAULT_CURRENCY) => formatMoney(Number(n), cur);
 const money = (n: unknown, cur = DEFAULT_CURRENCY) => formatMoney(Math.abs(Number(n)), cur);
@@ -338,23 +276,4 @@ export function describe(a: Found): { title: string; text: string } {
         text: d.expired ? "The bank ended tally's access. Connect it again on the Accounts page." : String(d.error ?? "Unknown error"),
       };
   }
-}
-
-export async function listAlerts(db: Db, status: "open" | "all" = "open"): Promise<Alert[]> {
-  const rows = await db.query<any>(
-    `select id::text, kind, subject, ref, detail, status, times, first_seen::text, last_seen::text from alerts
-     ${status === "open" ? "where status = 'open'" : ""} order by last_seen desc limit 100`,
-  );
-  return rows.map((r) => {
-    const f: Found = { kind: r.kind, subject: r.subject, ref: r.ref, detail: typeof r.detail === "string" ? JSON.parse(r.detail) : r.detail };
-    return { ...f, id: r.id, status: r.status, times: r.times, firstSeen: r.first_seen, lastSeen: r.last_seen, ...describe(f) };
-  });
-}
-
-/** "Seen it": the alert stays closed even if the check finds the same problem again. Undo: reopen. */
-export async function setAlertStatus(db: Db, id: string, status: "dismissed" | "open") {
-  const [r] = await db.query<{ status: string }>("select status from alerts where id = $1", [id]);
-  if (!r) throw new Error("no such alert");
-  await db.transaction([{ text: "update alerts set status = $2, resolved_at = case when $2 = 'open' then null else now() end where id = $1", params: [id, status] }]);
-  return { ok: true, before: r.status };
 }

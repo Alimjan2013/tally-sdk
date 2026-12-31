@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { previewLines, statementLabel } from "../src/core/importer";
-import { classifyRows } from "../src/core/ingest";
+import { classifyRows } from "../src/core/importer";
 import { detectSource, getSource } from "../src/sources";
 import { knowFor } from "./helpers/know";
 

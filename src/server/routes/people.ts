@@ -1,13 +1,12 @@
 import { Hono } from "hono";
-import { neonStore } from "../../core/db/neon-store";
-import type { Db } from "../../core/db/client";
+import type { LedgerStore } from "../../sqlite/ledger";
 import { validatePerson } from "../../core/people";
 import { validateTrip } from "../../core/trips";
 import type { PlaceAnswer } from "../../core/ops/places";
 import type { SplitInput } from "../../core/debts";
 import { fail, UUID_RE, type AppType, st } from "../context";
 import { route } from "../route";
-import { view } from "../views";
+import { view } from "../reads";
 
 export const peopleRoutes = new Hono<AppType>();
 
@@ -24,7 +23,7 @@ function splitInput(body: any): SplitInput | string {
   return { people: people.map((m: any) => ({ personId: m.personId, weight: m.weight ?? 1 })), myWeight };
 }
 
-const settleAfter = (db: Db) => neonStore(db).step("settle").catch((e: Error) => ({ error: e.message }));
+const settleAfter = (store: LedgerStore) => store.step("settle").catch((e: Error) => ({ error: e.message }));
 
 /**
  * GET /api/people -> {
@@ -43,9 +42,9 @@ route(peopleRoutes, "post", "/people", {
 
 /** PATCH /api/people/:id  any of {name, relation, aliases, notes, archived} */
 route(peopleRoutes, "patch", "/people/:id", { body: (raw) => validatePerson(raw, false) }, async (c, input, id) => {
-  const db = st(c).db;
-  const person = await neonStore(db).people.update(id, input);
-  return { person, settle: input.aliases ? await settleAfter(db) : null };
+  const store = st(c);
+  const person = await store.people.update(id, input);
+  return { person, settle: input.aliases ? await settleAfter(store) : null };
 });
 
 /** POST /api/people/:id/merge {into} -> they are the same person as `into`. */
@@ -59,8 +58,8 @@ route(peopleRoutes, "delete", "/people/:id/merge", {}, async (c, _in, id) => {
 
 /** PUT /api/transactions/:id/split {people: [{personId, weight}], myWeight} -> split a cost you paid. Empty people = all yours again. */
 route(peopleRoutes, "put", "/transactions/:id/split", { body: splitInput }, async (c, input, id) => {
-  const db = st(c).db;
-  return { ...(await neonStore(db).debts.split(id, input)), settle: input.people.length ? await settleAfter(db) : null };
+  const store = st(c);
+  return { ...(await store.debts.split(id, input)), settle: input.people.length ? await settleAfter(store) : null };
 });
 
 // ---------- trips (tags) ----------
@@ -90,8 +89,8 @@ peopleRoutes.get("/trips", async (c) => c.json(await view(st(c), "trips")));
 
 /** PUT /api/trips/:id/split {people, myWeight} -> split every cost tagged with the trip the same way. */
 route(peopleRoutes, "put", "/trips/:id/split", { body: splitInput }, async (c, input, id) => {
-  const db = st(c).db;
-  return { ...(await neonStore(db).trips.split(id, input)), settle: input.people.length ? await settleAfter(db) : null };
+  const store = st(c);
+  return { ...(await store.trips.split(id, input)), settle: input.people.length ? await settleAfter(store) : null };
 });
 
 /**
@@ -102,14 +101,14 @@ peopleRoutes.post("/debts", async (c) => {
   const body: any = await c.req.json().catch(() => ({}));
   if (typeof body.personId !== "string" || !UUID_RE.test(body.personId)) return c.json({ error: "personId is required" }, 400);
   try {
-    const db = st(c).db;
+    const store = st(c);
     if (typeof body.txnId === "string") {
       if (!UUID_RE.test(body.txnId)) return c.json({ error: "bad txnId" }, 400);
-      return c.json(await neonStore(db).debts.assign(body.txnId, body.personId));
+      return c.json(await store.debts.assign(body.txnId, body.personId));
     }
     if (typeof body.amount !== "number" || !Number.isFinite(body.amount) || !body.amount || Math.abs(body.amount) > 1e6) return c.json({ error: "send txnId, or an amount" }, 400);
     if (typeof body.note !== "string" || !body.note.trim() || body.note.length > 300) return c.json({ error: "say what it was for (note)" }, 400);
-    return c.json(await neonStore(db).debts.add(body.personId, body.amount, body.note.trim()));
+    return c.json(await store.debts.add(body.personId, body.amount, body.note.trim()));
   } catch (e) {
     return fail(c, e);
   }

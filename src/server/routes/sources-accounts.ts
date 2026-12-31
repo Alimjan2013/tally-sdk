@@ -3,7 +3,7 @@ import { validateAccount } from "../../core/accounts";
 import { SOURCES } from "../../sources";
 import { st, type AppType } from "../context";
 import { route } from "../route";
-import { view } from "../views";
+import { view } from "../reads";
 
 export const sourcesAccountsRoutes = new Hono<AppType>();
 

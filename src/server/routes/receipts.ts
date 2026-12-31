@@ -1,24 +1,22 @@
 import { aiKey } from "../../core/ai";
 import { Hono } from "hono";
-import { dbStore } from "../../core/db/core";
 import { runStep } from "../../core/pipeline";
 import { addDays } from "../../core/util";
 import { MAX_TEXT, demoReceipt, findCandidates, IMAGE_TYPES, MAX_PHOTOS, readReceipt, validateSave, type ImageType, type Photo, type RowReceipt } from "../../core/receipts";
 import { parseSharedBy, fxRate, GUESSED_DAYS_BEFORE, itemsSum } from "../../core/steps/receipts";
-import { FILE_PATH, fileKeyOf, fileOwner, listFiles, trySaveFiles } from "../../core/files";
+import { FILE_PATH, fileKeyOf, fileOwner, listFiles, trySaveFiles } from "../files";
 import { HTTPException } from "hono/http-exception";
-import { st, UUID_RE, type AppType, type Env } from "../context";
-import { dbFor } from "../../core/store-env";
+import { st, UUID_RE, type AppType, type LedgerCtx } from "../context";
 import { aiFor, fileByReceipt } from "../ingest";
 import { route } from "../route";
 
 export const receiptsRoutes = new Hono<AppType>();
 
-/** Is this document the caller's? Its key says so; an older key without a user has to be on one of their own receipts. */
-async function isMyFile(env: Env, key: string): Promise<boolean> {
+/** Is this document the caller's? Its key says so; an older key without one has to be on one of their own receipts. */
+async function isMyFile(ctx: LedgerCtx, key: string): Promise<boolean> {
   const owner = fileOwner(key);
-  if (owner) return owner === env.TALLY_USER_ID;
-  const [mine] = await dbFor(env).query("select 1 from facts where type = 'document' and data ->> 'fileKey' = $1 limit 1", [key]);
+  if (owner) return owner === ctx.id;
+  const [mine] = await ctx.store.db.query("select 1 from facts where type = 'document' and data ->> 'fileKey' = ? limit 1", [key]);
   return !!mine;
 }
 
@@ -76,11 +74,11 @@ receiptsRoutes.post("/receipts/read", async (c) => {
   const today = await st(c).today();
 
   // The demo has no AI model: it reads a made-up receipt.
-  if (!aiKey(c.env) && !c.get("demo")) return c.json({ error: "Receipt reading is not set up: the worker needs the AI_API_KEY secret." }, 503);
+  if (!aiKey(c.env.settings) && !(c.get("who").by === "demo")) return c.json({ error: "Receipt reading is not set up: the AI_API_KEY setting is missing." }, 503);
 
-  const read = c.get("demo") ? demoReceipt(today) : await readReceipt(aiFor(c.env), photos);
+  const read = (c.get("who").by === "demo") ? demoReceipt(today) : await readReceipt(aiFor(c.env), photos);
   // Keep the photos (only of something that is a receipt); the key goes back with the items on save.
-  const fileKey = read.items.length ? await trySaveFiles(c.env.BACKUPS, photos, c.env.TALLY_USER_ID!) : undefined;
+  const fileKey = read.items.length ? await trySaveFiles(c.env.files, photos, c.env.id) : undefined;
   const receipt = { ...read, fileKey };
   const date = receipt.date ?? today;
   const before = receipt.date ? 4 : GUESSED_DAYS_BEFORE; // no date on it: the payment may be weeks old
@@ -149,9 +147,9 @@ receiptsRoutes.post("/receipts/auto", async (c) => {
   if (sharedRaw != null && sharedRaw !== "" && sharedBy === undefined) return fail("SharedBy must be a whole number from 1 to 20.");
 
   // Shortcuts' "Get Contents of URL" stops on any error code, so a problem is a 200 with status "error" too.
-  if (!aiKey(c.env)) return fail("Receipt reading is not set up: the worker needs the AI_API_KEY secret.");
+  if (!aiKey(c.env.settings)) return fail("Receipt reading is not set up: the AI_API_KEY setting is missing.");
   const kept: Photo[] = Array.isArray(input) ? input : typeof input === "string" ? [] : [{ data: input, type: type as ImageType }];
-  const fileKey = await trySaveFiles(c.env.BACKUPS, kept, c.env.TALLY_USER_ID!);
+  const fileKey = await trySaveFiles(c.env.files, kept, c.env.id);
   let res;
   try {
     res = await st(c).autoReceipt(aiFor(c.env), input, {
@@ -186,12 +184,12 @@ export function withLink<T extends { status: string; message: string; receiptId?
  * Links receipts saved with "No bank row" to their payment, once it has been imported.
  * Also runs after every bank import.
  */
-route(receiptsRoutes, "post", "/receipts/link", { ids: [] }, (c) => runStep(dbStore(st(c).db), "receipts", {}, !!c.req.query("dryRun")));
+route(receiptsRoutes, "post", "/receipts/link", { ids: [] }, (c) => runStep(st(c).store, "receipts", {}, !!c.req.query("dryRun")));
 
 /** A receipt with the photos and documents it was read from. */
-async function withFiles(env: Env, r: RowReceipt) {
-  const bucket = env.BACKUPS;
-  const files = bucket && r.fileKeys?.length ? (await Promise.all(r.fileKeys.map((k) => listFiles(bucket, k).catch(() => [])))).flat() : [];
+async function withFiles(ctx: LedgerCtx, r: RowReceipt) {
+  const kept = ctx.files;
+  const files = kept && r.fileKeys?.length ? (await Promise.all(r.fileKeys.map((k) => listFiles(kept, k).catch(() => [])))).flat() : [];
   return { ...r, files: files.map((f) => ({ ...f, url: `/files/${f.key}` })) };
 }
 
@@ -202,10 +200,10 @@ receiptsRoutes.get("/files/*", async (c) => {
   const key = c.req.path.replace(/^\/api\/files\//, "");
   if (!FILE_PATH.test(key)) return c.json({ error: "bad file name" }, 400);
   // The same answer as for a file that isn't there: whether someone else has it is theirs to know.
-  if (!c.env.BACKUPS || !(await isMyFile(c.env, fileKeyOf(key)))) return c.json({ error: "not found" }, 404);
-  const obj = await c.env.BACKUPS.get(key);
+  if (!c.env.files || !(await isMyFile(c.env, fileKeyOf(key)))) return c.json({ error: "not found" }, 404);
+  const obj = await c.env.files.get(key);
   if (!obj) return c.json({ error: "not found" }, 404);
-  const type = obj.httpMetadata?.contentType || "application/octet-stream";
+  const type = obj.type || "application/octet-stream";
   return new Response(obj.body, {
     headers: {
       "Content-Type": type,
@@ -242,7 +240,7 @@ route(
 );
 
 /** GET /api/receipts/status -> whether receipt reading is set up (AI_API_KEY present). */
-receiptsRoutes.get("/receipts/status", (c) => c.json({ ready: c.get("demo") || !!aiKey(c.env) }));
+receiptsRoutes.get("/receipts/status", (c) => c.json({ ready: (c.get("who").by === "demo") || !!aiKey(c.env.settings) }));
 
 /** GET /api/receipts/:receiptId -> one saved receipt, also while it waits for its payment: its lines and its files. After /receipts/status, which it would match. */
 route(receiptsRoutes, "get", "/receipts/:receiptId", { ids: [] }, async (c) => {
