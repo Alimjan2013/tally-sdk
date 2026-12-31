@@ -163,6 +163,24 @@ describe("what it answers", () => {
     expect((await ask("find_payments", { from: "2026-12-02", to: "2026-12-01" })).error).toMatch(/after/);
   });
 
+  it("many months, and many shops, in one call", async () => {
+    const r = await ask("month_overview", { month: "2026-11", months: 12 });
+    const [oct, nov] = await Promise.all(["2026-10", "2026-11"].map((month) => ask("month_overview", { month })));
+    expect(r.months).toEqual([oct.totals, nov.totals]);
+    for (const m of [oct, nov]) for (const c of m.by_category) expect(r.by_category[c.category][m.totals.month]).toBe(c.amount);
+    expect((await ask("month_overview", { month: "2026-11", months: 3, compare_to: "2026-10" })).error).toMatch(/not both/);
+    const found = await ask("find_payments", { text: ["corner", "SHOE"], to: "2026-12-01", sort: "biggest" });
+    expect(found.payments.map((p: any) => Math.abs(p.amount))).toEqual([120, 120, 90, 40]);
+    expect(found.spent_by_month).toEqual({ "2026-10": 40, "2026-11": 90 });
+  });
+
+  it("setup names the accounts, and the general rules only when asked", async () => {
+    const s = await ask("setup");
+    expect(s.accounts).toContainEqual({ name: "Everyday", currency: "EUR" });
+    expect(s).not.toHaveProperty("other_rules");
+    expect(await ask("setup", { all_rules: true })).toHaveProperty("other_rules");
+  });
+
   it("tells what was changed, from what, and by whom", async () => {
     const id = ids.get("Shoe Shop")!;
     await store.rows.update(id, { category: "Gifts" });
@@ -173,6 +191,7 @@ describe("what it answers", () => {
   it("a person's balance is the sum of the entries it lists", async () => {
     const p = await store.people.create({ name: "Robin", relation: "friend", aliases: [] });
     await store.debts.split(ids.get("Corner Foods")!, { people: [{ personId: p.id, weight: 1 }], myWeight: 1 } as any);
+    expect((await ask("people")).people.find((x: any) => x.name === "Robin").latest).toEqual([expect.objectContaining({ name: "Corner Foods" })]);
     const all = await ask("people");
     const one = await ask("people", { person: "robin" });
     expect(all.people).toContainEqual(expect.objectContaining({ name: "Robin", balance: one.balance }));

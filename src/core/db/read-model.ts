@@ -128,7 +128,8 @@ export interface RowFilter {
   from: string;
   to: string;
   /** In the name, the bank's text, the notes or the category; upper and lower case are the same. */
-  text?: string;
+  /** Several: any of them. */
+  text?: string | string[];
   /** Without a sign, in your home currency or as the bank charged it, give or take `within`. */
   amount?: number;
   within?: number;
@@ -147,11 +148,11 @@ export function findRows(db: Db, src: ReadSource, f: RowFilter): Promise<Ledger>
   const where = ["date between $1::date and $2::date"];
   const passes: ((r: Txn) => boolean)[] = [(r) => r.date >= f.from && r.date <= f.to];
   const given = (value: unknown) => `$${params.push(value)}`;
-  if (f.text) {
-    const text = f.text.toLowerCase();
+  const texts = [f.text ?? []].flat().map((x) => x.toLowerCase());
+  if (texts.length) {
     const fields = ["name", "bankName", "notes", "category"] as const;
-    where.push(`(${fields.map((x) => `position(${given(text)}::text in lower(coalesce(data->>'${x}', ''))) > 0`).join(" or ")})`);
-    passes.push((r) => fields.some((x) => (r[x] ?? "").toLowerCase().includes(text)));
+    where.push(`(${texts.flatMap((text) => fields.map((x) => `position(${given(text)}::text in lower(coalesce(data->>'${x}', ''))) > 0`)).join(" or ")})`);
+    passes.push((r) => texts.some((text) => fields.some((x) => (r[x] ?? "").toLowerCase().includes(text))));
   }
   if (f.amount !== undefined) {
     // Half a cent more, so a difference of exactly `within` counts whatever the floats say.

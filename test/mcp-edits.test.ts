@@ -303,21 +303,33 @@ describe("remembering", () => {
 
 describe("adding", () => {
   it("a payment by hand is the one the bank brings later, with what was said about it", async () => {
-    const r = await ask("add_payment", { account: "Everyday", date: "2026-11-25", name: "Noodle bar", amount: -9.5, category: "Groceries", why });
+    const r = await ask("add_payment", { payments: [{ account: "Everyday", date: "2026-11-25", name: "Noodle bar", amount: -9.5, category: "Groceries" }], why });
     expect(r.changed.added).toMatchObject([{ name: "Noodle bar", amount: -9.5, category: "Groceries", yours: -9.5 }]);
-    expect((await ask("add_payment", { account: "Everyday", date: "2026-11-26", name: "Noodle", amount: -9.5, why })).error).toMatch(/payment like it/);
+    expect((await ask("add_payment", { payments: [{ account: "Everyday", date: "2026-11-26", name: "Noodle", amount: -9.5 }], why })).error).toMatch(/payment like it/);
     const came = await now().import([line("bank-1", "2026-11-26", -9.5, { name: "NOODLE BAR OY 123", kind: undefined as any, category: undefined as any, needsReview: undefined as any })]);
     expect(came).toMatchObject({ created: 0, skipped: 1 });
     const same = (await now().rows.list()).filter((x) => x.amountHome === -9.5);
     expect(same).toHaveLength(1);
-    expect(same[0]).toMatchObject({ id: r.payment_id, date: "2026-11-26", category: "Groceries", needsReview: false });
+    expect(same[0]).toMatchObject({ id: r.payment_ids[0], date: "2026-11-26", category: "Groceries", needsReview: false });
     expect((await now().import([line("bank-1", "2026-11-26", -9.5)])).created).toBe(0);
     expect((await ask("undo", { change_id: r.change_id })).error).toMatch(/took its place/);
   });
 
+  it("many at once: two alike of one call both count, one that is there already stops all", async () => {
+    const coffee = { account: "Everyday", date: "2026-11-25", name: "Coffee", amount: -3, category: "Groceries" };
+    const taxi = { account: "Everyday", date: "2026-11-22", name: "Cab", amount: -30 };
+    expect((await ask("add_payment", { payments: [coffee, coffee, taxi], why })).error).toMatch(/Nothing was added.*Cab/);
+    expect((await now().rows.list()).filter((r) => r.name === "Coffee")).toEqual([]);
+    const r = await ask("add_payment", { payments: [coffee, coffee, { ...taxi, even_if_similar: true }], why });
+    expect(r.payment_ids).toHaveLength(3);
+    expect(r.changed.added.map((p: any) => p.name).sort()).toEqual(["Cab", "Coffee", "Coffee"]);
+    await ask("undo", { change_id: r.change_id });
+    expect((await now().rows.list()).filter((x) => x.name === "Coffee")).toEqual([]);
+  });
+
   it("undone, it is gone, and the bill can still bring it", async () => {
     const before = await books();
-    const r = await ask("add_payment", { account: "Everyday", date: "2026-11-25", name: "Noodle bar", amount: -9.5, bill: { app: "alipay", order_number: "2026112500001111222233" }, why });
+    const r = await ask("add_payment", { payments: [{ account: "Everyday", date: "2026-11-25", name: "Noodle bar", amount: -9.5, bill: { app: "alipay", order_number: "2026112500001111222233" } }], why });
     expect((await now().store.load()).facts.at(-1)!.externalId).toBe("alipay|2026112500001111222233|out");
     await ask("undo", { change_id: r.change_id });
     expect(await books()).toEqual(before);

@@ -268,38 +268,55 @@ export const EDIT_TOOLS: EditTool[] = [
 
   edit({
     name: "add_payment",
-    title: "Add a payment",
+    title: "Add payments",
     description:
-      "Write down one payment that no bank line shows yet: cash, or one the user shows you before its bill comes. Search with find_payments first. For Alipay or WeChat give `bill` with the full order number, so the monthly bill knows it is the same one; when a bank's own line comes later (same account and amount, within days) it takes this one's place.",
+      "Write down payments that no bank line shows yet, all of them in one call: cash, or ones the user shows you before their bill comes. No need to search first: it says when there is one like it already, and adds nothing then. For Alipay or WeChat give `bill` with the full order number, so the monthly bill knows it is the same one; when a bank's own line comes later (same account and amount, within days) it takes this one's place.",
     input: {
-      account: z.string().describe("Exact name, from the accounts tool."),
-      date: DAY,
-      name: z.string().min(1).max(200),
-      amount: z.number().refine((n) => n !== 0, "not 0").describe("Below 0: money out. In `currency`."),
-      currency: z.string().regex(/^[A-Z]{3}$/).optional().describe("Default: the account's."),
-      kind: KIND.optional(),
-      category: CATEGORY.optional(),
-      note: z.string().max(500).optional(),
-      bill: z.strictObject({ app: z.enum(["alipay", "wechat"]), order_number: z.string().regex(/^[\dA-Za-z]{10,64}$/, "the whole number, no spaces") }).optional().describe("交易订单号 in Alipay, 交易单号 in WeChat."),
-      even_if_similar: z.literal(true).optional().describe("There is a payment like it already and the user says this is another one."),
+      payments: z
+        .array(
+          z.strictObject({
+            account: z.string().describe("Exact name, from the setup tool."),
+            date: DAY,
+            name: z.string().min(1).max(200),
+            amount: z.number().refine((n) => n !== 0, "not 0").describe("Below 0: money out. In `currency`."),
+            currency: z.string().regex(/^[A-Z]{3}$/).optional().describe("Default: the account's."),
+            kind: KIND.optional(),
+            category: CATEGORY.optional(),
+            note: z.string().max(500).optional(),
+            bill: z.strictObject({ app: z.enum(["alipay", "wechat"]), order_number: z.string().regex(/^[\dA-Za-z]{10,64}$/, "the whole number, no spaces") }).optional().describe("交易订单号 in Alipay, 交易单号 in WeChat."),
+            even_if_similar: z.literal(true).optional().describe("There is a payment like it already and the user says this is another one."),
+          }),
+        )
+        .min(1)
+        .max(50),
     },
-    async run(tally, q) {
+    async run(tally, { payments }) {
       const accounts = await tally.accounts.list();
-      const account = accounts.find((a) => a.name === q.account);
-      if (!account) throw new Error(`There is no account "${q.account}". The user has: ${accounts.map((a) => a.name).join(", ")}.`);
-      whole(q.name, q.note);
-      await knownCategory(tally, q.category);
-      const currency = q.currency ?? account.currency;
-      const near = await tally.rows.list({ from: addDays(q.date, -4), to: addDays(q.date, 4) });
-      const alike = near.filter((r) => r.account === account.name && Math.abs((r.origCurrency === currency ? r.origAmount : r.amountHome)! - q.amount) < 0.005);
-      if (alike.length && !q.even_if_similar) throw new Error(`There is a payment like it: ${alike.map((r) => `"${r.name}" on ${r.date} (${r.id})`).join(", ")}. If the user says this is another one, set even_if_similar.`);
-      const row = await tally.rows.add({ account: account.name, date: q.date, name: q.name, amount: q.amount, currency, notes: q.note, ...(q.bill ? { importId: `${q.bill.app}|${q.bill.order_number}|${q.amount < 0 ? "out" : "in"}` } : {}) });
+      const days = payments.map((q) => q.date).sort();
+      const there = await tally.rows.list({ from: addDays(days[0]!, -4), to: addDays(days.at(-1)!, 4) });
+      const twice = [];
+      const list = [];
+      for (const q of payments) {
+        const account = accounts.find((a) => a.name === q.account);
+        if (!account) throw new Error(`There is no account "${q.account}". The user has: ${accounts.map((a) => a.name).join(", ")}.`);
+        whole(q.name, q.note);
+        await knownCategory(tally, q.category);
+        const currency = q.currency ?? account.currency;
+        const alike = there.filter((r) => r.account === account.name && r.date >= addDays(q.date, -4) && r.date <= addDays(q.date, 4) && Math.abs((r.origCurrency === currency ? r.origAmount : r.amountHome)! - q.amount) < 0.005);
+        if (alike.length && !q.even_if_similar) twice.push(`For "${q.name}": ${alike.map((r) => `"${r.name}" on ${r.date} (${r.id})`).join(", ")}.`);
+        list.push({ ...q, account: account.name, currency });
+      }
+      if (twice.length) throw new Error(`Nothing was added, there is a payment like it already. ${twice.join(" ")} Leave those out, or set even_if_similar on the ones the user says are others.`);
+      const made = [];
+      for (const q of list) made.push({ q, id: (await tally.rows.add({ account: q.account, date: q.date, name: q.name, amount: q.amount, currency: q.currency, notes: q.note, ...(q.bill ? { importId: `${q.bill.app}|${q.bill.order_number}|${q.amount < 0 ? "out" : "in"}` } : {}) })).id });
       const ran = await tally.run({ steps: ["value", "rules"] });
       const failed = [ran.value, ran.rules].find((s) => s?.error);
       if (failed) throw new Error(`It couldn't be added: ${failed.error}`);
-      if (q.kind || q.category) await tally.rows.update(row.id, { ...(q.kind ? { kind: q.kind } : {}), ...(q.category ? { category: q.category } : {}) });
-      const now = await paymentOf(tally, row.id);
-      return { payment_id: row.id, ...(now.amountHome == null ? { note: "There is no exchange rate for it yet, so it isn't counted until there is." } : {}) };
+      const filed = made.filter(({ q }) => q.kind || q.category);
+      if (filed.length) await tally.rows.updateMany(filed.map(({ q, id }) => ({ id, change: { ...(q.kind ? { kind: q.kind } : {}), ...(q.category ? { category: q.category } : {}) } })));
+      const waits = [];
+      for (const { id } of made) if ((await paymentOf(tally, id)).amountHome == null) waits.push(id);
+      return { payment_ids: made.map((m) => m.id), ...(waits.length ? { no_exchange_rate_yet: waits, note: "Those aren't counted until there is a rate." } : {}) };
     },
   }),
 
