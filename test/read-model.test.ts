@@ -1,19 +1,19 @@
+import type { LedgerStore } from "../src/sqlite/ledger";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { neonStore } from "../src/core/db/neon-store";
 import { findRows, readLedger, readMonth, readView, type RowFilter } from "../src/core/db/read-model";
-import { view, warm } from "../src/worker/views";
+import { view, warm } from "../src/server/views";
 import { buildReport } from "../src/core/report";
 import { version } from "../package.json";
-import { testDb } from "./helpers/pglite";
+import { storeOf, testDb } from "./helpers/db";
 import { line as row } from "./helpers/rows";
 
 const noFetch = (async () => new Response("{}", { status: 500 })) as unknown as typeof fetch;
 const ALL = { from: "2000-01-01", to: "2100-12-31" };
 
 let db: Awaited<ReturnType<typeof testDb>>;
-let store: ReturnType<typeof neonStore>;
+let store: LedgerStore;
 /** A fresh store on the same database, like the next request. */
-const next = () => neonStore({ ...db }, { fetch: noFetch }); // a new Db object, like each Worker request (load is cached per Db)
+const next = () => storeOf({ ...db }, { fetch: noFetch }); // a new Db object, like each Worker request (load is cached per Db)
 const builtAt = async () => (await db.query("select built_at::text from read_state"))[0]?.built_at;
 
 beforeEach(async () => {
@@ -112,7 +112,7 @@ describe("read side (read_rows / read_state)", () => {
   it("keeps users apart", async () => {
     const other = await db.root.query("insert into users (email, name, kind) values ('x@x.test', 'x', 'person') returning id::text");
     const odb = db.as(other[0].id);
-    const o = neonStore(odb, { fetch: noFetch });
+    const o = storeOf(odb, { fetch: noFetch });
     expect((await readLedger(odb, o, ALL)).rows).toEqual([]);
     const s = next();
     expect((await readLedger(s.db, s, ALL)).rows).toHaveLength(4);

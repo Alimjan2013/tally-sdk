@@ -1,11 +1,10 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { testDb } from "./helpers/pglite";
+import { storeOf, testDb } from "./helpers/db";
 
 const h = vi.hoisted(() => ({ db: null as any }));
 vi.mock("../src/core/db/client", async (orig) => ({ ...(await orig<any>()), neonDb: () => h.db.root }));
-import api from "../src/worker/api";
-import { GUEST_WRITES_PER_HOUR, shareRoutes } from "../src/worker/routes/share";
-import { neonStore } from "../src/core/db/neon-store";
+import api from "../src/server/api";
+import { GUEST_WRITES_PER_HOUR, shareRoutes } from "../src/server/routes/share";
 import { myAmount } from "../src/core/report";
 import { OWNER_ID } from "../src/core/db/client";
 
@@ -104,13 +103,13 @@ describe("shared event API", () => {
 
   it("the owner adds a bank row as a cost: the bank's amount, and only their part counts", async () => {
     const day = new Date().toISOString().slice(0, 10);
-    await neonStore(h.db).import([{ importId: "api-1", date: day, name: "Lake Shop", amount: -45, currency: "EUR", amountHome: -45, fee: 0, bankType: "", account: "Everyday", kind: "Spend", category: "Groceries", share: 1, needsReview: false } as any]);
+    await storeOf(h.db).import([{ importId: "api-1", date: day, name: "Lake Shop", amount: -45, currency: "EUR", amountHome: -45, fee: 0, bankType: "", account: "Everyday", kind: "Spend", category: "Groceries", share: 1, needsReview: false } as any]);
     const [{ id: fact }] = await h.db.query("select id::text from facts where external_id = 'api-1'");
     const r = await j(await api.request(`/events/${event}/costs`, owner("POST", { factId: fact, split: { by: "weights", weights: { [me]: 1, [p3]: 8 } } }), env));
     expect(r.status).toBe(200);
     const g = (await j(await api.request(`/events/${event}/group`, owner(), env))).body.group;
     expect(g.costs.find((c: any) => c.id === r.body.id)).toMatchObject({ title: "Lake Shop", cents: 4500, paidBy: me, factId: fact, waiting: false });
-    const row = (await neonStore(h.db).rows.list({ from: "0001-01-01", to: "9999-12-31" })).find((t: any) => t.id === fact)!;
+    const row = (await storeOf(h.db).rows.list({ from: "0001-01-01", to: "9999-12-31" })).find((t: any) => t.id === fact)!;
     // 5 of this row plus 30 of Bea's groceries (the guest's Fuel claim has no real bank row, so it doesn't count).
     expect(myAmount(row)).toBe(-35);
     // A friend's new cost you share moves your part on that row right away (no import needed).
@@ -119,7 +118,7 @@ describe("shared event API", () => {
     expect((await shareRoutes.request("/costs", guest(t, "POST", { title: "Boat", cents: 1000, paidBy: p3, split: { by: "weights", weights: { [me]: 1, [p3]: 1 } } }), env)).status).toBe(200);
     await new Promise((r) => setTimeout(r, 1500));
     // Read with a fresh connection: this test's own one keeps the core it loaded before.
-    const after = (await neonStore(h.db.as(OWNER_ID)).rows.list({ from: "0001-01-01", to: "9999-12-31" })).find((t: any) => t.id === fact)!;
+    const after = (await storeOf(h.db.as(OWNER_ID)).rows.list({ from: "0001-01-01", to: "9999-12-31" })).find((t: any) => t.id === fact)!;
     expect(myAmount(after)).toBe(-40);
     // The same row can't be a second cost.
     expect((await api.request(`/events/${event}/costs`, owner("POST", { factId: fact, split: { by: "weights", weights: { [me]: 1 } } }), env)).status).toBe(400);
@@ -127,7 +126,7 @@ describe("shared event API", () => {
 
   it("a guest who says they are the owner still can't move the owner's bank row", async () => {
     const day = new Date().toISOString().slice(0, 10);
-    await neonStore(h.db).import([{ importId: "api-2", date: day, name: "Ferry Line", amount: -777, currency: "EUR", amountHome: -777, fee: 0, bankType: "", account: "Everyday", kind: "Spend", category: "Travel", share: 1, needsReview: false } as any]);
+    await storeOf(h.db).import([{ importId: "api-2", date: day, name: "Ferry Line", amount: -777, currency: "EUR", amountHome: -777, fee: 0, bankType: "", account: "Everyday", kind: "Spend", category: "Travel", share: 1, needsReview: false } as any]);
     const [{ id: fact }] = await h.db.query("select id::text from facts where external_id = 'api-2'");
     const t = (await j(await api.request(`/events/${event}/links`, owner("POST", {}), env))).body.token;
     const asOwner = { "x-member": me };
@@ -137,8 +136,8 @@ describe("shared event API", () => {
     // Nor by changing a cost the owner wrote down (as the guest's own database role, which may only touch some columns).
     const mine = (await j(await api.request(`/events/${event}/costs`, owner("POST", { ...ferry, title: "Tram", cents: 100 }), env))).body.id;
     expect((await shareRoutes.request(`/costs/${mine}`, guest(t, "PATCH", { cents: 77700 }, asOwner), env)).status).toBe(200);
-    await neonStore(h.db.as(OWNER_ID)).step("groups");
-    const row = (await neonStore(h.db.as(OWNER_ID)).rows.list({ from: "0001-01-01", to: "9999-12-31" })).find((r: any) => r.id === fact)!;
+    await storeOf(h.db.as(OWNER_ID)).step("groups");
+    const row = (await storeOf(h.db.as(OWNER_ID)).rows.list({ from: "0001-01-01", to: "9999-12-31" })).find((r: any) => r.id === fact)!;
     expect(row).toMatchObject({ kind: "Spend", share: 1 });
     const g = (await j(await api.request(`/events/${event}/group`, owner(), env))).body.group;
     expect([...g.costs, ...g.payments].filter((x: any) => x.cents === 77700).map((x: any) => [x.waiting, x.addedBy])).toEqual([[true, null], [true, null], [true, null]]);

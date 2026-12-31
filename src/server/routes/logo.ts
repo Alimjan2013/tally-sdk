@@ -1,6 +1,5 @@
 import { Hono } from "hono";
 import { isBrandDomain } from "../../core/brands";
-import type { AppType } from "../context";
 
 /**
  * GET /api/logo/:domain -> the shop's logo (its site icon), for shops listed in core/brands.ts.
@@ -8,7 +7,7 @@ import type { AppType } from "../context";
  * The Worker fetches it (Google's favicon service, then DuckDuckGo's) so the browser never talks to
  * them, and the edge cache keeps it for 30 days. 404 when there is no logo: the app shows letters.
  */
-export const logoRoutes = new Hono<AppType>();
+export const logoRoutes = new Hono();
 
 const SOURCES = [
   (d: string) => `https://www.google.com/s2/favicons?domain=${d}&sz=128`,

@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { postgresStore } from "../src/core/db/postgres-store";
 import { createTally, memoryStore } from "../src/index";
-import { testDb } from "./helpers/pglite";
+import { testDb } from "./helpers/db";
 
 const line = (importId: string, account: string, date: string, name: string, amount: number) => ({ importId, account, date, name, amount, currency: "", fee: 0, bankType: "" });
 

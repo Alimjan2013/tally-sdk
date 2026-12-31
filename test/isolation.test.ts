@@ -3,16 +3,16 @@
  * multi-user.test.ts; this is what lies outside them: whole-database backups, files, the bank callback and sign-ins.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { testDb } from "./helpers/pglite";
+import { testDb } from "./helpers/db";
 
 const h = vi.hoisted(() => ({ db: null as any }));
 vi.mock("../src/core/db/client", async (orig) => ({ ...(await orig<any>()), neonDb: () => h.db.root }));
-vi.mock("../src/worker/migrate", async (orig) => ({ ...(await orig<any>()), ensureSchema: async () => {} }));
+vi.mock("../src/server/migrate", async (orig) => ({ ...(await orig<any>()), ensureSchema: async () => {} }));
 import { signState } from "../src/core/bank/sync";
 import { OWNER_ID } from "../src/core/db/client";
 import { findUser, linkLogin, userForLogin, userOfLogin } from "../src/core/users";
 import { openPostgres, updateSchema } from "../src/postgres";
-import { createWorker } from "../src/worker/entry";
+import { createWorker } from "../src/server/entry";
 
 const { app } = createWorker();
 const objects = new Map<string, string>();

@@ -49,9 +49,16 @@ api.get("/me", (c) => {
 for (const routes of [bankRoutes, ledgerRoutes, receiptsRoutes, balancesRoutes, sourcesAccountsRoutes, rulesRoutes, inboxRoutes, reportsRoutes, peopleRoutes, importsRoutes, groupRoutes, settingsRoutes, aiRoutes]) api.route("/", routes);
 
 const NO_FILES = { error: "Files aren't kept here, so there are no backups." };
-/** GET /api/backups -> this ledger's saved copies, newest first. POST makes one now (it is made every night too). */
+/** GET /api/backups -> this ledger's saved copies, newest first; /api/backups/YYYY-MM-DD is one of them. POST makes one now (it is made every night too). */
 api.get("/backups", async (c) => (c.env.files ? c.json({ files: await listBackups(c.env.files, c.env.id) }) : c.json(NO_FILES, 503)));
-api.post("/backups", async (c) => (c.env.files ? c.json(await saveBackup(c.env.files, c.env.id, st(c).db, c.env.now())) : c.json(NO_FILES, 503)));
+api.post("/backups", async (c) => (c.env.files ? c.json({ key: await saveBackup(c.env.files, c.env.id, st(c).db, c.env.now()) }) : c.json(NO_FILES, 503)));
+
+api.get("/backups/:day", async (c) => {
+  const copy = c.env.files && (await listBackups(c.env.files, c.env.id)).find((f) => f.day === c.req.param("day"));
+  const file = copy && (await c.env.files!.get(copy.key));
+  if (!file) return c.json({ error: "not found" }, 404);
+  return new Response(file.body, { headers: { "Content-Type": "application/x-ndjson", "Content-Disposition": `attachment; filename="tally-${copy.day}.ndjson"` } });
+});
 
 /**
  * POST /api/mirror[?dryRun=1][&max=200]  brings the optional copy up to date (options.mirror). At most `max` writes per call
@@ -107,7 +114,7 @@ app.post("/event/scan", async (c) => {
   const ai = aiFor(c.env, "scan");
   const fetch = (async (...a: Parameters<typeof ai.fetch>) => {
     const res = await ai.fetch(...a);
-    if (res.status === 429 && (await res.clone().json().catch(() => null))?.error?.type === "tally_limit") refused = true;
+    if (res.status === 429 && ((await res.clone().json().catch(() => null)) as any)?.error?.type === "tally_limit") refused = true;
     return res;
   }) as typeof ai.fetch;
   try {
@@ -184,7 +191,8 @@ export function createLedger(id: string, platform: Platform, options: UnitOption
     fetch: ownFetch as typeof fetch,
     later,
     now: options.now ?? (() => new Date()),
-    resetDemo: () => (ready = resetDemo()),
+    // Whoever opens the demo meanwhile waits for it.
+    resetDemo: () => (ready = resetDemo().catch((e) => ((ready = null), Promise.reject(e)))),
   };
 
   let ready: Promise<void> | null = null;

@@ -1,14 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { DEMO_ACCOUNTS } from "../src/core/demo";
 import { isJoint, ledgerTargets, shareOf, targetOf, validateAccount } from "../src/core/accounts";
-import { neonStore } from "../src/core/db/neon-store";
 import { addUser } from "../src/core/users";
-import { testDb } from "./helpers/pglite";
+import { storeOf, testDb } from "./helpers/db";
 
 describe("accounts as data", () => {
   it("a new user has no accounts; the ones they add are theirs", async () => {
     const db = await testDb();
-    const bea = neonStore(db.as((await addUser(db.root, "bea@x.test")).id));
+    const bea = storeOf(db.as((await addUser(db.root, "bea@x.test")).id));
     expect(await bea.accounts.list()).toEqual([]);
     const shared = validateAccount({ name: "Our account", joint: true, source: "statement", pockets: ["Kids"] });
     if (typeof shared === "string") throw new Error(shared);

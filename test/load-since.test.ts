@@ -1,17 +1,16 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import type { Db } from "../src/core/db/client";
+import type { Db } from "../src/sqlite/db";
 import { dbStore, load, write } from "../src/core/db/core";
 import { loadCore } from "../src/core/db/core-store";
-import { neonStore } from "../src/core/db/neon-store";
 import { freshen, ledgerStamp, readLedger, readView } from "../src/core/db/read-model";
 import { postgresStore } from "../src/core/db/postgres-store";
 import { runPipeline } from "../src/core/pipeline";
 import type { Core } from "../src/core/project";
 import { Changed } from "../src/core/store";
-import { ledgerRoutes } from "../src/worker/routes/ledger";
+import { ledgerRoutes } from "../src/server/routes/ledger";
 import { Hono } from "hono";
 import { viewOf } from "../src/core/view";
-import { testDb } from "./helpers/pglite";
+import { storeOf, testDb } from "./helpers/db";
 import { line as row } from "./helpers/rows";
 
 // The database's answers are paid for by the byte: after a change only what changed is read, and it must be the same core.
@@ -51,9 +50,9 @@ const same = async () => {
 
 beforeEach(async () => {
   db = await testDb();
-  await neonStore(next()).import([row("a", "2026-11-02", -10), row("b", "2026-11-20", -20.5), row("c", "2026-12-01", -5)]);
+  await storeOf(next()).import([row("a", "2026-11-02", -10), row("b", "2026-11-20", -20.5), row("c", "2026-12-01", -5)]);
   const [first] = (await load(next())).rows;
-  answered = (await neonStore(next()).rows.update(first!.id, { category: "Restaurants", share: 0.5 })).batch;
+  answered = (await storeOf(next()).rows.update(first!.id, { category: "Restaurants", share: 0.5 })).batch;
   await age();
   await load(next());
   whole = 0;
@@ -62,16 +61,16 @@ beforeEach(async () => {
 describe("reading only what changed", () => {
   it("an answer, an undo, an import, a changed and a removed thing give the same core as reading it all, without reading it all", async () => {
     const id = (await load(next())).rows[0]!.id;
-    await neonStore(next()).rows.update(id, { category: "Hobby" });
+    await storeOf(next()).rows.update(id, { category: "Hobby" });
     await same();
-    await neonStore(next()).undo(answered);
+    await storeOf(next()).undo(answered);
     await same();
     expect((await load(next())).core.judgments.some((j) => j.batch === answered && j.undone)).toBe(true);
-    await neonStore(next()).import([row("d", "2026-12-05", -7)]);
+    await storeOf(next()).import([row("d", "2026-12-05", -7)]);
     await same();
     await db.query("update facts set amount = -6 where date = '2026-12-01'");
     await same();
-    const event = await neonStore(next()).trips.create({ name: "Dinner" });
+    const event = await storeOf(next()).trips.create({ name: "Dinner" });
     await same();
     await write(next(), [{ op: "removeThing", id: event.id }]);
     await same();
@@ -79,17 +78,17 @@ describe("reading only what changed", () => {
   });
 
   it("after two people became one, every step still saves what it decided, and still sees a write in between", async () => {
-    const people = neonStore(next()).people;
+    const people = storeOf(next()).people;
     const [robin, bob] = [await people.create({ name: "Robin" }), await people.create({ name: "Bob" })];
     await people.merge(robin.id, bob.id);
     await db.query("insert into judgments (subject_type, subject_id, field, value, by) select 'fact', id::text, 'kind', 'null', 'you' from facts");
-    await neonStore(next()).import([row("n", "2026-12-08", -9, { kind: undefined, category: null, needsReview: true })]);
+    await storeOf(next()).import([row("n", "2026-12-08", -9, { kind: undefined, category: null, needsReview: true })]);
     const steps = await runPipeline(dbStore(next()), { today: "2026-12-09", ask: async (rows) => ({ answers: rows.map((r) => ({ id: r.id, kind: "Spend", category: "Groceries", confidence: 1, reason: "" })) }) });
     expect(Object.values(steps).filter((s) => s.error)).toEqual([]);
     expect(steps.model).toMatchObject({ byModel: expect.any(Number) });
     const store = dbStore(next());
     const seen = await store.load();
-    await neonStore(next()).rows.update(seen.facts[0]!.id, { category: "Hobby" });
+    await storeOf(next()).rows.update(seen.facts[0]!.id, { category: "Hobby" });
     await expect(store.apply([{ op: "judge", judgment: { of: "x", field: "notes", value: "late", by: "you" } }], seen)).rejects.toBeInstanceOf(Changed);
   });
 
@@ -104,12 +103,12 @@ describe("reading only what changed", () => {
   it("as many rows deleted as added is noticed too", async () => {
     const [f] = (await load(next())).core.facts;
     await db.root.query("delete from facts where id = $1", [f!.id]);
-    await neonStore(next()).import([row("e", "2026-12-06", -8)]);
+    await storeOf(next()).import([row("e", "2026-12-06", -8)]);
     await same();
   });
 
   it("a row committed late, dated before the newest one, is found", async () => {
-    await neonStore(next()).import([row("f", "2026-12-07", -1)]);
+    await storeOf(next()).import([row("f", "2026-12-07", -1)]);
     await load(next());
     await db.query("insert into judgments (subject_type, subject_id, field, value, by, created_at) values ('fact', $1, 'notes', '\"late\"', 'you', now() - interval '20 seconds')", [(await load(next())).rows[0]!.id]);
     await same();
@@ -129,11 +128,11 @@ describe("reading only what changed", () => {
 
 describe("a build others wait for", () => {
   it("is never made from a core that was loaded before the last write", async () => {
-    const a = neonStore(next());
-    const c = neonStore(next());
+    const a = storeOf(next());
+    const c = storeOf(next());
     const range = { from: "2026-01-01", to: "2026-12-31" };
     await freshen(a.db, a); // a holds this core
-    await neonStore(next()).import([row("new", "2026-12-08", -3)]);
+    await storeOf(next()).import([row("new", "2026-12-08", -3)]);
     const stamp = await ledgerStamp(c.db);
     // Like a warm-up that runs again on its old store while the app asks for the ledger.
     const warming = freshen(a.db, a);
@@ -144,10 +143,10 @@ describe("a build others wait for", () => {
   });
 
   it("also for the saved lists, and for readers that join at once", async () => {
-    const a = neonStore(next());
-    const c = neonStore(next());
+    const a = storeOf(next());
+    const c = storeOf(next());
     await a.rows.list();
-    await neonStore(next()).import([row("new", "2026-12-08", -3)]);
+    await storeOf(next()).import([row("new", "2026-12-08", -3)]);
     const list = (s: typeof a) => readView(s.db, "names", "2026-12-22", async () => (await s.rows.list()).map((r) => r.name));
     const range = { from: "2026-01-01", to: "2026-12-31" };
     const stamp = await ledgerStamp(c.db);
@@ -159,7 +158,7 @@ describe("a build others wait for", () => {
 });
 
 describe("GET /api/ledger with the ETag you have", () => {
-  const app = () => new Hono<any>().use("*", async (c, go) => { c.set("store", neonStore(next())); await go(); }).route("/", ledgerRoutes);
+  const app = () => new Hono<any>().use("*", async (c, go) => { c.set("store", storeOf(next())); await go(); }).route("/", ledgerRoutes);
   const get = (have?: string, range = "from=2026-11&to=2026-12") => app().request(`/ledger?${range}`, { headers: have ? { "If-None-Match": have } : {} });
 
   it("is an empty 304 until something changes, and never for another range", async () => {
@@ -171,7 +170,7 @@ describe("GET /api/ledger with the ETag you have", () => {
     const again = await get(etag);
     expect([again.status, await again.text()]).toEqual([304, ""]);
     expect((await get(etag, "from=2026-12&to=2026-12")).status).toBe(200);
-    await neonStore(next()).rows.update(rows[0].id, { category: "Restaurants" });
+    await storeOf(next()).rows.update(rows[0].id, { category: "Restaurants" });
     const changed = await get(etag);
     expect(changed.status).toBe(200);
     expect(((await changed.json()) as any).rows[0].category).toBe("Restaurants");

@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { neonStore } from "../src/core/db/neon-store";
 import { mirrorToNotion } from "../src/plugins/notion-mirror/mirror";
 import { OWNER_ID } from "../src/core/db/client";
-import { testDb } from "./helpers/pglite";
+import { storeOf, testDb } from "./helpers/db";
 
 const t = (s: string) => [{ plain_text: s, text: { content: s } }];
 const L = "ledger0000000000000000000000000000";
@@ -78,7 +77,7 @@ describe("mirror Neon to Notion", () => {
     notion.add(R, "i-1", { Item: { title: t("Milk") }, Date: { date: { start: "2026-11-01" } }, "Price (EUR)": { number: 2 }, "Ledger row": { relation: [{ id: "p-1" }] }, "Receipt ID": { rich_text: t("notion-p-1") }, "Sub-category": { select: { name: "Food" } } });
     const env = { token: "x", ledger: L, groups: G, receipts: R, balances: B, fetch: notion.f };
     // Neon as it was after the one-time copy from Notion (p-gone was deleted in tally since).
-    const store = neonStore(db);
+    const store = storeOf(db);
     await db.query(`insert into things (type, name, data) values ('event', 'Rome', '{"kind": "trip", "notionId": "g-1", "start": "2026-12-08", "notes": ""}')`);
     await store.import([
       { importId: "s|1", account: "Business", date: "2026-11-01", name: "Greengrocer", amount: -20, currency: "EUR", amountHome: -20, fee: 0, bankType: "", kind: "Spend", category: "Groceries", share: 0.333333, needsReview: false } as any,
@@ -143,7 +142,7 @@ describe("mirror Neon to Notion", () => {
   it("stops at the write limit and finishes on the next run", async () => {
     const db = await testDb();
     const notion = fakeNotion();
-    await neonStore(db).import(
+    await storeOf(db).import(
       [0, 1, 2, 3, 4].map((i) => ({ importId: `r|${i}`, account: "Everyday", date: "2026-11-01", name: "x", amount: -1, currency: "EUR", amountHome: -1, fee: 0, bankType: "", kind: "Spend", category: null, share: 1, needsReview: false }) as any),
     );
     const env = { token: "x", ledger: L, fetch: notion.f };

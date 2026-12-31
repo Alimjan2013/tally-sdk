@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FILE_KEY, FILE_PATH, fileKeyOf, fileOwner, listFiles, newFileKey, saveFiles, trySaveFiles } from "../src/core/files";
+import { FILE_KEY, FILE_PATH, fileKeyOf, fileOwner, listFiles, newFileKey, saveFiles, trySaveFiles } from "../src/server/files";
 import { validateSave } from "../src/core/receipts";
 
 /** Enough of R2 for these tests. */

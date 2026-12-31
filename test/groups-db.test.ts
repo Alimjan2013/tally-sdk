@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { testDb } from "./helpers/pglite";
+import { testDb } from "./helpers/db";
 import { OWNER_ID } from "../src/core/db/client";
 import { addUser } from "../src/core/users";
 import {

@@ -3,12 +3,10 @@ import { describe, expect, it } from "vitest";
 import { askChoices } from "../src/core/ai";
 import { aiAsker } from "../src/core/engine/engine";
 import { masker, namesOf, withoutNumbers } from "../src/core/mask";
-import { dbStore } from "../src/core/db/core";
-import { neonStore } from "../src/core/db/neon-store";
 import { runStep } from "../src/core/pipeline";
 import type { LedgerRow } from "../src/core/types";
 import { chatReply } from "./helpers/openai";
-import { testDb } from "./helpers/pglite";
+import { storeOf, testDb } from "./helpers/db";
 
 const row = (importId: string, date: string, amount: number, name: string, extra: Partial<LedgerRow> = {}): LedgerRow => ({
   importId, date, name, amount, currency: "EUR", amountHome: amount, fee: 0, account: "Everyday", bankType: "Card Payment", kind: "Spend", category: "Groceries", share: 1, needsReview: false, ...extra,
@@ -120,7 +118,7 @@ describe("what the AI model gets", () => {
   });
 
   it("the pipeline's model step hides the people you told tally about", async () => {
-    const store = neonStore(await testDb(), { fetch: (async () => new Response("{}", { status: 500 })) as any });
+    const store = storeOf(await testDb(), { fetch: (async () => new Response("{}", { status: 500 })) as any });
     await store.people.create({ name: "Liisa", relation: "friend", aliases: ["LIISA ESIMERKKI"] });
     await store.import([row("c", "2026-10-02", -4, "Cafe Corner", { category: "Restaurants" }), row("k", "2026-11-03", -30, "FLOWERS 24", { category: null, needsReview: true, item: "Roses for Liisa Esimerkki" })]);
     let sent = "";
@@ -129,14 +127,14 @@ describe("what the AI model gets", () => {
       const p = JSON.parse(JSON.parse(sent).messages[1].content).payments[0];
       return chatReply(JSON.stringify({ answers: [{ id: p.id, kind: "Spend", category: "Restaurants", confidence: 0.5, reason: p.item }] }));
     }) as unknown as typeof fetch;
-    await runStep(dbStore(store.db), "model", { ask: aiAsker({ apiKey: "k", model: "m", fetch: f }), today: "2026-11-30" });
+    await runStep(storeOf(store.db).store, "model", { ask: aiAsker({ apiKey: "k", model: "m", fetch: f }), today: "2026-11-30" });
     expect(sent).toContain("FLOWERS 24");
     expect(sent).not.toMatch(/liisa|esimerkki/i);
     expect(Object.values(await store.decisions.suggestions())[0]).toMatchObject({ reason: "Roses for Liisa Esimerkki" });
   });
 
   it("a receipt's text goes out without them, and what is saved has them", async () => {
-    const store = neonStore(await testDb(), { fetch: (async () => new Response("{}", { status: 500 })) as any });
+    const store = storeOf(await testDb(), { fetch: (async () => new Response("{}", { status: 500 })) as any });
     await store.people.create({ name: "Liisa", relation: "friend", aliases: [] });
     let sent = "";
     const f = (async (_: string, init: any) => {

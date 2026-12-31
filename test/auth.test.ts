@@ -3,7 +3,7 @@ import { AuthUnavailable, TOKEN_COOKIE, clearTokenSessionCookie, crossOriginWrit
 import { PGlite } from "@electric-sql/pglite";
 import { createTally } from "../src/index";
 import { openPostgres, pgliteDb, userForLogin } from "../src/postgres";
-import api from "../src/worker/api";
+import api from "../src/server/api";
 
 const AUTH = "https://auth.example/neondb/auth";
 const env = { API_TOKEN: "tok", NEON_AUTH_URL: AUTH };

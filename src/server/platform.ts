@@ -85,6 +85,8 @@ export interface Settings {
   API_TOKEN?: string;
   /** The address people open. Default: the one a request came to. */
   APP_URL?: string;
+  /** Your own address, when the server sees another one in a request (behind a proxy): writes from any other origin are refused. */
+  PUBLIC_ORIGIN?: string;
   /** The address of the MCP server, e.g. https://money.example/mcp. Leave it out and there is none. */
   MCP_URL?: string;
   /** The address of your upload page. Leave it out and no AI can give out upload links. */

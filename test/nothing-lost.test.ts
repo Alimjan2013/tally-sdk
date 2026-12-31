@@ -2,13 +2,11 @@
 import { describe, expect, it } from "vitest";
 import { listAlerts, recordSteps } from "../src/core/alerts";
 import { listConnections, saveSession, setAccountTargets, syncBanks } from "../src/core/bank/sync";
-import { dbStore } from "../src/core/db/core";
-import { neonStore } from "../src/core/db/neon-store";
-import { ingest } from "../src/core/ingest";
+import { ingest } from "../src/server/bank-rows";
 import { runPipeline } from "../src/core/pipeline";
 import { buildReport, myAmount, type Txn } from "../src/core/report";
 import { createTally, memoryStore } from "../src/index";
-import { testDb } from "./helpers/pglite";
+import { storeOf, testDb } from "./helpers/db";
 
 describe("bank sync", () => {
   const line = (id: string, date: string) => ({ entry_reference: id, transaction_amount: { amount: "10", currency: "EUR" }, credit_debit_indicator: "DBIT", status: "BOOK", booking_date: date, creditor: { name: `Shop ${id}` } });
@@ -33,7 +31,7 @@ describe("bank sync", () => {
 
   it("a line that can't be read is an alert, and doesn't hold up the others", async () => {
     const db = await testDb();
-    const store = neonStore(db);
+    const store = storeOf(db);
     await store.tell({ accounts: [{ name: "Business" }] });
     await saveSession(db, { session_id: "s", aspsp: { name: "Business", country: "FI" }, accounts: [{ uid: "u1", currency: "EUR", name: "Main" }] } as any, null);
     await setAccountTargets(db, "u1", "Business", null);
@@ -48,7 +46,7 @@ describe("bank sync", () => {
 describe("a failed step", () => {
   it("opens an alert that names it, and the next good run closes it", async () => {
     const db = await testDb();
-    const store = dbStore(db);
+    const store = storeOf(db).store;
     let broken = true;
     const flaky = { ...store, load: async () => (broken ? Promise.reject(new Error("no connection")) : store.load()) };
     await recordSteps(db, await runPipeline(flaky, { steps: ["rules", "settle"] }));

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { validatePatch } from "../src/core/ledger";
 import { bankText } from "../src/core/report";
 import { rowNameFor } from "../src/core/row-name";
-import { formPhotos, withLink } from "../src/worker/routes/receipts";
+import { formPhotos, withLink } from "../src/server/routes/receipts";
 
 describe("undo of row edits", () => {
   it("accepts kind null so an edit on a row without a kind can be taken back", () => {
@@ -22,7 +22,7 @@ describe("Shortcut answer", () => {
 
 describe("POST /api/receipts/auto", () => {
   it("answers 200 with status error instead of an error code, so Shortcuts shows the message", async () => {
-    const { default: api } = await import("../src/worker/api");
+    const { default: api } = await import("../src/server/api");
     const res = await api.request("/receipts/auto?sharedBy=many", { method: "POST", headers: { "Content-Type": "text/plain", Authorization: "Bearer x" }, body: "K-Market 3,20" }, { API_TOKEN: "x", DATABASE_URL: "postgres://unused" } as any);
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ status: "error", message: "SharedBy must be a whole number from 1 to 20." });

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { brandDomain, isBrandDomain } from "../src/core/brands";
-import api from "../src/worker/api";
+import api from "../src/server/api";
 
 describe("shop logos", () => {
   it("knows common shops by their bank text, and nothing else", () => {

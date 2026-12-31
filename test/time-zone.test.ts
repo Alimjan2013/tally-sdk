@@ -1,15 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { linkLogin, OWNER_ID } from "../src/core/users";
-import { neonStore } from "../src/core/db/neon-store";
-import { monthlyReportCron } from "../src/core/db/reports";
+import { monthlyReportCron } from "../src/server/reports";
 import { createTally, memoryStore } from "../src/index";
 import { dayOf } from "../src/core/util";
-import { view } from "../src/worker/views";
-import { testDb } from "./helpers/pglite";
+import { view } from "../src/server/views";
+import { storeOf, testDb } from "./helpers/db";
 
 const h = vi.hoisted(() => ({ db: null as any }));
 vi.mock("../src/core/db/client", async (orig) => ({ ...(await orig<any>()), neonDb: () => h.db.root }));
-import api from "../src/worker/api";
+import api from "../src/server/api";
 
 const LATE = new Date("2026-11-30T22:30:00Z");
 const OTHER = "00000000-0000-4000-8000-000000000002";
@@ -34,7 +33,7 @@ describe("the day it is where you live", () => {
   });
 
   it("is each person's own: one having said it moves nobody else's day, in the same Worker", async () => {
-    const [mine, theirs] = [() => neonStore(h.db.as(OWNER_ID)), () => neonStore(h.db.as(OTHER))];
+    const [mine, theirs] = [() => storeOf(h.db.as(OWNER_ID)), () => storeOf(h.db.as(OTHER))];
     expect(await mine().today()).toBe("2026-11-30");
     await mine().tell({ timeZone: "Europe/Athens" });
     expect([await mine().today(), await theirs().today()]).toEqual(["2026-12-01", "2026-11-30"]);
@@ -46,7 +45,7 @@ describe("the day it is where you live", () => {
   it("a saved answer that depends on the day is built again when you say where you live", async () => {
     const days: string[] = [];
     const store = () => {
-      const s = neonStore(h.db.as(OWNER_ID));
+      const s = storeOf(h.db.as(OWNER_ID));
       const summary = s.balances.summary;
       s.balances.summary = async (day, f) => (days.push(day!), summary(day, f));
       return s;

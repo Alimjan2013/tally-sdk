@@ -21,9 +21,9 @@ async function range(today: () => Promise<string>, from?: string, to?: string) {
  */
 ledgerRoutes.get("/ledger", async (c) => {
   const { from, to } = await range(st(c).today, c.req.query("from"), c.req.query("to"));
-  // This version of the books, as this version of the code reads them.
-  const [now] = await st(c).db.query<{ version: number }>("select version from ledger");
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode([c.env.id, now!.version, release, from, to].join("|")));
+  // This version of the books, as this version of the code reads them. Taken back to an earlier day, a ledger counts its versions again: the last decision tells those apart.
+  const [now] = await st(c).db.query<{ version: number; last: string | null }>("select version, (select id from judgments order by seq desc limit 1) as last from ledger");
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode([c.env.id, now!.version, now!.last, release, from, to].join("|")));
   const etag = `W/"${[...new Uint8Array(digest).slice(0, 12)].map((b) => b.toString(16).padStart(2, "0")).join("")}"`;
   // Kept by the app itself (it empties its copy on sign-out), not by the browser.
   c.header("ETag", etag);

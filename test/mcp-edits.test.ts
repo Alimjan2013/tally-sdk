@@ -1,17 +1,16 @@
-/** What an AI connected over MCP can change (src/worker/mcp/edits.ts): who may, what it does, and taking it back whole. */
+/** What an AI connected over MCP can change (src/server/mcp/edits.ts): who may, what it does, and taking it back whole. */
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey } from "jose";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { testDb } from "./helpers/pglite";
+import { storeOf, testDb } from "./helpers/db";
 import { line } from "./helpers/rows";
 
 const h = vi.hoisted(() => ({ db: null as any }));
 vi.mock("../src/core/db/client", async (orig) => ({ ...(await orig<any>()), neonDb: () => h.db.root }));
-vi.mock("../src/worker/migrate", async (orig) => ({ ...(await orig<any>()), ensureSchema: async () => {} }));
+vi.mock("../src/server/migrate", async (orig) => ({ ...(await orig<any>()), ensureSchema: async () => {} }));
 import { OWNER_ID } from "../src/core/db/client";
-import { neonStore } from "../src/core/db/neon-store";
 import { runStep } from "../src/core/pipeline";
 import { linkLogin, userForLogin } from "../src/core/users";
-import { createWorker } from "../src/worker/entry";
+import { createWorker } from "../src/server/entry";
 
 const { app } = createWorker();
 const ISSUER = "https://auth.test/neondb/auth";
@@ -52,7 +51,7 @@ const api = (method: string, path: string, body?: unknown) => app.request(`https
 const why = "The user said so";
 
 /** A new one for each look, as each request has: a store keeps what it read. */
-const now = () => neonStore(h.db.as(OWNER_ID));
+const now = () => storeOf(h.db.as(OWNER_ID));
 let ids: Map<string, string>;
 const id = (name: string) => ids.get(name)!;
 /** Every number and field the user sees, to compare before and after. */

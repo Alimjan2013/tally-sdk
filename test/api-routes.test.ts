@@ -1,12 +1,11 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { testDb } from "./helpers/pglite";
+import { storeOf, testDb } from "./helpers/db";
 import { line as row } from "./helpers/rows";
-import { neonStore } from "../src/core/db/neon-store";
 
 // The real database is an in-memory Postgres here, with every user (owner, demo, others) in it.
 const h = vi.hoisted(() => ({ db: null as any }));
 vi.mock("../src/core/db/client", async (orig) => ({ ...(await orig<any>()), neonDb: () => h.db.root }));
-import api from "../src/worker/api";
+import api from "../src/server/api";
 import { linkLogin, OWNER_ID } from "../src/core/users";
 
 const env = { DATABASE_URL: "postgres://x", API_TOKEN: "t", NEON_AUTH_URL: "https://auth.test" } as any;
@@ -109,7 +108,7 @@ describe("a receipt linked in the Inbox", () => {
       const answers = payments.map((p: any) => ({ id: p.id, kind: "Spend", category: /burger/.test(p.receipt ?? "") ? "Restaurants" : null, confidence: 0.97, reason: "-" }));
       return Response.json({ id: "x", object: "chat.completion", created: 1, model: "m", choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: JSON.stringify({ answers }) } }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } });
     });
-    const store = neonStore(h.db);
+    const store = storeOf(h.db);
     const day = new Date().toISOString().slice(0, 10);
     await store.import([row("cafe", day, -4, { name: "Cafe Corner", category: "Restaurants" }), row("host", day, -11.95, { name: "TRAVEL HOST OY", category: null, needsReview: true })]);
     const saved = await store.receipts.save({ date: day, items: [{ item: "Double beef burger", price: 11.95 }], store: "Burger Place", total: 11.95, docKind: "receipt" });
@@ -123,7 +122,7 @@ describe("a shop filed the same way twice", () => {
   it("brings a rule to ask about; a no is kept, and can be undone", async () => {
     h.db = await testDb();
     vi.stubGlobal("fetch", async () => Response.json(null));
-    const store = neonStore(h.db);
+    const store = storeOf(h.db);
     const day = new Date().toISOString().slice(0, 10);
     await store.import(["1", "2"].map((n) => row(`k${n}`, day, -4, { name: `CORNER KIOSK ${n}`, category: null, needsReview: true })));
     const [a, b] = await store.rows.list({ from: day, to: day });

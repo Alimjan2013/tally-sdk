@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { createTally, memoryStore } from "../src/index";
 import { write } from "../src/core/db/core";
-import { neonStore } from "../src/core/db/neon-store";
 import { addUser } from "../src/core/users";
 import { classify } from "./helpers/classify";
-import { testDb } from "./helpers/pglite";
+import { storeOf, testDb } from "./helpers/db";
 import { tellTally } from "./helpers/know";
 import type { RawRow } from "../src/core/types";
 
@@ -15,14 +14,14 @@ describe("what you told tally is data, not code", () => {
   it("a new user has no rules: every row asks, nothing is guessed", async () => {
     const db = await testDb();
     const bea = db.as((await addUser(db.root, "bea@x.test")).id);
-    const know = await neonStore(bea).know();
+    const know = await storeOf(bea).know();
     expect(know).toMatchObject({ rules: [], unpaired: [], categories: [], savings: [], accounts: [] });
     expect(classify(raw("Greengrocer", -5), know)).toMatchObject({ kind: "Spend", category: null, needsReview: true });
   });
 
   it("your rules and people decide, and a rule you add is used on the next import", async () => {
     const db = await testDb();
-    const store = neonStore(db);
+    const store = storeOf(db);
     // The test owner's rules are its data (test/helpers/pglite.ts); names come from the people you add.
     await write(db, [{ op: "putThing", thing: { type: "person", name: "Me", data: { relation: "me", aliases: ["Matti Meikalainen"] } } }]);
     const know = await store.know();
@@ -36,7 +35,7 @@ describe("what you told tally is data, not code", () => {
 
   it("\"Into savings\" picks the account from your savings words", async () => {
     const db = await testDb();
-    const store = neonStore(db);
+    const store = storeOf(db);
     await store.import([{ ...raw("To EUR Savings Vault", -20, { bankType: "Transfer" }), kind: "Move", category: null, share: 1, needsReview: true } as any]);
     const [t] = await store.rows.list({ from: "2026-11-01", to: "2026-11-30" });
     expect(await store.rows.update(t.id, { kind: "Move", to: "@savings" })).toMatchObject({ to: "Rainy Day" });
@@ -46,7 +45,7 @@ describe("what you told tally is data, not code", () => {
 describe("what a category is to you", () => {
   it("is set in your data, and one answer belongs to one category", async () => {
     const db = await testDb({ empty: true });
-    const store = neonStore(db);
+    const store = storeOf(db);
     await store.categories.save("Presents", { answer: "gift", apart: true });
     await store.categories.save("Gifts", { answer: "gift" });
     const tags = (await store.know()).tags!;
@@ -70,7 +69,7 @@ describe("renaming a category", () => {
 
   it("moves rows, rules and role to the new name; merging keeps the target's role; undo puts rows back", async () => {
     const db = await testDb({ empty: true });
-    const store = neonStore(db);
+    const store = storeOf(db);
     await store.categories.save("Gym", { everyday: true });
     await store.categories.save("Health", { apart: true });
     await write(db, [{ op: "putThing", thing: { type: "rule", key: "gym", name: "gym", data: { list: "category", order: 0, pattern: "gym", category: "Gym" } } }]);
@@ -102,7 +101,7 @@ describe("Settings › Rules", () => {
   it("lists every rule in words, turns one off and moves one", async () => {
     const db = await testDb({ empty: true });
     await tellTally(db, { me: ["Robin Example"] });
-    const store = neonStore(db);
+    const store = storeOf(db);
     const all = await store.rules.items();
     expect(new Set(all.map((r) => r.list))).toEqual(new Set(["row", "unpaired", "category", "savings"]));
     const broker = all.find((r) => r.list === "unpaired" && r.when.includes("broker"))!;

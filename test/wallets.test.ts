@@ -3,20 +3,18 @@ import { isAlipay, isWechat, parseAlipay, parseWechat, seemsForeignCard, walletP
 import { pdfWords } from "../src/core/parsers/cmb";
 import { bill } from "./cmb-card-bill";
 import { linkLogin, OWNER_ID } from "../src/core/users";
-import { ingest } from "../src/core/ingest";
-import { neonStore } from "../src/core/db/neon-store";
-import { dbStore } from "../src/core/db/core";
+import { ingest } from "../src/server/bank-rows";
 import { runStep } from "../src/core/pipeline";
 import { withWaiting } from "../src/core/start-account";
 import { viewOf } from "../src/core/view";
 import type { RawRow } from "../src/core/types";
 import { detectSource } from "../src/sources";
 import { tellTally } from "./helpers/know";
-import { testDb } from "./helpers/pglite";
+import { storeOf, testDb } from "./helpers/db";
 
 const h = vi.hoisted(() => ({ db: null as any }));
 vi.mock("../src/core/db/client", async (orig) => ({ ...(await orig<any>()), neonDb: () => h.db.root }));
-import api from "../src/worker/api";
+import api from "../src/server/api";
 
 // Bills laid out as Alipay and WeChat describe them, with made-up lines.
 const alipay = (lines: string[], from = "2026-01-01", to = "2026-03-31") =>
@@ -119,7 +117,7 @@ const say = async (given: Record<string, string | null> = {}, account = "China")
 };
 const planned = async (account = "China") => (await say({}, account), (await post("/accounts/start/preview", { account })).body.preview);
 /** A store that has read nothing yet: each request in the Worker starts like this. */
-const fresh = () => neonStore(h.db.as(OWNER_ID));
+const fresh = () => storeOf(h.db.as(OWNER_ID));
 const months = async () => {
   const { buildReport } = await import("../src/core/report");
   const store = fresh();
@@ -486,7 +484,7 @@ describe("bringing the account in", () => {
   });
 
   it("the notice about last month's bills comes once the account counts, and goes when the file is in", async () => {
-    const { billsNow } = await import("../src/worker/ingest");
+    const { billsNow } = await import("../src/server/ingest");
     const { listAlerts } = await import("../src/core/alerts");
     const open = async () => (await listAlerts(h.db.as(OWNER_ID))).filter((a) => a.kind === "bills_missing").map((a) => a.ref);
     const monthEnd = new Date(new Date().setUTCDate(0)).toISOString().slice(0, 10);

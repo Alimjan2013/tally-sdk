@@ -2,16 +2,15 @@ import { chatReply } from "./helpers/openai";
 import { dbStore as coreStore } from "../src/core/db/core";
 import { runStep } from "../src/core/pipeline";
 import { describe, expect, it } from "vitest";
-import { neonStore } from "../src/core/db/neon-store";
 import { demoReceipt, findCandidates, readReceipt, tidy, validateSave } from "../src/core/receipts";
 import { itemsSum, parseSharedBy, scaleTo, fxRate, shareFor } from "../src/core/steps/receipts";
 import type { Txn } from "../src/core/report";
 import type { LedgerRow } from "../src/core/types";
 import { txn as aTxn } from "./helpers/rows";
-import { testDb } from "./helpers/pglite";
+import { storeOf, testDb } from "./helpers/db";
 
 /** A tally store on an in-memory Postgres; `fetch` answers exchange-rate calls. */
-const dbStore = async (fetch: typeof globalThis.fetch = (async () => new Response("{}", { status: 500 })) as any) => neonStore(await testDb(), { fetch });
+const dbStore = async (fetch: typeof globalThis.fetch = (async () => new Response("{}", { status: 500 })) as any) => storeOf(await testDb(), { fetch });
 const bankRow = (importId: string, date: string, amountHome: number, extra: Partial<LedgerRow> = {}): LedgerRow => ({
   importId, account: "Everyday", date, name: "Greengrocer", amount: amountHome, currency: "EUR", amountHome, fee: 0, bankType: "Card Payment", kind: "Spend", category: null, share: 1, needsReview: false, ...extra,
 });

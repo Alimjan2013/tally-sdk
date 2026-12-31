@@ -1,12 +1,12 @@
 /** An app that runs its own accounts (createWorker({ signIn })): what the SDK asks of it, and what stays the SDK's own work. */
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { testDb } from "./helpers/pglite";
+import { testDb } from "./helpers/db";
 
 const h = vi.hoisted(() => ({ db: null as any }));
 vi.mock("../src/core/db/client", async (orig) => ({ ...(await orig<any>()), neonDb: () => h.db.root }));
-vi.mock("../src/worker/migrate", async (orig) => ({ ...(await orig<any>()), ensureSchema: async () => {} }));
+vi.mock("../src/server/migrate", async (orig) => ({ ...(await orig<any>()), ensureSchema: async () => {} }));
 import { AuthUnavailable, type SignIn } from "../src/auth";
-import { createWorker } from "../src/worker/entry";
+import { createWorker } from "../src/server/entry";
 
 const LEDGER = { ann: "11111111-1111-4111-8111-111111111111", bob: "22222222-2222-4222-8222-222222222222" } as Record<string, string>;
 const MCP_URL = "https://tally.test/mcp";

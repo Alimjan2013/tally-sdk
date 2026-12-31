@@ -1,8 +1,7 @@
+import type { LedgerStore } from "../src/sqlite/ledger";
 import { beforeEach, describe, expect, it } from "vitest";
-import { dbStore } from "../src/core/db/core";
 import { runStep } from "../src/core/pipeline";
-import { neonStore } from "../src/core/db/neon-store";
-import { testDb } from "./helpers/pglite";
+import { storeOf, testDb } from "./helpers/db";
 import { HOUSE_ANSWERS } from "./helpers/household";
 import { line as row } from "./helpers/rows";
 
@@ -10,9 +9,9 @@ import { line as row } from "./helpers/rows";
 /** No network: exchange rates are never needed in these tests (all EUR). */
 const noFetch = (async () => new Response("{}", { status: 500 })) as unknown as typeof fetch;
 
-let store: ReturnType<typeof neonStore>;
+let store: LedgerStore;
 beforeEach(async () => {
-  store = neonStore(await testDb(), { fetch: noFetch });
+  store = storeOf(await testDb(), { fetch: noFetch });
 });
 
 describe("neon store: ledger", () => {
@@ -46,12 +45,12 @@ describe("neon store: transfers", () => {
       row("out", "2026-11-02", -800, { account: "Business", kind: "Move", category: "Transfers", name: "To joint" }),
       row("in", "2026-11-03", 800, { account: "Our Home", kind: "Move", category: "Transfers", name: "From Business", share: 0.5 }),
     ]);
-    const res = await runStep(dbStore(store.db), "transfers", { from: "2026-11-01" });
+    const res = await runStep(storeOf(store.db).store, "transfers", { from: "2026-11-01" });
     expect(res.linkedPairs).toBe(1);
     const list = await store.rows.list({ from: "2026-11-01", to: "2026-11-30" });
     expect(list.every((t) => t.matched)).toBe(true);
     // Already linked rows are left alone the next time.
-    expect((await runStep(dbStore(store.db), "transfers", { from: "2026-11-01" })).alreadyLinked).toBe(2);
+    expect((await runStep(storeOf(store.db).store, "transfers", { from: "2026-11-01" })).alreadyLinked).toBe(2);
   });
 });
 
@@ -140,9 +139,9 @@ describe("neon store: receipts", () => {
 
   it("keeps a receipt waiting and links it after the bank import", async () => {
     const saved = await store.receipts.save({ date: "2026-11-10", ledgerRow: null, items, replace: false, store: "Lidl", total: 4, note: "Groceries" });
-    expect((await runStep(dbStore(store.db), "receipts", { fetch: store.fetch })).waitingIds).toEqual([saved.receiptId]);
+    expect((await runStep(storeOf(store.db).store, "receipts", { fetch: store.fetch })).waitingIds).toEqual([saved.receiptId]);
     await store.import([row("p", "2026-11-11", -4), row("other", "2026-11-11", -9)]);
-    const res = await runStep(dbStore(store.db), "receipts", { fetch: store.fetch });
+    const res = await runStep(storeOf(store.db).store, "receipts", { fetch: store.fetch });
     expect(res.linked).toHaveLength(1);
     const t = (await store.rows.list({ from: "2026-11-01", to: "2026-11-30" })).find((x) => x.amountHome === -4)!;
     expect(t.receiptItems).toBe(2);

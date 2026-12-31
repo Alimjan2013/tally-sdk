@@ -1,9 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { neonStore } from "../src/core/db/neon-store";
 import { addCost, addPayment, linkRow, loadGroup, startGroup, setMember, deleteCost, updateCost } from "../src/core/db/groups";
 import { myAmount } from "../src/core/report";
 import type { Person } from "../src/core/people";
-import { testDb } from "./helpers/pglite";
+import { storeOf, testDb } from "./helpers/db";
 
 const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
 
@@ -17,18 +16,18 @@ describe("shared events in the owner's ledger (groups step)", () => {
   let n = 0;
   const bank = async (date: string, amount: number, name: string, extra: Record<string, unknown> = {}) => {
     const importId = `g${++n}`;
-    await neonStore(db).import([{ importId, date, name, amount, currency: "EUR", amountHome: amount, fee: 0, bankType: "", account: "Everyday", kind: amount < 0 ? "Spend" : null, category: amount < 0 ? "Travel" : null, share: 1, needsReview: amount > 0, ...extra } as any]);
+    await storeOf(db).import([{ importId, date, name, amount, currency: "EUR", amountHome: amount, fee: 0, bankType: "", account: "Everyday", kind: amount < 0 ? "Spend" : null, category: amount < 0 ? "Travel" : null, share: 1, needsReview: amount > 0, ...extra } as any]);
     return (await db.query("select id::text from facts where external_id = $1", [importId]))[0].id as string;
   };
-  const rows = () => neonStore(db).rows.list({ from: "0001-01-01", to: "9999-12-31" });
+  const rows = () => storeOf(db).rows.list({ from: "0001-01-01", to: "9999-12-31" });
   const row = async (id: string) => (await rows()).find((r) => r.id === id)!;
-  const run = () => neonStore(db).step("groups");
+  const run = () => storeOf(db).step("groups");
   const equal = () => ({ by: "weights" as const, weights: { [me]: 1, [bea]: 1, [cal]: 1 } });
 
   beforeEach(async () => {
     db = await testDb();
-    event = (await neonStore(db).trips.create({ name: "Cabin", start: day(-10), end: day(-5) })).id;
-    beaP = await neonStore(db).people.create({ name: "Bea", aliases: ["Beatrice Stone"] });
+    event = (await storeOf(db).trips.create({ name: "Cabin", start: day(-10), end: day(-5) })).id;
+    beaP = await storeOf(db).people.create({ name: "Bea", aliases: ["Beatrice Stone"] });
     await startGroup(db, event, "Me", 3);
     const g = await loadGroup(db, event);
     [me, bea, cal] = g.members.map((m) => m.id);
@@ -54,7 +53,7 @@ describe("shared events in the owner's ledger (groups step)", () => {
     await bank(day(-9), -300, "Cabin Rentals");
     await addCost(db, event, { title: "Cabin", cents: 30000, paidBy: me, split: equal(), date: day(-10) }, me);
     // Bea also owes you something personal: the event's money must not go there.
-    await neonStore(db).debts.add(beaP.id, 50, "Concert");
+    await storeOf(db).debts.add(beaP.id, 50, "Concert");
     const wrong = await bank(day(-3), 99, "BEATRICE STONE");
     const back = await bank(day(-2), 100, "BEATRICE STONE");
     await run();
@@ -64,32 +63,32 @@ describe("shared events in the owner's ledger (groups step)", () => {
     expect(g.payments).toMatchObject([{ from: bea, to: me, cents: 10000, factId: back }]);
     expect(g.balances.find((b) => b.member === bea)!.net).toBe(0);
     // Settle-up leaves the event's row alone; Bea still owes the concert.
-    await neonStore(db).step("settle");
-    expect((await neonStore(db).debts.list()).filter((d) => d.personId === beaP.id).reduce((s, d) => s + d.amount, 0)).toBe(50);
+    await storeOf(db).step("settle");
+    expect((await storeOf(db).debts.list()).filter((d) => d.personId === beaP.id).reduce((s, d) => s + d.amount, 0)).toBe(50);
   });
 
   it("money from someone who owes you both ways is asked about, unless it is exactly one of the two", async () => {
     await bank(day(-9), -300, "Cabin Rentals");
     await addCost(db, event, { title: "Cabin", cents: 30000, paidBy: me, split: equal(), date: day(-10) }, me);
-    await neonStore(db).debts.add(beaP.id, 2000, "Deposit");
+    await storeOf(db).debts.add(beaP.id, 2000, "Deposit");
     const rounded = await bank(day(-1), 99.5, "BEATRICE STONE", { kind: "Spend", needsReview: true });
     await run();
-    await neonStore(db).step("settle");
+    await storeOf(db).step("settle");
     expect(await row(rounded)).toMatchObject({ needsReview: true });
     expect((await row(rounded)).kind).not.toBe("Move");
-    expect((await neonStore(db).debts.list()).reduce((s, d) => s + d.amount, 0)).toBe(2000);
+    expect((await storeOf(db).debts.list()).reduce((s, d) => s + d.amount, 0)).toBe(2000);
     // You say it was the deposit: it stays that way.
-    await neonStore(db).debts.assign(rounded, beaP.id);
+    await storeOf(db).debts.assign(rounded, beaP.id);
     await run();
     expect(await row(rounded)).toMatchObject({ kind: "Move", to: "person", needsReview: false });
-    expect((await neonStore(db).debts.list()).reduce((s, d) => s + d.amount, 0)).toBe(1900.5);
+    expect((await storeOf(db).debts.list()).reduce((s, d) => s + d.amount, 0)).toBe(1900.5);
   });
 
   it("money from before the event is not asked about", async () => {
     const old = await bank(day(-90), 40, "BEATRICE STONE", { kind: "Spend", needsReview: false });
     await addCost(db, event, { title: "Cabin", cents: 30000, paidBy: me, split: equal(), date: day(-10) }, me);
     await bank(day(-9), -300, "Cabin Rentals");
-    await neonStore(db).debts.add(beaP.id, 2000, "Deposit");
+    await storeOf(db).debts.add(beaP.id, 2000, "Deposit");
     await run();
     expect(await row(old)).toMatchObject({ needsReview: false });
   });
@@ -97,10 +96,10 @@ describe("shared events in the owner's ledger (groups step)", () => {
   it("an amount that is both the event's and a personal debt is asked about too", async () => {
     await bank(day(-9), -300, "Cabin Rentals");
     await addCost(db, event, { title: "Cabin", cents: 30000, paidBy: me, split: equal(), date: day(-10) }, me);
-    await neonStore(db).debts.add(beaP.id, 100, "Concert");
+    await storeOf(db).debts.add(beaP.id, 100, "Concert");
     const back = await bank(day(-1), 100, "BEATRICE STONE", { kind: "Spend", needsReview: true });
     await run();
-    await neonStore(db).step("settle");
+    await storeOf(db).step("settle");
     expect(await row(back)).toMatchObject({ needsReview: true });
     expect((await loadGroup(db, event)).payments).toHaveLength(0);
   });
@@ -128,8 +127,8 @@ describe("shared events in the owner's ledger (groups step)", () => {
     const hotel = await bank(day(-9), -300, "Cabin Rentals");
     await addCost(db, event, { title: "Cabin", cents: 30000, paidBy: me, split: equal(), date: day(-10) }, me);
     await run();
-    await expect(neonStore(db).debts.split(hotel, { people: [{ personId: beaP.id, weight: 1 }], myWeight: 1 })).rejects.toThrow("part of a shared event");
-    await expect(neonStore(db).debts.assign(hotel, beaP.id)).rejects.toThrow("part of a shared event");
+    await expect(storeOf(db).debts.split(hotel, { people: [{ personId: beaP.id, weight: 1 }], myWeight: 1 })).rejects.toThrow("part of a shared event");
+    await expect(storeOf(db).debts.assign(hotel, beaP.id)).rejects.toThrow("part of a shared event");
   });
 
   it("a claim waits for its bank row: Cal says he paid you", async () => {
@@ -157,7 +156,7 @@ describe("shared events in the owner's ledger (groups step)", () => {
 
   it("a row split with people row by row stays out of the event", async () => {
     const hotel = await bank(day(-9), -300, "Cabin Rentals");
-    await neonStore(db).debts.split(hotel, { people: [{ personId: beaP.id, weight: 1 }], myWeight: 1 });
+    await storeOf(db).debts.split(hotel, { people: [{ personId: beaP.id, weight: 1 }], myWeight: 1 });
     await addCost(db, event, { title: "Cabin", cents: 30000, paidBy: me, split: equal(), date: day(-10) }, me);
     await run();
     expect((await loadGroup(db, event)).costs[0].waiting).toBe(true);
@@ -180,7 +179,7 @@ describe("shared events in the owner's ledger (groups step)", () => {
     await linkRow(db, event, "cost", cost, { id: hotel, cents: 30000 });
     await run();
     await new Promise((r) => setTimeout(r, 5));
-    await neonStore(db).rows.update(hotel, { share: 0.5 } as any);
+    await storeOf(db).rows.update(hotel, { share: 0.5 } as any);
     await run();
     expect((await row(hotel)).share).toBe(0.5);
   });

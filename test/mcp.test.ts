@@ -1,16 +1,16 @@
-/** What an AI connected over MCP can reach (src/worker/mcp): whose data, with which token, and what is left out. */
+/** What an AI connected over MCP can reach (src/server/mcp): whose data, with which token, and what is left out. */
+import type { LedgerStore } from "../src/sqlite/ledger";
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey } from "jose";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { testDb } from "./helpers/pglite";
+import { storeOf, testDb } from "./helpers/db";
 import { line } from "./helpers/rows";
 
 const h = vi.hoisted(() => ({ db: null as any }));
 vi.mock("../src/core/db/client", async (orig) => ({ ...(await orig<any>()), neonDb: () => h.db.root }));
-vi.mock("../src/worker/migrate", async (orig) => ({ ...(await orig<any>()), ensureSchema: async () => {} }));
+vi.mock("../src/server/migrate", async (orig) => ({ ...(await orig<any>()), ensureSchema: async () => {} }));
 import { OWNER_ID } from "../src/core/db/client";
-import { neonStore } from "../src/core/db/neon-store";
 import { linkLogin, userForLogin } from "../src/core/users";
-import { createWorker } from "../src/worker/entry";
+import { createWorker } from "../src/server/entry";
 
 const { app } = createWorker();
 const ISSUER = "https://auth.test/neondb/auth";
@@ -43,14 +43,14 @@ const ask = async (name: string, args: Record<string, unknown> = {}, token = "t"
   return r.isError ? { error: r.content[0].text } : JSON.parse(r.content[0].text);
 };
 
-let store: ReturnType<typeof neonStore>;
+let store: LedgerStore;
 let ids: Map<string, string>;
 beforeEach(async () => {
   h.db = await testDb();
   await linkLogin(h.db.root, "auth-owner", OWNER_ID);
   await userForLogin(h.db.root, { id: "auth-bea", email: "bea@x.test" });
   vi.stubGlobal("fetch", async (url: string | URL | Request) => (String(url instanceof Request ? url.url : url) === `${ISSUER}/.well-known/jwks.json` ? Response.json(jwks) : new Response("{}", { status: 500 })));
-  store = neonStore(h.db);
+  store = storeOf(h.db);
   await store.import([
     line("a", "2026-10-05", -40, { name: "Corner Foods", category: "Groceries" }),
     line("b", "2026-11-05", -90, { name: "Corner Foods", category: "Groceries" }),

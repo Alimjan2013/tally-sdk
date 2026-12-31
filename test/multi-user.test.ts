@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { testDb } from "./helpers/pglite";
+import { storeOf, testDb } from "./helpers/db";
 import { DEMO_ID, OWNER_ID, type Db } from "../src/core/db/client";
-import { neonStore } from "../src/core/db/neon-store";
 import { countedFetch } from "../src/core/db/ai-calls";
 import { addUser, findUser, prepareDemo, userForLogin } from "../src/core/users";
 
@@ -28,11 +27,11 @@ describe("every data table belongs to a user", () => {
   it("a user can't see, change or delete another user's rows, even with no where clause", async () => {
     const db = await testDb();
     const bea = (await addUser(db.root, "bea@x.test")).id;
-    const owner = neonStore(db);
+    const owner = storeOf(db);
     await owner.import([{ importId: "same-id", account: "Everyday", date: "2026-11-01", name: "K-Market", amount: -10, currency: "EUR", amountHome: -10, fee: 0, bankType: "Card", kind: "Spend", category: "Groceries", share: 1, needsReview: false } as any]);
     const beaDb = db.as(bea);
     // The same bank row id can exist once per user.
-    await neonStore(beaDb).import([{ importId: "same-id", account: "Everyday", date: "2026-11-02", name: "Lidl", amount: -20, currency: "EUR", amountHome: -20, fee: 0, bankType: "Card", kind: "Spend", category: "Groceries", share: 1, needsReview: false } as any]);
+    await storeOf(beaDb).import([{ importId: "same-id", account: "Everyday", date: "2026-11-02", name: "Lidl", amount: -20, currency: "EUR", amountHome: -20, fee: 0, bankType: "Card", kind: "Spend", category: "Groceries", share: 1, needsReview: false } as any]);
     const names = (d: typeof db | typeof beaDb) => d.query("select data ->> 'bankText' as name from facts where type = 'bank'").then((r) => r.map((x) => x.name));
     expect(await names(beaDb)).toEqual(["Lidl"]);
     expect(await names(db)).toEqual(["K-Market"]);

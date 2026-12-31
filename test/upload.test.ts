@@ -1,16 +1,15 @@
-/** The link an AI gives its user to upload a bill (src/worker/routes/upload.ts): what it can do, what it can't, and taking the import back. */
+/** The link an AI gives its user to upload a bill (src/server/routes/upload.ts): what it can do, what it can't, and taking the import back. */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { testDb } from "./helpers/pglite";
+import { storeOf, testDb } from "./helpers/db";
 import { line } from "./helpers/rows";
 
 const h = vi.hoisted(() => ({ db: null as any }));
 vi.mock("../src/core/db/client", async (orig) => ({ ...(await orig<any>()), neonDb: () => h.db.root }));
-vi.mock("../src/worker/migrate", async (orig) => ({ ...(await orig<any>()), ensureSchema: async () => {} }));
-import { createUpload } from "../src/core/db/uploads";
+vi.mock("../src/server/migrate", async (orig) => ({ ...(await orig<any>()), ensureSchema: async () => {} }));
+import { createUpload } from "../src/sqlite/uploads";
 import { OWNER_ID } from "../src/core/db/client";
-import { neonStore } from "../src/core/db/neon-store";
 import { userForLogin } from "../src/core/users";
-import { createWorker } from "../src/worker/entry";
+import { createWorker } from "../src/server/entry";
 
 const { app } = createWorker();
 const PAGE = "https://tally.test/u";
@@ -28,7 +27,7 @@ const up = async (token: string, method: string, path = "", body?: unknown) => {
   return { status: res.status, body: (await res.json()) as any };
 };
 const api = (method: string, path: string, body?: unknown) => app.request(`https://tally.test/api${path}`, { method, headers: { authorization: "Bearer t", "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) }, env);
-const now = () => neonStore(h.db.as(OWNER_ID));
+const now = () => storeOf(h.db.as(OWNER_ID));
 const books = async () => ({
   rows: (await now().rows.list()).map((r) => ({ ...r, counted: undefined })),
   months: (await now().report()).months,
@@ -145,7 +144,7 @@ describe("a link in the wrong hands", () => {
     expect(JSON.stringify(await h.db.root.query("select * from upload_links"))).not.toContain(token);
     const bea = await userForLogin(h.db.root, { id: "auth-bea", email: "bea@x.test" });
     await up(token, "POST", "/statement", { ...file, bank: "revolut" });
-    expect((await neonStore(h.db.as(bea)).rows.list()).length).toBe(0);
+    expect((await storeOf(h.db.as(bea)).rows.list()).length).toBe(0);
     expect(await h.db.as(bea).query("select * from upload_links")).toEqual([]);
   });
 });

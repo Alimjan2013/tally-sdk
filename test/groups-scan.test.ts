@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { testDb } from "./helpers/pglite";
+import { testDb } from "./helpers/db";
 
 const h = vi.hoisted(() => ({ db: null as any, read: { store: "Corner Market", date: "2026-12-10", currency: "EUR", total: 7.20, items: [{ item: "oranges", original: "LARANJA", price: 3.2, discount: false, subCategory: "Fruit & veg" }, { item: "olive bread", original: "YOG", price: 4, discount: false, subCategory: "Dairy" }] } as any, calls: 0 }));
 vi.mock("../src/core/db/client", async (orig) => ({ ...(await orig<any>()), neonDb: () => h.db.root }));
@@ -8,8 +8,8 @@ vi.mock("../src/core/receipts", async (orig) => ({ ...(await orig<any>()), readR
     return h.calls++, h.read;
   },
 }));
-import api from "../src/worker/api";
-import { shareRoutes } from "../src/worker/routes/share";
+import api from "../src/server/api";
+import { shareRoutes } from "../src/server/routes/share";
 
 const env = { DATABASE_URL: "postgres://x", API_TOKEN: "t", AI_API_KEY: "k" } as any;
 const owner = (method = "GET", body?: unknown) => ({ method, headers: { Authorization: "Bearer t", "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });

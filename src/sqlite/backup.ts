@@ -81,6 +81,11 @@ export async function loadBackup(db: Db, schema: Schema, text: string, o: { repl
 
 const folder = (id: string) => `backups/${id}/`;
 
+/** The copies of one ledger or event, newest first. */
+export async function listBackups(files: Files, id: string): Promise<{ key: string; day: string; size: number }[]> {
+  return (await files.list(folder(id))).map((f) => ({ key: f.key, day: f.key.slice(folder(id).length, -".ndjson".length), size: f.size })).sort((a, b) => b.day.localeCompare(a.day));
+}
+
 /**
  * Saves today's copy as backups/<id>/<day>.ndjson and clears old ones: every day of the last five weeks stays, and before
  * that the first of each month. Null when there is nothing to save.

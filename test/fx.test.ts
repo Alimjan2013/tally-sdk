@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { neonStore } from "../src/core/db/neon-store";
-import { ingest } from "../src/core/ingest";
+import { ingest } from "../src/server/bank-rows";
 import { parseWise } from "../src/core/parsers/wise";
 import { foreignValues } from "../src/core/fx";
 import type { Fact } from "../src/core/project";
@@ -9,13 +8,13 @@ import { createTally, memoryStore } from "../src";
 import { SUMMER_HOUSE } from "./helpers/household";
 import { tellTally } from "./helpers/know";
 import type { RawRow } from "../src/core/types";
-import { testDb } from "./helpers/pglite";
+import { storeOf, testDb } from "./helpers/db";
 
 const noFetch = (async () => new Response("{}", { status: 500 })) as unknown as typeof fetch;
 const newStore = async (me = "Robin Example") => {
   const db = await testDb({ empty: true });
   await tellTally(db, { me: [me] });
-  return neonStore(db, { fetch: noFetch });
+  return storeOf(db, { fetch: noFetch });
 };
 // Lines as the bank sync (Enable Banking) gives them for Wise: types only IN/OUT, the counterparty as the name.
 const eb = (id: string, name: string, amount: number, currency = "EUR", date = "2026-12-04", notes?: string): RawRow =>

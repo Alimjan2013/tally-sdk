@@ -1,6 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { dbStore } from "../src/core/db/core";
-import { neonStore } from "../src/core/db/neon-store";
 import { aiAsker } from "../src/core/engine/engine";
 import { runStep } from "../src/core/pipeline";
 import { buildReport, findRecurring, merchantKey, paidToPerson, type Txn } from "../src/core/report";
@@ -8,7 +6,7 @@ import { summarizeSubscriptions } from "../src/core/subscriptions";
 import type { LedgerRow } from "../src/core/types";
 import { DEMO_ACCOUNTS } from "../src/core/demo";
 import { chatReply } from "./helpers/openai";
-import { testDb } from "./helpers/pglite";
+import { storeOf, testDb } from "./helpers/db";
 
 const txn = (id: string, date: string, amountHome: number, name: string, extra: Partial<Txn> = {}): Txn => ({
   id, date, name, account: "Main", amountHome, kind: "Spend", category: "Groceries", share: 1, needsReview: false, notes: "", matched: false, receiptItems: 0, ...extra,
@@ -105,7 +103,7 @@ describe("a subscription whose bank text gained a word", () => {
 describe("renaming a category", () => {
   it("renames a fixed cost that wasn't charged lately", async () => {
     const db = await testDb();
-    const store = neonStore(db, {} as any);
+    const store = storeOf(db, {} as any);
     await store.import([line("f", "2026-09-01", -22, "Fonia", { category: "Phone" })]);
     await db.query(`insert into things (type, key, name, data) values ('merchant', 'fonia', 'Fonia', '{"recurring": {"amount": 22, "amountSeen": 22, "status": "active", "category": "Phone"}}')`);
     await store.categories.rename("Phone", "Bills");
@@ -115,7 +113,7 @@ describe("renaming a category", () => {
 
 describe("filing on its own", () => {
   const setup = async () => {
-    const store = neonStore(await testDb(), { fetch: (async () => new Response("{}", { status: 500 })) as any });
+    const store = storeOf(await testDb(), { fetch: (async () => new Response("{}", { status: 500 })) as any });
     const asked: any[] = [];
     let category = "Groceries";
     const f = (async (_u: string, init: any) => {
@@ -124,7 +122,7 @@ describe("filing on its own", () => {
       return chatReply(JSON.stringify({ answers: payments.map((p: any) => ({ id: p.id, kind: "Spend", category: p.receipt ? "Shopping" : category, confidence: 0.95, reason: "x" })) }));
     }) as unknown as typeof fetch;
     const today = "2026-12-10";
-    const run = () => runStep(dbStore(store.db), "model", { ask: aiAsker({ apiKey: "k", model: "m", fetch: f }), today });
+    const run = () => runStep(storeOf(store.db).store, "model", { ask: aiAsker({ apiKey: "k", model: "m", fetch: f }), today });
     // The categories the model may pick from are the ones already in use.
     await store.import(["Groceries", "Shopping", "Household"].map((c, i) => line(`seed${i}`, "2026-08-01", -1, `Seed ${"ABC"[i]}`, { category: c })));
     const rows = () => store.rows.list({ from: "2026-09-01", to: today });
@@ -182,10 +180,10 @@ describe("a rule saved under an older merchant key", () => {
   it("still files its merchant", async () => {
     const db = await testDb();
     await db.query(`insert into judgments (subject_type, subject_id, field, value, by) values ('merchant', 'to ruska', 'rule', '{"id": "r1", "kind": "Spend", "category": "Housing", "share": null}', 'you')`);
-    const store = neonStore(db, {} as any);
+    const store = storeOf(db, {} as any);
     const { kind: _k, category: _c, share: _s, needsReview: _n, ...raw } = line("a", "2026-09-01", -900, "To Ruska Oy");
     await store.import([raw]);
-    expect(await runStep(dbStore(db), "rules")).toMatchObject({ decided: 1 });
+    expect(await runStep(storeOf(db).store, "rules")).toMatchObject({ decided: 1 });
     expect((await store.rows.list({ from: "2026-09-01", to: "2026-09-30" }))[0]).toMatchObject({ category: "Housing", needsReview: false });
   });
 });

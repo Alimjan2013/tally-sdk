@@ -7,7 +7,7 @@ import { homeCurrency } from "../core/currency";
 import { GroupError, type EventInfo } from "../core/shared-event";
 import type { GroupsIO } from "../core/store";
 import { thingsOf, viewOf } from "../core/view";
-import { json, marks, parsed, type Db } from "../sqlite/db";
+import { json, type Db } from "../sqlite/db";
 import type { EventStore } from "../sqlite/event";
 import type { LedgerStore } from "../sqlite/ledger";
 import type { Host, Remote } from "./platform";

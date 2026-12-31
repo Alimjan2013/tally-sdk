@@ -30,7 +30,7 @@ uploadRoutes.use("*", async (c, next) => {
 });
 
 /** What a step of the import changed is kept, so that undoing takes it along. */
-async function kept<T>(ctx: LedgerCtx, link: UploadLink, work: () => Promise<T>): Promise<T> {
+async function kept<T>({ store }: LedgerCtx, link: UploadLink, work: () => Promise<T>): Promise<T> {
   const before = await store.store.load();
   try {
     return await work();

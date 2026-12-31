@@ -7,16 +7,15 @@ import { defaultsFor, listConnections, readState, removeConnection, saveSession,
 import { withoutCsvDuplicates } from "../src/core/dedupe";
 import { classify } from "./helpers/classify";
 import { load, write } from "../src/core/db/core";
-import { neonStore } from "../src/core/db/neon-store";
 import type { LedgerRow } from "../src/core/types";
 import { knowFor } from "./helpers/know";
-import { testDb as emptyDb } from "./helpers/pglite";
+import { testDb as emptyDb } from "./helpers/db";
 
 /** An account for each bank these tests connect. A bank account is matched to yours by the bank's name. */
 const ACCOUNTS = ["Northbank", "Harbour", "Wise", "Revolut"].map((name) => acc({ name, ledger: true, balance: true, source: "statement", ledgerTarget: true, balanceTarget: true }));
 const testDb = async () => {
   const db = await emptyDb({ empty: true });
-  for (const a of ACCOUNTS) await neonStore(db).accounts.save(a);
+  for (const a of ACCOUNTS) await storeOf(db).accounts.save(a);
   return db;
 };
 
@@ -105,7 +104,7 @@ describe("bank rows", () => {
   });
 
   it("a statement in another currency comes in beside what the sync brought", async () => {
-    const store = neonStore(await testDb());
+    const store = storeOf(await testDb());
     const line = (importId: string, currency: string, date: string) => ({ importId, account: "Wise", date, name: "x", amount: -100, currency, amountHome: currency === "EUR" ? -100 : -13.4, fee: 0, bankType: "CARD" }) as any;
     await store.import([line("eb|Wise|1.CARD-1", "EUR", "2026-11-10")]);
     expect(await store.import([line("wise|DKK|CARD-2|DEBIT", "DKK", "2026-11-12")])).toMatchObject({ created: 1, skipped: 0 });
@@ -113,7 +112,7 @@ describe("bank rows", () => {
 
   it("a statement uploaded after the bank sync leaves out what the sync brought (by reference, else amount and day)", async () => {
     const db = await testDb();
-    const store = neonStore(db);
+    const store = storeOf(db);
     const eb = (id: string, amount: number, currency = "DKK") => ({ importId: `eb|Wise|22222222.${id}`, account: "Wise", date: "2026-12-06", name: "x", amount, currency, amountHome: null, fee: 0, bankType: "OUT" }) as any;
     await store.import([eb("TRANSFER-1000000004", -1465), eb("FEE-TRANSFER-1000000004", -15)]);
     const csvRow = (importId: string, amount: number, date = "2026-12-06") => ({ importId, account: "Wise", date, name: "Sent money to Robin", amount, currency: "DKK", amountHome: null, fee: 15, bankType: "TRANSFER" }) as any;
@@ -124,7 +123,7 @@ describe("bank rows", () => {
 
   it("a Revolut line exported again with its text changed is the same line", async () => {
     const db = await testDb();
-    const store = neonStore(db);
+    const store = storeOf(db);
     const row = (desc: string, started = "2026-08-12 10:00:00") => ({ importId: `revolut|Revolut Joint|Current|${started}|-14.20|${desc}`, account: "Revolut Joint", date: "2026-08-13", name: desc, amount: -14.20, currency: "EUR", amountHome: -14.20, fee: 0, bankType: "Card Payment" }) as any;
     await store.import([row("Vfi Shop Oy Corner Market Lo")]);
     const again = [row("Shop Oy Corner Market Lo"), row("Shop Oy Corner Market Lo", "2026-08-12 18:00:00")];
@@ -154,7 +153,7 @@ describe("state", () => {
 describe("syncBanks", () => {
   it("imports new Northbank rows once, skips ones a CSV already had, sums Harbour balances", async () => {
     const db = await testDb();
-    await neonStore(db).import([csv("file|2026-11-20|-12.50|Corner Foods", "Northbank", "2026-11-20", "Corner Foods", -12.5)]);
+    await storeOf(db).import([csv("file|2026-11-20|-12.50|Corner Foods", "Northbank", "2026-11-20", "Corner Foods", -12.5)]);
     await saveSession(db, { session_id: "s1", aspsp: { name: "Northbank", country: "SE" }, accounts: [{ uid: "u1", account_id: { iban: "XX001" }, name: "Current", currency: "EUR" }] }, null);
     await setAccountTargets(db, "u1", "Northbank", "Northbank"); // rows are imported once you switch them on
     await saveSession(db, { session_id: "s2", aspsp: { name: "Harbour Bank", country: "SE" }, accounts: [{ uid: "d1", currency: "EUR" }, { uid: "d2", currency: "EUR" }] }, null);
@@ -244,7 +243,7 @@ describe("syncBanks", () => {
   it("brings a pocket in as that pocket: top-ups are your spending, its card spending isn't", async () => {
     const db = await testDb();
     // The CSV already had the pocket's 22 Nov payment, and a same-amount Main payment a day later.
-    await neonStore(db).import([
+    await storeOf(db).import([
       csv("revolut|Kitty|hall", "Revolut", "2026-11-22", "Sports Hall", -20.00, { share: 0, notes: "Revolut Kitty · Paid from the club's kitty" }),
       csv("revolut|Current|hall", "Revolut", "2026-11-23", "Sports Hall", -20.00),
     ]);

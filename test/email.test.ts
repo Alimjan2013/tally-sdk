@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildReply, htmlToText, isForwardingConfirmation, parseEmail, replyReferences, senderAllowed } from "../src/core/email";
 import { readReceipt } from "../src/core/receipts";
-import { createWorker, sharedByFromSubject } from "../src/worker/entry";
+import { createWorker, sharedByFromSubject } from "../src/server/entry";
 
 const handleEmail = createWorker().receiveEmail;
 

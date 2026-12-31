@@ -9,10 +9,9 @@
  * Fields are compared with what Notion shows, so an unchanged row costs no write.
  * Writes stop at `maxWrites` (Worker subrequest limit); the next run carries on.
  */
-import type { Db } from "../../core/db/client";
-import { Changed, type Change, type Version } from "../../core/store";
+import { Changed, type Change, type Store, type Version } from "../../core/store";
 import type { Core } from "../../core/project";
-import { load, write as writeCore, type Loaded } from "../../core/db/core";
+import { viewOf, type Loaded } from "../../core/view";
 
 const API = "https://api.notion.com/v1";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -133,7 +132,7 @@ const pageShare = (pg: any) => (typeof pg.properties["Share"]?.number === "numbe
 /**
  * `changedData`: where a row's Notion page id is kept, in its fact's or thing's data (a mirror detail, not a
  * judgment). The changed data is kept here since the core was read, so the next id saved on the same fact or thing
- * keeps this one. The loaded core itself is never changed: it can be shared with other requests (core/db/core.ts).
+ * keeps this one. The loaded core itself is never changed: it can be shared with other requests (sqlite/store.ts).
  */
 function tables(env: MirrorEnv, changedData: Map<string, Record<string, any>>): Table[] {
   const txnFields: Field[] = [
@@ -308,7 +307,7 @@ export interface TableResult {
   errors: string[];
 }
 
-export async function mirrorToNotion(env: MirrorEnv, db: Db, opts: MirrorOptions = {}) {
+export async function mirrorToNotion(env: MirrorEnv, store: Store, opts: MirrorOptions = {}) {
   const dryRun = !!opts.dryRun;
   const maxWrites = opts.maxWrites ?? 700;
   const delay = opts.delayMs ?? 340;
@@ -355,7 +354,7 @@ export async function mirrorToNotion(env: MirrorEnv, db: Db, opts: MirrorOptions
     const note = (s: string) => r.examples.length < 15 && r.examples.push(s);
     try {
       const [schema, pages] = await Promise.all([call(`/databases/${t.databaseId}`, "GET"), allPages(t.databaseId)]);
-      let l = await load(db);
+      let l = viewOf(await store.load());
       let seen: Core | Version = l.core;
       changedData.clear();
       const rows = t.rows(l);
@@ -380,17 +379,17 @@ export async function mirrorToNotion(env: MirrorEnv, db: Db, opts: MirrorOptions
       const props = (row: any, only?: Field[]) => Object.assign({}, ...(only ?? fields).map((fl) => fl.write(fl.want(row), row)));
       const saveId = async (row: any, id: string) => {
         row.notion_id = id;
-        // Counts against the limit too: each Neon query is a Worker subrequest.
+        // Counts against the limit too.
         if (dryRun || !t.saveId) return;
         writes++;
         // Someone can change the ledger while pages are made: then the id goes into the data as it is now.
         for (let tries = 0; ; tries++)
           try {
-            seen = (await writeCore(db, [t.saveId(l, row, id)], seen)) as Version;
+            seen = (await store.apply([t.saveId(l, row, id)], seen)) as Version;
             return;
           } catch (e) {
             if (!(e instanceof Changed) || tries === 3) throw e;
-            l = await load(db);
+            l = viewOf(await store.load());
             seen = l.core;
             changedData.clear();
           }

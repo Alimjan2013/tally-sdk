@@ -1,7 +1,5 @@
 /** What a payment cost and what people owe for it move together, and two runs at once decide a row once. */
 import { describe, expect, it } from "vitest";
-import { dbStore } from "../src/core/db/core";
-import { neonStore } from "../src/core/db/neon-store";
 import { runPipeline, runStep } from "../src/core/pipeline";
 import { myAmount } from "../src/core/report";
 import { movements, type BalanceRow } from "../src/core/balances";
@@ -10,7 +8,7 @@ import { Changed, type Store } from "../src/core/store";
 import { thingInsert } from "../src/core/view";
 import { createTally, memoryStore } from "../src/index";
 import { csv } from "../src/sources/public";
-import { testDb } from "./helpers/pglite";
+import { storeOf, testDb } from "./helpers/db";
 
 const cols = { account: "Card", date: "Date", amount: "Amount", text: "Text" };
 const file = (...lines: string[]) => csv(["Date,Text,Amount", ...lines].join("\n"), cols);
@@ -126,8 +124,8 @@ describe("two runs at once", () => {
 
   it("the database refuses a second person on one payment", async () => {
     const db = await testDb();
-    const a = (await neonStore(db).people.create({ name: "Matti Korhonen" } as any)) as any;
-    const debt = () => dbStore(db).apply([{ op: "judge", judgment: { subject: "person", of: a.id, field: "debt", value: { kind: "repaid", amount: -5, txn: "x" }, by: "settle" } }]);
+    const a = (await storeOf(db).people.create({ name: "Matti Korhonen" } as any)) as any;
+    const debt = () => storeOf(db).store.apply([{ op: "judge", judgment: { subject: "person", of: a.id, field: "debt", value: { kind: "repaid", amount: -5, txn: "x" }, by: "settle" } }]);
     await debt();
     await expect(debt()).rejects.toThrow("already");
   });

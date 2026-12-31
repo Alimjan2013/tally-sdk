@@ -1,5 +1,4 @@
 import { readFileSync } from "node:fs";
-import { dbStore } from "../src/core/db/core";
 import { describe, expect, it } from "vitest";
 import { createTally, memoryStore } from "../src/index";
 import { postgresStore } from "../src/core/db/postgres-store";
@@ -8,10 +7,9 @@ import { PGlite } from "@electric-sql/pglite";
 import type { RawRow } from "../src/core/types";
 import { csv, parseRevolut, parseSPankki, parseWise } from "../src/sources/public";
 import { loadCore } from "../src/core/db/core-store";
-import { neonStore } from "../src/core/db/neon-store";
 import { runPipeline } from "../src/core/pipeline";
 import type { Core } from "../src/core/project";
-import { testDb } from "./helpers/pglite";
+import { storeOf, testDb } from "./helpers/db";
 
 const fixture = (f: string) => readFileSync(new URL(`./fixtures/${f}`, import.meta.url), "utf8");
 
@@ -135,12 +133,12 @@ describe("headless steps decide exactly what the Worker's pipeline decides", () 
     const TODAY = "2026-11-30";
     // The Worker's way: importRows, then the pipeline, on Postgres.
     const db = await testDb();
-    if (accounts.length) await neonStore(db).tell({ accounts: accounts.map((name) => ({ name })) });
+    if (accounts.length) await storeOf(db).tell({ accounts: accounts.map((name) => ({ name })) });
     const seed = await loadCore(db);
-    await neonStore(db).import(lines);
+    await storeOf(db).import(lines);
     // run() matches transfers from the oldest line just imported (older than its usual 60 days here): the same span.
     const from = (await loadCore(db)).facts.map((f) => f.date).sort()[0];
-    await runPipeline(dbStore(db), { today: TODAY, from });
+    await runPipeline(storeOf(db).store, { today: TODAY, from });
     const viaWorker = await loadCore(db);
 
     // The headless way, from the same told things, in memory.
