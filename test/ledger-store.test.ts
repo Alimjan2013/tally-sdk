@@ -14,7 +14,7 @@ beforeEach(async () => {
   store = storeOf(await testDb(), { fetch: noFetch });
 });
 
-describe("neon store: ledger", () => {
+describe("the store: ledger", () => {
   it("imports new rows once and lists them newest first", async () => {
     const rows = [row("a", "2026-11-02", -10), row("b", "2026-11-03", -20.5)];
     expect(await store.import(rows)).toMatchObject({ created: 2, skipped: 0, errors: [], unread: [] });
@@ -33,13 +33,13 @@ describe("neon store: ledger", () => {
     expect(edited).toMatchObject({ name: "Lunch with Sam", bankName: "Shop a", category: "Restaurants", share: 0.5 });
     // A second rename keeps the first bank text.
     expect((await store.rows.update(t.id, { name: "Lunch" })).bankName).toBe("Shop a");
-    const names = await store.db.query("select value from judgments where field = 'name' and by = 'you' order by created_at");
-    expect(names.map((r) => r.value)).toEqual(["Lunch with Sam", "Lunch"]);
+    const names = await store.db.query("select value from judgments where field = 'name' and by = 'you' order by seq");
+    expect(names.map((r) => r.value)).toEqual(['"Lunch with Sam"', '"Lunch"']);
     expect(await store.categories.list()).toContain("Restaurants");
   });
 });
 
-describe("neon store: transfers", () => {
+describe("the store: transfers", () => {
   it("links the two sides of an own-account transfer", async () => {
     await store.import([
       row("out", "2026-11-02", -800, { account: "Business", kind: "Move", category: "Transfers", name: "To joint" }),
@@ -54,7 +54,7 @@ describe("neon store: transfers", () => {
   });
 });
 
-describe("neon store: events and rules", () => {
+describe("the store: events and rules", () => {
   it("sums the rows of an event without dates, and suggests none", async () => {
     await store.import([row("hotel", "2026-11-20", -400), row("back", "2026-11-25", 100, { kind: "Spend", category: "Trip" })]);
     const g = await store.trips.create({ name: "Rome" });
@@ -75,7 +75,7 @@ describe("neon store: events and rules", () => {
   });
 });
 
-describe("neon store: balances", () => {
+describe("the store: balances", () => {
   it("adds rows after the last snapshot and archives a check", async () => {
     await store.import([row("x", "2026-11-10", -50, { account: "Business" })]);
     const snap = await store.balances.addSnapshot({ account: "Business", date: "2026-11-01", balance: 1000, currency: "EUR", source: "Manual", expected: null, gap: null, note: "" });
@@ -99,7 +99,7 @@ describe("neon store: balances", () => {
   });
 });
 
-describe("neon store: receipts", () => {
+describe("the store: receipts", () => {
   const items = [
     { item: "Milk", price: 1.5, discount: false, subCategory: "Dairy" },
     { item: "Bread", price: 2.5, discount: false, subCategory: "Bakery" },

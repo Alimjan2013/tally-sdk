@@ -55,8 +55,8 @@ export function timers(db: DatabaseSync, wake: (unit: string) => Promise<void>, 
   plan();
   return {
     set(unit, at) {
-      if (stopped) return;
       if (at && Number.isNaN(at.getTime())) throw new Error("wakeAt: that is not a time.");
+      // Also while closing: what is still being finished may set one, for after the restart.
       put(unit, at && { at: at.getTime(), tries: 0 });
       plan();
     },

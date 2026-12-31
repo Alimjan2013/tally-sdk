@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { storeOf, testDb } from "./helpers/db";
-import { splitSql } from "../src/core/db/client";
-import { loadCore } from "../src/core/db/core-store";
 import { decide, project, type Judgment } from "../src/core/project";
 
 describe("project(facts, judgments, things)", () => {
@@ -13,7 +11,7 @@ describe("project(facts, judgments, things)", () => {
       { importId: "r2", account: "Everyday", date: "2026-11-02", name: "Car rental", amount: -320, currency: "EUR", amountHome: -320, fee: 0, bankType: "Card", kind: "Spend", category: "Travel", share: 1, needsReview: true },
       { importId: "r3", account: "Business", date: "2026-11-03", name: "To joint", amount: -800, currency: "EUR", amountHome: -800, fee: 0, bankType: "Transfer", kind: "Move", category: null, share: 1, needsReview: false },
     ] as any);
-    const [kmarket, car] = (await db.query("select id::text from facts where type = 'bank' order by external_id")).map((r) => r.id as string);
+    const [kmarket, car] = (await db.query("select id from facts where type = 'bank' order by external_id")).map((r) => r.id as string);
     await store.rows.update(kmarket, { name: "Groceries for the party", notes: "party" });
     const trip = await storeOf(db).trips.create({ name: "Rome", start: "2026-12-08", end: "2026-12-13" });
     await storeOf(db).trips.tag(trip.id, [car]);
@@ -23,7 +21,7 @@ describe("project(facts, judgments, things)", () => {
     await store.balances.addSnapshot({ account: "Rainy Day", date: "2026-11-30", balance: 1200, currency: "EUR", source: "Manual", expected: null, gap: null, note: "" } as any);
     await store.receipts.save({ date: "2026-11-01", ledgerRow: kmarket, store: "K-Market", replace: false, items: [{ item: "Milk", price: 1.2 }, { item: "Bread", price: 8.8 }] } as any);
 
-    const state = project(await loadCore(db));
+    const state = project(await store.store.load());
 
     const party = state.rows.find((r) => r.id === kmarket)!;
     expect(party).toMatchObject({ name: "Groceries for the party", bankName: "K-Market", receiptItems: 2, notes: "party" });
@@ -40,12 +38,5 @@ describe("project(facts, judgments, things)", () => {
     expect(pick([j("Old", "2026-01-01"), j("New", "2026-02-01")])).toEqual(["New"]);
     expect(pick([j("Old", "2026-01-01"), j("Undone", "2026-02-01", { undone: "2026-02-02" })])).toEqual(["Old"]);
     expect(pick([j("Old", "2026-01-01"), j("Suggested", "2026-02-01", { proposed: true, by: "model" })])).toEqual(["Old"]);
-  });
-});
-
-describe("splitSql", () => {
-  it("keeps function and do-block bodies whole", () => {
-    const sql = "create table a (x int);\ncreate function f() returns void language plpgsql as $fn$\nbegin\n  delete from a;\nend\n$fn$;\ndo $$ begin perform 1;\nend $$;\nselect 1;";
-    expect(splitSql(sql)).toHaveLength(4);
   });
 });

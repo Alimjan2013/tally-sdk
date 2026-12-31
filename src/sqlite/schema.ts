@@ -2,7 +2,7 @@
  * What is in the database of one ledger, and of one shared event. Each entry of a list is one step, run once and in
  * order when a database is opened (migrate.ts). A change is a new step at the end; never edit one that has shipped.
  *
- * Ids are text, times ISO 8601 text in UTC, days "YYYY-MM-DD", true and false 1 and 0, and `data`, `value` and the like JSON.
+ * Tables are strict: a value of the wrong type is refused, not kept. Ids are text, times ISO 8601 text in UTC, days "YYYY-MM-DD", true and false 1 and 0, and `data`, `value` and the like JSON.
  */
 export type Schema = readonly (readonly string[])[];
 
@@ -12,7 +12,7 @@ const list = (values: string[]) => values.map((v) => `'${v}'`).join(", ");
 export const LEDGER: Schema = [
   [
     // One row. The version goes up with every change of the books: what was worked out at one version holds until the next.
-    "create table ledger (one integer primary key check (one = 1), version integer not null)",
+    "create table ledger (one integer primary key check (one = 1), version integer not null) strict",
     "insert into ledger (one, version) values (1, 1)",
 
     // The books (core/project.ts). facts: what the outside world said. judgments: every decision about them, the newest
@@ -29,7 +29,7 @@ export const LEDGER: Schema = [
       currency text not null,
       data text not null,
       created_at text not null
-    )`,
+    ) strict`,
     "create unique index facts_external on facts (type, external_id) where external_id is not null",
     `create table judgments (
       seq integer primary key autoincrement,
@@ -45,7 +45,7 @@ export const LEDGER: Schema = [
       batch text,
       created_at text not null,
       undone_at text
-    )`,
+    ) strict`,
     "create index judgments_batch on judgments (batch) where batch is not null",
     // A payment is lent to, or paid back by, one person: two runs at once can't book it twice.
     `create unique index judgments_one_person_per_row on judgments (json_extract(value, '$.txn'))
@@ -58,7 +58,7 @@ export const LEDGER: Schema = [
       name text not null,
       data text not null,
       archived integer not null check (archived in (0, 1))
-    )`,
+    ) strict`,
     "create unique index things_key on things (type, key) where key is not null",
 
     // Bank sync: one connection per bank you allowed, its accounts and where their lines go.
@@ -72,7 +72,7 @@ export const LEDGER: Schema = [
       last_sync_at text,
       last_error text,
       created_at text not null
-    )`,
+    ) strict`,
     `create table bank_accounts (
       uid text primary key,
       connection_id text not null references bank_connections (id) on delete cascade,
@@ -86,7 +86,7 @@ export const LEDGER: Schema = [
       balance real,
       balance_at text,
       created_at text not null
-    )`,
+    ) strict`,
 
     // What the checks found, shown in the Inbox.
     `create table alerts (
@@ -101,21 +101,21 @@ export const LEDGER: Schema = [
       times integer not null default 1,
       resolved_at text,
       unique (kind, subject, ref)
-    )`,
+    ) strict`,
 
     // The AIs you connected: what each may do, what it proposed, what it changed with what takes it back, and the upload links it gave out.
-    "create table ai_apps (client text primary key check (client <> ''), access text not null check (access in ('read', 'edit', 'off')), first_used text not null, last_used text)",
-    "create table ai_proposals (id text primary key, client text not null, tool text not null, why text not null, input text not null, shown text not null, change_id text, created_at text not null)",
-    "create table ai_changes (id text primary key, client text not null, tool text not null, why text not null, did text not null, trace text not null, at text not null, undone_at text)",
+    "create table ai_apps (client text primary key check (client <> ''), access text not null check (access in ('read', 'edit', 'off')), first_used text not null, last_used text) strict",
+    "create table ai_proposals (id text primary key, client text not null, tool text not null, why text not null, input text not null, shown text not null, change_id text, created_at text not null) strict",
+    "create table ai_changes (id text primary key, client text not null, tool text not null, why text not null, did text not null, trace text not null, at text not null, undone_at text) strict",
     "create index ai_changes_recent on ai_changes (at)",
-    "create table upload_links (id text primary key, token_hash text not null unique, client text not null, why text not null, created_at text not null, expires_at text not null, used_at text, calls integer not null default 0)",
+    "create table upload_links (id text primary key, token_hash text not null unique, client text not null, why text not null, created_at text not null, expires_at text not null, used_at text, calls integer not null default 0) strict",
     // Calls to the AI model each day, by what they were for: the daily allowance counts them.
-    "create table ai_calls (day text not null, what text not null, n integer not null, primary key (day, what))",
+    "create table ai_calls (day text not null, what text not null, n integer not null, primary key (day, what)) strict",
 
     // The events you share, and what their page was last told about them (server/shared-events.ts). The rest is in the event's own database.
-    "create table shared_events (event_id text primary key, told text)",
+    "create table shared_events (event_id text primary key, told text) strict",
     // What this ledger does by itself and when it is due next (server/jobs.ts).
-    "create table jobs (name text primary key, due_at text not null, tries integer not null default 0, last_ok_at text, last_error text)",
+    "create table jobs (name text primary key, due_at text not null, tries integer not null default 0, last_ok_at text, last_error text) strict",
   ],
 ];
 
@@ -131,7 +131,7 @@ export const EVENT: Schema = [
       notes text not null default '',
       currency text not null,
       closed_at text
-    )`,
+    ) strict`,
     `create table members (
       seq integer primary key autoincrement,
       id text not null unique,
@@ -140,7 +140,7 @@ export const EVENT: Schema = [
       person_id text,
       left_at text,
       created_at text not null
-    )`,
+    ) strict`,
     "create unique index members_owner on members (is_owner) where is_owner = 1",
     // fact_id: the owner's bank line this is. A line is one cost or one payment.
     `create table costs (
@@ -155,7 +155,7 @@ export const EVENT: Schema = [
       added_by text references members (id) on delete set null,
       deleted_at text,
       created_at text not null
-    )`,
+    ) strict`,
     "create unique index costs_fact on costs (fact_id) where fact_id is not null and deleted_at is null",
     `create table payments (
       seq integer primary key autoincrement,
@@ -167,10 +167,10 @@ export const EVENT: Schema = [
       added_by text references members (id) on delete set null,
       deleted_at text,
       created_at text not null
-    )`,
+    ) strict`,
     "create unique index payments_fact on payments (fact_id) where fact_id is not null and deleted_at is null",
     // Every change anyone made, for the history on the page.
-    "create table log (seq integer primary key autoincrement, member_id text, action text not null, data text not null, at text not null)",
+    "create table log (seq integer primary key autoincrement, member_id text, action text not null, data text not null, at text not null) strict",
     "create index log_at on log (at)",
     `create table links (
       token_hash text primary key,
@@ -179,9 +179,9 @@ export const EVENT: Schema = [
       expires_at text,
       revoked_at text,
       created_at text not null
-    )`,
+    ) strict`,
     // Receipts read by the AI model from a link; the photo is never kept.
-    "create table scans (token_hash text not null, at text not null)",
+    "create table scans (token_hash text not null, at text not null) strict",
     "create index scans_link on scans (token_hash, at)",
   ],
 ];

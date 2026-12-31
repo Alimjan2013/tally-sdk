@@ -13,7 +13,7 @@ import { storeOf, testDb } from "./helpers/db";
 const noFetch = (async () => new Response("{}", { status: 500 })) as unknown as typeof fetch;
 const newStore = async (me = "Robin Example") => {
   const db = await testDb({ empty: true });
-  await tellTally(db, { me: [me] });
+  await tellTally(storeOf(db), { me: [me] });
   return storeOf(db, { fetch: noFetch });
 };
 // Lines as the bank sync (Enable Banking) gives them for Wise: types only IN/OUT, the counterparty as the name.

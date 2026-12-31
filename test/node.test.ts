@@ -7,6 +7,7 @@ import { createTally } from "../src/index";
 import { openFolder, type Folder, type MakeUnit } from "../src/node";
 import { fileName, nameOf } from "../src/node/names";
 import type { Host, Platform } from "../src/server/platform";
+import { contractUnit, filesContract, hostContract } from "../src/testing";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const [ROBIN, KIM] = [id(1), id(2)];
@@ -98,6 +99,12 @@ describe("files in a folder", () => {
   });
 });
 
+describe("what every platform does the same", () => {
+  for (const c of filesContract(() => folder.files)) it(c.name, c.run);
+  const host = () => folder.host({ ledger: contractUnit, event: contractUnit }, { settings: {} });
+  for (const c of hostContract(async () => ({ host: host(), restart: async () => (await reopen(), host()) }))) it(c.name, c.run);
+});
+
 describe("ledgers and events that answer requests", () => {
   // Stands in for createLedger and createEvent: "/write" keeps something, anything else only looks.
   function start(o: { wake?: (id: string, p: Platform) => Promise<void>; now?: () => Date } = {}) {
@@ -183,6 +190,15 @@ describe("ledgers and events that answer requests", () => {
     expect(times).toBe(3);
     await vi.advanceTimersByTimeAsync(86_400_000);
     expect(times).toBe(3);
+  });
+
+  it("a moment asked for while closing isn't lost", async () => {
+    const { host, platforms } = start();
+    await host.ledger(ROBIN).fetch(ask("/write"));
+    const { later, wakeAt } = platforms.get(ROBIN)!;
+    later(new Promise((r) => setTimeout(r, 20)).then(() => wakeAt(new Date())));
+    await reopen();
+    expect(await new Promise<string>((r) => start({ wake: async (id) => r(id) }))).toBe(ROBIN);
   });
 
   it("a moment that passed while the server was off comes after the restart", async () => {

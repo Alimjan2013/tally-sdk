@@ -1,33 +1,26 @@
 /** The link an AI gives its user to upload a bill (src/server/routes/upload.ts): what it can do, what it can't, and taking the import back. */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { storeOf, testDb } from "./helpers/db";
+import { CLAUDE, ledgerOf, OWNER, testApp, type TestApp } from "./helpers/app";
 import { line } from "./helpers/rows";
 
-const h = vi.hoisted(() => ({ db: null as any }));
-vi.mock("../src/core/db/client", async (orig) => ({ ...(await orig<any>()), neonDb: () => h.db.root }));
-vi.mock("../src/server/migrate", async (orig) => ({ ...(await orig<any>()), ensureSchema: async () => {} }));
 import { createUpload } from "../src/sqlite/uploads";
-import { OWNER_ID } from "../src/core/db/client";
-import { userForLogin } from "../src/core/users";
-import { createWorker } from "../src/server/entry";
 
-const { app } = createWorker();
+let app: TestApp;
+const MCP_URL = "https://tally.test/mcp";
 const PAGE = "https://tally.test/u";
-const env = { DATABASE_URL: "postgres://x", API_TOKEN: "t", MCP_URL: "https://tally.test/mcp", UPLOAD_PAGE: PAGE } as any;
-const CLAUDE = "https://claude.ai/oauth/client.json";
 
-const rpc = async (method: string, params: unknown, e = env) => {
-  const res = await app.request("https://tally.test/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-06-18", authorization: "Bearer t" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }, e);
+const rpc = async (method: string, params: unknown) => {
+  const res = await app.request("https://tally.test/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-06-18", authorization: "Bearer t" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
   const text = await res.text();
   return JSON.parse(/^data: (.*)$/m.exec(text)?.[1] ?? text).result;
 };
 const ask = async (name: string, args = {}) => JSON.parse((await rpc("tools/call", { name, arguments: args })).content[0].text);
 const up = async (token: string, method: string, path = "", body?: unknown) => {
-  const res = await app.request(`https://tally.test/upload${path}`, { method, headers: { "x-upload-token": token, "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) }, env);
+  const res = await app.request(`https://tally.test/upload${path}`, { method, headers: { "x-upload-token": token, "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
   return { status: res.status, body: (await res.json()) as any };
 };
-const api = (method: string, path: string, body?: unknown) => app.request(`https://tally.test/api${path}`, { method, headers: { authorization: "Bearer t", "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) }, env);
-const now = () => storeOf(h.db.as(OWNER_ID));
+const api = (method: string, path: string, body?: unknown) => app.request(`https://tally.test/api${path}`, { method, headers: { authorization: "Bearer t", "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
+const now = () => app.store();
 const books = async () => ({
   rows: (await now().rows.list()).map((r) => ({ ...r, counted: undefined })),
   months: (await now().report()).months,
@@ -40,11 +33,13 @@ const pay = (day: string, name: string, amount: number, balance: number) => `Car
 const file = { name: "december.csv", text: csv([pay("2026-11-05", "Corner Foods", -40, 500), pay("2026-12-02", "Corner Foods", -25, 475), pay("2026-12-03", "Secret Shop", -10, 465)]) };
 
 beforeEach(async () => {
-  h.db = await testDb();
+  app = await testApp({ settings: { MCP_URL, UPLOAD_PAGE: PAGE } });
   vi.stubGlobal("fetch", async () => new Response("{}", { status: 500 }));
   // The 5 November line is there already, named and filed by the user.
   await now().import([{ ...line("x", "2026-11-05", -40, { name: "Corner Foods", category: "Groceries" }), account: "Revolut", importId: "revolut|Revolut|Current|2026-11-05 10:00:00|-40.00|Corner Foods" }]);
 });
+
+const ledger = () => app.db("ledger", OWNER);
 
 describe("what a link does", () => {
   it("shows what is new, takes it in, and closes", async () => {
@@ -119,11 +114,11 @@ describe("a link in the wrong hands", () => {
     const said = JSON.stringify([(await up(token, "GET")).body, (await up(token, "POST", "/preview", { files: [file] })).body]);
     expect(said).not.toMatch(/Housing|Groceries|Corner Foods|category|"kind"|"rows"|missing/);
     // It is no key to anything else.
-    for (const path of ["/api/ledger", "/api/ai", "/api/import/preview", "/mcp"]) expect((await app.request(`https://tally.test${path}`, { method: "GET", headers: { "x-upload-token": token, authorization: `Bearer ${token}` } }, env)).status, path).toBe(401);
+    for (const path of ["/api/ledger", "/api/ai", "/api/import/preview", "/mcp"]) expect((await app.request(`https://tally.test${path}`, { method: "GET", headers: { "x-upload-token": token, authorization: `Bearer ${token}` } })).status, path).toBe(401);
   });
 
   it("stops when it is old, when it is asked too often, and when the app may no longer change things", async () => {
-    const made = async () => (await createUpload(h.db.as(OWNER_ID), { client: CLAUDE, why: "a bill" })).token;
+    const made = async () => (await createUpload(ledger(), OWNER, { client: CLAUDE, why: "a bill" })).token;
     const token = await made();
     expect((await up(token, "GET")).status).toBe(404);
     await api("PUT", "/ai/access", { client: CLAUDE, access: "edit" });
@@ -131,26 +126,28 @@ describe("a link in the wrong hands", () => {
     await api("PUT", "/ai/access", { client: CLAUDE, access: "off" });
     expect((await up(token, "GET")).status).toBe(404);
     await api("PUT", "/ai/access", { client: CLAUDE, access: "edit" });
-    await h.db.root.query("update upload_links set calls = 300");
+    await ledger().query("update upload_links set calls = 300");
     expect((await up(token, "GET")).status).toBe(404);
     const old = await made();
-    await h.db.root.query("update upload_links set expires_at = now() - interval '1 minute', calls = 0");
+    await ledger().query("update upload_links set expires_at = '2026-01-01T00:00:00.000Z', calls = 0");
     expect((await up(old, "GET")).status).toBe(404);
     for (const wrong of ["", "x", "x".repeat(43)]) expect((await up(wrong, "GET")).status).toBe(404);
   });
 
   it("the secret is stored nowhere, and the import lands with the one who asked for it", async () => {
     const token = await link();
-    expect(JSON.stringify(await h.db.root.query("select * from upload_links"))).not.toContain(token);
-    const bea = await userForLogin(h.db.root, { id: "auth-bea", email: "bea@x.test" });
+    expect(JSON.stringify(await ledger().query("select * from upload_links"))).not.toContain(token);
+    const bea = ledgerOf("bea");
+    await app.request("/api/me", { headers: { cookie: "session=bea" } });
     await up(token, "POST", "/statement", { ...file, bank: "revolut" });
-    expect((await storeOf(h.db.as(bea)).rows.list()).length).toBe(0);
-    expect(await h.db.as(bea).query("select * from upload_links")).toEqual([]);
+    expect((await app.store(bea).rows.list()).length).toBe(0);
+    expect(await app.db("ledger", bea).query("select * from upload_links")).toEqual([]);
   });
 });
 
 it("without an upload page there is no such tool", async () => {
-  const names = async (e: any) => (await rpc("tools/list", {}, e)).tools.map((t: any) => t.name);
-  expect(await names(env)).toContain("upload_link");
-  expect(await names({ ...env, UPLOAD_PAGE: undefined })).not.toContain("upload_link");
+  const names = async () => (await rpc("tools/list", {})).tools.map((t: any) => t.name);
+  expect(await names()).toContain("upload_link");
+  delete app.settings.UPLOAD_PAGE;
+  expect(await names()).not.toContain("upload_link");
 });

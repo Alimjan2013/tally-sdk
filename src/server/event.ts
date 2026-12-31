@@ -23,10 +23,10 @@ export interface EventCtx {
 
 const BACKUP = [{ hour: 2 }];
 
-export function createEvent(id: string, { db, host, files, later, wakeAt }: Platform, { settings }: UnitOptions): Unit {
+export function createEvent(id: string, { db, host, files, later, wakeAt }: Platform, { settings, now = () => new Date() }: UnitOptions): Unit {
   const guests = new Hono<{ Bindings: EventCtx }>().route("/share", shareRoutes);
   let open: EventStore | null = null;
-  const plan = () => (files ? wakeAt(nextOf(BACKUP, id, new Date())) : Promise.resolve());
+  const plan = () => (files ? wakeAt(nextOf(BACKUP, id, now())) : Promise.resolve());
 
   /** What the owner's ledger asks. Only a ledger can: the front passes nothing on to this path. */
   async function forOwner(what: string, req: Request): Promise<Response> {
@@ -78,7 +78,7 @@ export function createEvent(id: string, { db, host, files, later, wakeAt }: Plat
     async wake() {
       open ??= await openEvent(db, id);
       if (!open || !files) return;
-      await saveBackup(files, id, db, new Date()).catch((e) => console.error("backup of event", id, e));
+      await saveBackup(files, id, db, now()).catch((e) => console.error("backup of event", id, e));
       await plan();
     },
   };

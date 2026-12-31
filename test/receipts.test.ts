@@ -1,5 +1,4 @@
 import { chatReply } from "./helpers/openai";
-import { dbStore as coreStore } from "../src/core/db/core";
 import { runStep } from "../src/core/pipeline";
 import { describe, expect, it } from "vitest";
 import { demoReceipt, findCandidates, readReceipt, tidy, validateSave } from "../src/core/receipts";
@@ -168,7 +167,7 @@ describe("shared by", () => {
     const store = await dbStore();
     await store.receipts.save({ date: "2026-11-25", ledgerRow: null, items: [{ item: "Dish soap", price: 1.75, discount: false, subCategory: "Household" }, { item: "Paper", price: 0.95, discount: false, subCategory: "Household" }], replace: false, store: "PRISMA", total: 2.70, sharedBy: 4 });
     await store.import([bankRow("pay1", "2026-11-26", -2.70)]);
-    const res = await runStep(coreStore(store.db), "receipts", { fetch: store.fetch });
+    const res = await runStep(store.store, "receipts", { fetch: store.fetch });
     expect(res.linked[0]).toContain("(shared by 4)");
     expect((await store.rows.list({ from: "2026-11-01", to: "2026-11-30" }))[0].share).toBe(0.25);
   });
@@ -220,7 +219,7 @@ describe("other documents and foreign currency", () => {
     const r = await store.autoReceipt({ apiKey: "k" }, { read } as any);
     expect(r.status).toBe("linked");
     expect(r.message).toContain("$8.00 (€7.31)");
-    const [item] = await store.db.query("select (data -> 'items' -> 0 ->> 'price')::float8 as price, currency from facts where type = 'document'");
+    const [item] = await store.db.query("select json_extract(data, '$.items[0].price') as price, currency from facts where type = 'document'");
     expect(item).toEqual({ price: 7.31, currency: "USD" });
     expect((await store.rows.list({ from: "2026-11-01", to: "2026-11-30" }))[0].notes).toBe("OpenAI API credit top-up, card *1111");
   });
@@ -234,7 +233,7 @@ describe("documents without a date", () => {
     const r = await store.autoReceipt({ apiKey: "k" }, { read } as any, { today: "2026-11-29" });
     expect(r.status).toBe("linked");
     expect(r.payment?.date).toBe("2026-11-20");
-    expect(await store.db.query("select date::text as date from facts where type = 'document'")).toEqual([{ date: "2026-11-20" }]);
+    expect(await store.db.query("select date from facts where type = 'document'")).toEqual([{ date: "2026-11-20" }]);
   });
 
   it("only looks 4 days back when the document has a date", () => {

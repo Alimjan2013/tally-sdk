@@ -32,6 +32,8 @@ export interface Folder {
   files: Files;
   /** Runs the ledgers and events behind `createFront`, and wakes them when they asked to be. Once per folder. */
   host(make: Record<Kind, MakeUnit>, options: UnitOptions): Host;
+  /** Work that `close` waits for. */
+  later(work: Promise<unknown>): void;
   /** Waits for what is still being done and lets go of the folder. */
   close(): Promise<void>;
 }
@@ -94,6 +96,7 @@ export function openFolder(path: string): Folder {
 
   return {
     files,
+    later,
     store(id) {
       const file = fileOf("ledger", id);
       let store = stores.get(file);

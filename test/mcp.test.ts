@@ -1,36 +1,15 @@
 /** What an AI connected over MCP can reach (src/server/mcp): whose data, with which token, and what is left out. */
 import type { LedgerStore } from "../src/sqlite/ledger";
-import { exportJWK, generateKeyPair, SignJWT, type CryptoKey } from "jose";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { storeOf, testDb } from "./helpers/db";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ISSUER, OWNER, testApp, tokenFor, type TestApp } from "./helpers/app";
 import { line } from "./helpers/rows";
 
-const h = vi.hoisted(() => ({ db: null as any }));
-vi.mock("../src/core/db/client", async (orig) => ({ ...(await orig<any>()), neonDb: () => h.db.root }));
-vi.mock("../src/server/migrate", async (orig) => ({ ...(await orig<any>()), ensureSchema: async () => {} }));
-import { OWNER_ID } from "../src/core/db/client";
-import { linkLogin, userForLogin } from "../src/core/users";
-import { createWorker } from "../src/server/entry";
-
-const { app } = createWorker();
-const ISSUER = "https://auth.test/neondb/auth";
+let app: TestApp;
 const MCP_URL = "https://tally.test/mcp";
-const env = { DATABASE_URL: "postgres://x", API_TOKEN: "t", NEON_AUTH_URL: ISSUER, MCP_URL } as any;
 const IBAN = "FI00 1111 1111 1111 11";
 
-let key: CryptoKey;
-let jwks: unknown;
-beforeAll(async () => {
-  const pair = await generateKeyPair("EdDSA", { extractable: true });
-  key = pair.privateKey;
-  jwks = { keys: [{ ...(await exportJWK(pair.publicKey)), kid: "k1", alg: "EdDSA" }] };
-});
-
-const tokenFor = (sub: string, o: { iss?: string; aud?: string; exp?: string } = {}) =>
-  new SignJWT({}).setProtectedHeader({ alg: "EdDSA", kid: "k1" }).setSubject(sub).setIssuer(o.iss ?? ISSUER).setAudience(o.aud ?? MCP_URL).setIssuedAt().setExpirationTime(o.exp ?? "1h").sign(key);
-
-const rpc = (method: string, params: unknown, headers: Record<string, string>, e = env) =>
-  app.request(MCP_URL, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-06-18", ...headers }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }, e);
+const rpc = (method: string, params: unknown, headers: Record<string, string>) =>
+  app.request(MCP_URL, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-06-18", ...headers }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
 /** The answer, whether it came as JSON or as one event. */
 const answer = async (res: Response) => {
   const text = await res.text();
@@ -46,11 +25,9 @@ const ask = async (name: string, args: Record<string, unknown> = {}, token = "t"
 let store: LedgerStore;
 let ids: Map<string, string>;
 beforeEach(async () => {
-  h.db = await testDb();
-  await linkLogin(h.db.root, "auth-owner", OWNER_ID);
-  await userForLogin(h.db.root, { id: "auth-bea", email: "bea@x.test" });
-  vi.stubGlobal("fetch", async (url: string | URL | Request) => (String(url instanceof Request ? url.url : url) === `${ISSUER}/.well-known/jwks.json` ? Response.json(jwks) : new Response("{}", { status: 500 })));
-  store = storeOf(h.db);
+  app = await testApp({ settings: { MCP_URL } });
+  vi.stubGlobal("fetch", async () => new Response("{}", { status: 500 }));
+  store = app.store();
   await store.import([
     line("a", "2026-10-05", -40, { name: "Corner Foods", category: "Groceries" }),
     line("b", "2026-11-05", -90, { name: "Corner Foods", category: "Groceries" }),
@@ -61,11 +38,13 @@ beforeEach(async () => {
   ids = new Map((await store.rows.list()).map((r) => [r.name, r.id]));
 });
 
+const ledger = () => app.db("ledger", OWNER);
+
 describe("who gets in", () => {
   it("is off until the server says where it is", async () => {
-    const off = { ...env, MCP_URL: undefined };
-    expect((await rpc("tools/list", {}, { authorization: "Bearer t" }, off)).status).toBe(404);
-    expect((await app.request("https://tally.test/.well-known/oauth-protected-resource/mcp", {}, off)).status).toBe(404);
+    delete app.settings.MCP_URL;
+    expect((await rpc("tools/list", {}, { authorization: "Bearer t" })).status).toBe(404);
+    expect((await app.request("https://tally.test/.well-known/oauth-protected-resource/mcp")).status).toBe(404);
   });
 
   it("without a token says where to sign in, and a browser's cookie is no token", async () => {
@@ -74,26 +53,22 @@ describe("who gets in", () => {
       expect(res.status).toBe(401);
       expect(res.headers.get("www-authenticate")).toContain('resource_metadata="https://tally.test/.well-known/oauth-protected-resource/mcp"');
     }
-    const about = (await (await app.request("https://tally.test/.well-known/oauth-protected-resource/mcp", {}, env)).json()) as any;
+    const about = (await (await app.request("https://tally.test/.well-known/oauth-protected-resource/mcp")).json()) as any;
     expect(about).toMatchObject({ resource: MCP_URL, authorization_servers: [ISSUER] });
   });
 
-  it("takes an account's token made for this address by our provider, and no other", async () => {
-    expect((await ask("find_payments", { to: "2026-12-01" }, await tokenFor("auth-owner"))).found).toBe(5);
-    const other = await generateKeyPair("EdDSA");
-    const forged = await new SignJWT({}).setProtectedHeader({ alg: "EdDSA", kid: "k1" }).setSubject("auth-owner").setIssuer(ISSUER).setAudience(MCP_URL).setExpirationTime("1h").sign(other.privateKey);
-    for (const bad of [await tokenFor("auth-owner", { iss: "https://auth.test/other/auth" }), await tokenFor("auth-owner", { aud: "https://tally.test" }), await tokenFor("auth-owner", { exp: "-1h" }), forged, "nonsense"])
-      expect((await rpc("tools/list", {}, { authorization: `Bearer ${bad}` })).status).toBe(401);
+  it("takes the token of an account the app's own check knows, and no other", async () => {
+    expect((await ask("find_payments", { to: "2026-12-01" }, tokenFor("owner"))).found).toBe(5);
+    expect((await rpc("tools/list", {}, { authorization: "Bearer nonsense" })).status).toBe(401);
   });
 
   it("an account sees its own tally only, and one without a tally gets none made", async () => {
-    const bea = await tokenFor("auth-bea");
+    const bea = tokenFor("bea");
     expect((await ask("find_payments", { to: "2026-12-01" }, bea)).found).toBe(0);
     expect(await ask("history", { payment_id: ids.get("Shoe Shop") }, bea)).toEqual({ changes: [] });
-    const users = () => h.db.root.query("select count(*)::int as n from users");
-    const before = await users();
-    expect((await rpc("tools/list", {}, { authorization: `Bearer ${await tokenFor("auth-new")}` })).status).toBe(403);
-    expect(await users()).toEqual(before);
+    const before = [...app.dbs.keys()];
+    expect((await rpc("tools/list", {}, { authorization: `Bearer ${tokenFor("new")}` })).status).toBe(403);
+    expect([...app.dbs.keys()]).toEqual(before);
   });
 });
 
@@ -108,16 +83,16 @@ describe("what it answers", () => {
 
   it("a user who calls too often waits, others don't", async () => {
     const keys: string[] = [];
-    const MCP_LIMIT = { limit: async ({ key }: { key: string }) => (keys.push(key), { success: key !== "token" }) };
-    const res = await app.request(MCP_URL, { method: "POST", headers: { authorization: "Bearer t" } }, { ...env, MCP_LIMIT });
+    app = await testApp({ settings: { MCP_URL }, mayCall: async (who) => (keys.push(who), who !== "token") });
+    const res = await rpc("tools/list", {}, { authorization: "Bearer t" });
     expect(res.status).toBe(429);
     expect(res.headers.get("retry-after")).toBe("60");
-    expect((await app.request(MCP_URL, { method: "POST", headers: { authorization: `Bearer ${await tokenFor("auth-owner")}` } }, { ...env, MCP_LIMIT })).status).not.toBe(429);
-    expect(keys).toEqual(["token", "auth-owner"]);
+    expect((await rpc("tools/list", {}, { authorization: `Bearer ${tokenFor("owner")}` })).status).toBe(200);
+    expect(keys).toEqual(["token", "owner"]);
   });
 
   it("every tool answers, and none changes anything", async () => {
-    const all = () => h.db.query("select (select count(*) from facts)::int as f, (select count(*) from judgments)::int as j, (select count(*) from things)::int as t");
+    const all = () => ledger().query("select (select count(*) from facts) as f, (select count(*) from judgments) as j, (select count(*) from things) as t");
     const before = await all();
     for (const [name, args] of [["month_overview", {}], ["people", {}], ["to_do", {}], ["accounts", {}], ["net_worth", { from: "2026-11-01" }], ["subscriptions", {}], ["setup", {}], ["find_payments", {}], ["history", { month: "2026-11", since: "2026-01-01" }]] as const) expect(await ask(name, args), name).not.toHaveProperty("error");
     expect(await all()).toEqual(before);

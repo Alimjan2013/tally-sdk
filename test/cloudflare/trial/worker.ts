@@ -7,6 +7,7 @@ import { durableHost, objectOf, type Objects, type Place } from "../../../src/cl
 import { restore, tallyObject } from "../../../src/cloudflare/object";
 import { workerHandlers } from "../../../src/cloudflare/worker";
 import type { Platform, Unit } from "../../../src/server/platform";
+import { contractUnit } from "../../../src/testing/host";
 import type { Change } from "../../../src/core/store";
 import { saveBackup } from "../../../src/sqlite/backup";
 import { ledgerStore } from "../../../src/sqlite/ledger";
@@ -45,7 +46,10 @@ function made(n: number): Change[] {
   }).flat();
 }
 
-function unit(id: string, { db, files, wakeAt }: Platform): Unit {
+function unit(id: string, platform: Platform): Unit {
+  // The tests every platform has to pass use UUIDs; the trial's own ledgers have names.
+  if (!id.startsWith("22222222-2222-4222-8222-")) return contractUnit(id, platform);
+  const { db, files, wakeAt } = platform;
   // Says which copy of the object answered, so a caller can tell that it was started anew.
   const instance = crypto.randomUUID();
   let fails = 0;

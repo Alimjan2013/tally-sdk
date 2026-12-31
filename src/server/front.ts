@@ -25,6 +25,8 @@ export interface FrontOptions {
   owner?: string;
   /** For receipts by email: the ledger of the person who mails from this address, by an address they proved is theirs. */
   ledgerOfSender?(address: string): Promise<string | null>;
+  /** Share links from before 1.0 don't say which event they open. If you have some, answer it here; asked only for a link without an id. */
+  eventOfLink?(token: string): Promise<string | null>;
   /** How often one person's AIs may call, e.g. Cloudflare's rate limiting binding: false is once too often. */
   mayCall?(who: string): Promise<boolean>;
 }
@@ -39,7 +41,7 @@ export interface Front {
   watch(ids: string[]): Promise<{ failed: string[] }>;
 }
 
-export function createFront({ host, settings, signIn, owner, ledgerOfSender, mayCall }: FrontOptions): Front {
+export function createFront({ host, settings, signIn, owner, ledgerOfSender, eventOfLink, mayCall }: FrontOptions): Front {
   const authEnv: AuthEnv = { API_TOKEN: settings.API_TOKEN, PUBLIC_ORIGIN: settings.PUBLIC_ORIGIN, signIn };
   const app = new Hono();
 
@@ -74,7 +76,8 @@ export function createFront({ host, settings, signIn, owner, ledgerOfSender, may
         status: ok ? 204 : 403,
         headers: { ...headers, ...(ok ? { "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE", "Access-Control-Allow-Headers": "content-type, x-share-token, x-member", "Access-Control-Max-Age": "600" } : {}) },
       });
-    const event = idOfToken(c.req.header("x-share-token") ?? "");
+    const token = c.req.header("x-share-token") ?? "";
+    const event = idOfToken(token) ?? ((token && (await eventOfLink?.(token))) || null);
     return withHeaders(event ? await host.event(event).fetch(as({ by: "link" }, c.req.raw)) : c.json(NO_LINK, 404), headers);
   }
 

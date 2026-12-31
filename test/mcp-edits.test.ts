@@ -1,34 +1,16 @@
 /** What an AI connected over MCP can change (src/server/mcp/edits.ts): who may, what it does, and taking it back whole. */
-import { exportJWK, generateKeyPair, SignJWT, type CryptoKey } from "jose";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { storeOf, testDb } from "./helpers/db";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { CLAUDE, ledgerOf, OWNER, testApp, tokenFor, type TestApp } from "./helpers/app";
 import { line } from "./helpers/rows";
 
-const h = vi.hoisted(() => ({ db: null as any }));
-vi.mock("../src/core/db/client", async (orig) => ({ ...(await orig<any>()), neonDb: () => h.db.root }));
-vi.mock("../src/server/migrate", async (orig) => ({ ...(await orig<any>()), ensureSchema: async () => {} }));
-import { OWNER_ID } from "../src/core/db/client";
 import { runStep } from "../src/core/pipeline";
-import { linkLogin, userForLogin } from "../src/core/users";
-import { createWorker } from "../src/server/entry";
 
-const { app } = createWorker();
-const ISSUER = "https://auth.test/neondb/auth";
+let app: TestApp;
 const MCP_URL = "https://tally.test/mcp";
-const CLAUDE = "https://claude.ai/oauth/client.json";
-const env = { DATABASE_URL: "postgres://x", API_TOKEN: "t", NEON_AUTH_URL: ISSUER, MCP_URL } as any;
 
-let key: CryptoKey;
-let jwks: unknown;
-beforeAll(async () => {
-  const pair = await generateKeyPair("EdDSA", { extractable: true });
-  key = pair.privateKey;
-  jwks = { keys: [{ ...(await exportJWK(pair.publicKey)), kid: "k1", alg: "EdDSA" }] };
-});
-const tokenFor = (sub: string, azp = CLAUDE) => new SignJWT({ azp }).setProtectedHeader({ alg: "EdDSA", kid: "k1" }).setSubject(sub).setIssuer(ISSUER).setAudience(MCP_URL).setIssuedAt().setExpirationTime("1h").sign(key);
 
 const rpc = (method: string, params: unknown, token: string) =>
-  app.request(MCP_URL, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-06-18", authorization: `Bearer ${token}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }, env);
+  app.request(MCP_URL, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-06-18", authorization: `Bearer ${token}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
 const ask = async (name: string, args: Record<string, unknown> = {}, token = "t") => {
   const res = await rpc("tools/call", { name, arguments: args }, token);
   expect(res.status).toBe(200);
@@ -47,11 +29,11 @@ const make = async (name: string, args: Record<string, unknown>, token = "t") =>
   return proposed.proposal_id ? ask("save_change", { proposal_id: proposed.proposal_id }, token) : proposed;
 };
 const short = (full: string) => full.slice(0, 8);
-const api = (method: string, path: string, body?: unknown) => app.request(`https://tally.test/api${path}`, { method, headers: { authorization: "Bearer t", "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) }, env);
+const api = (method: string, path: string, body?: unknown) => app.request(`https://tally.test/api${path}`, { method, headers: { authorization: "Bearer t", "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
 const why = "The user said so";
 
 /** A new one for each look, as each request has: a store keeps what it read. */
-const now = () => storeOf(h.db.as(OWNER_ID));
+const now = () => app.store();
 let ids: Map<string, string>;
 const id = (name: string) => ids.get(name)!;
 /** Every number and field the user sees, to compare before and after. */
@@ -66,10 +48,8 @@ const books = async () => ({
 });
 
 beforeEach(async () => {
-  h.db = await testDb();
-  await linkLogin(h.db.root, "auth-owner", OWNER_ID);
-  await userForLogin(h.db.root, { id: "auth-bea", email: "bea@x.test" });
-  vi.stubGlobal("fetch", async (url: string | URL | Request) => (String(url instanceof Request ? url.url : url) === `${ISSUER}/.well-known/jwks.json` ? Response.json(jwks) : new Response("{}", { status: 500 })));
+  app = await testApp({ settings: { MCP_URL } });
+  vi.stubGlobal("fetch", async () => new Response("{}", { status: 500 }));
   await now().import([
     line("a", "2026-10-05", -40, { name: "Corner Foods", category: "Groceries" }),
     line("b", "2026-11-05", -90, { name: "Big Lunch", category: "Other", notes: "table 4" }),
@@ -81,13 +61,17 @@ beforeEach(async () => {
   ids = new Map((await now().rows.list()).map((r) => [r.name, r.id]));
 });
 
+const ledger = () => app.db("ledger", OWNER);
+
 describe("the card", () => {
-  const card = createWorker({ mcpChangeView: "<p>card</p>" }).app;
-  const say = async (on: typeof app, method: string, params: unknown) => {
-    const res = await on.request(MCP_URL, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-06-18", authorization: "Bearer t" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }, env);
+  const say = async (on: TestApp, method: string, params: unknown) => {
+    const res = await on.request(MCP_URL, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-06-18", authorization: "Bearer t" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
     const text = await res.text();
     return JSON.parse(/^data: (.*)$/m.exec(text)?.[1] ?? text).result;
   };
+  /** The same ledger, in an app that has the card. */
+  let card: TestApp;
+  beforeEach(async () => void (card = await testApp({ settings: { MCP_URL }, mcpChangeView: "<p>card</p>", databases: app.dbs })));
   const uiOf = (tools: any[]) => tools.filter((t) => t._meta?.ui?.resourceUri).map((t) => t.name);
 
   it("is there for the tools that can be repeated safely, and only when the app has one", async () => {
@@ -167,7 +151,7 @@ describe("answers that move no money", () => {
 
 describe("who may change things", () => {
   it("a connected app reads until its user allows more, and is told how", async () => {
-    const claude = await tokenFor("auth-owner");
+    const claude = tokenFor("owner");
     const args = { changes: [{ payment_ids: [id("Taxi")], kind: "Spend", category: "Other" }], why };
     expect((await make("change_payments", args, claude)).error).toMatch(/Settings, AI apps/);
     expect((await ask("undo", { change_id: crypto.randomUUID() }, claude)).error).toMatch(/Settings, AI apps/);
@@ -176,11 +160,11 @@ describe("who may change things", () => {
     expect((await api("PUT", "/ai/access", { client: CLAUDE, access: "edit" })).status).toBe(200);
     expect((await make("change_payments", args, claude)).saved).toBe(true);
     // Another app of the same user is asked about on its own.
-    expect((await make("change_payments", args, await tokenFor("auth-owner", "https://chatgpt.com/x"))).error).toMatch(/not change it/);
+    expect((await make("change_payments", args, tokenFor("owner", "https://chatgpt.com/x"))).error).toMatch(/not change it/);
   });
 
   it("an app that is cut off gets nothing, with the token it still has", async () => {
-    const claude = await tokenFor("auth-owner");
+    const claude = tokenFor("owner");
     expect((await rpc("tools/list", {}, claude)).status).toBe(200);
     await api("PUT", "/ai/access", { client: CLAUDE, access: "off" });
     expect((await rpc("tools/list", {}, claude)).status).toBe(403);
@@ -190,10 +174,10 @@ describe("who may change things", () => {
   it("what one user allows, and what was changed for them, is nobody else's", async () => {
     await api("PUT", "/ai/access", { client: CLAUDE, access: "edit" });
     const { change_id } = await make("change_payments", { changes: [{ payment_ids: [id("Taxi")], kind: "Spend", category: "Other" }], why });
-    const bea = await tokenFor("auth-bea");
+    const bea = tokenFor("bea");
     expect((await ask("undo", { change_id }, bea)).error).toMatch(/not change it/);
-    const beas = (await h.db.root.query("select user_id::text as id from user_logins where login_id = 'auth-bea'"))[0].id;
-    await h.db.as(beas).query("insert into ai_apps (client, access) values ($1, 'edit') on conflict (owner_id, client) do update set access = 'edit'", [CLAUDE]);
+    await rpc("tools/list", {}, bea);
+    await app.db("ledger", ledgerOf("bea")).query("insert into ai_apps (client, access, first_used) values (?, 'edit', '2026-01-01') on conflict (client) do update set access = 'edit'", [CLAUDE]);
     expect((await ask("undo", { change_id }, bea)).error).toBe(`Nothing has the id ${change_id}.`);
     expect((await make("change_payments", { changes: [{ payment_ids: [id("Taxi")], share: 0 }], why }, bea)).error).toMatch(/No payment/);
     expect((await ask("history", {}, bea)).changes_by_ai).toEqual([]);
@@ -233,13 +217,13 @@ describe("a proposal", () => {
 
   it("is only for the app that made it, while its user lets it change things, and for a week", async () => {
     await api("PUT", "/ai/access", { client: CLAUDE, access: "edit" });
-    const claude = await tokenFor("auth-owner");
+    const claude = tokenFor("owner");
     const { proposal_id } = await ask("change_payments", taxi(), claude);
     expect((await ask("save_change", { proposal_id })).error).toMatch(/no such proposal/);
     await api("PUT", "/ai/access", { client: CLAUDE, access: "read" });
     expect((await ask("save_change", { proposal_id }, claude)).error).toMatch(/not change it/);
     await api("PUT", "/ai/access", { client: CLAUDE, access: "edit" });
-    await h.db.root.query("update ai_proposals set created_at = now() - interval '8 days'");
+    await ledger().query("update ai_proposals set created_at = '2026-01-01T00:00:00.000Z'");
     expect((await ask("save_change", { proposal_id }, claude)).error).toMatch(/Propose it again/);
     expect((await now().rows.get(id("Taxi")))!.category).toBe(null);
   });
@@ -249,7 +233,8 @@ describe("short ids", () => {
   it("one that fits two things is refused with both, one that fits none is named; a full one works", async () => {
     const full = id("Taxi");
     const twin = `${short(full)}-0000-4000-8000-000000000000`;
-    await h.db.as(OWNER_ID).query("insert into things (id, type, name) values ($1, 'person', 'Twin')", [twin]);
+    await ledger().query("insert into things (id, type, name, data, archived) values (?, 'person', 'Twin', '{}', 0)", [twin]);
+    await ledger().query("update ledger set version = version + 1");
     const file = (payment: string) => ask("change_payments", { changes: [{ payment_ids: [payment], share: 0.5 }], why });
     const { error } = await file(short(full));
     expect(error).toContain(full);

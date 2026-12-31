@@ -53,7 +53,7 @@ describe("who is calling", () => {
   });
 
   it("an account the app gives no ledger opens none", async () => {
-    const without = await testApp({ signIn: { session: async () => ({ user: { id: "n", email: null, emailVerified: false, name: null } }) } });
+    const without = await testApp({ signIn: { session: async () => ({ user: { id: "n", email: "n@example.com", emailVerified: false } }) } });
     expect((await without.request("/api/ledger", { headers: as("n") })).status).toBe(403);
     // Nor does the token, when nobody said whose it is.
     expect((await (await testApp({ owner: undefined, signIn: cookieSignIn })).request("/api/ledger", { headers: token })).status).toBe(403);

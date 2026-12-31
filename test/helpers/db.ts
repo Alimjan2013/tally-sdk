@@ -10,8 +10,8 @@ import { tellTally } from "./know";
 export const emptyDb = (): Db => nodeDb(new DatabaseSync(":memory:"));
 
 const stores = new WeakMap<Db, LedgerStore>();
-/** The ledger in this database: the same store every time, as a running ledger has one. */
-export const storeOf = (db: Db): LedgerStore => stores.get(db) ?? stores.set(db, ledgerStore(db)).get(db)!;
+/** The ledger in this database: the same store every time, as a running ledger has one. With options it is a new one. */
+export const storeOf = (db: Db, o?: Parameters<typeof ledgerStore>[1]): LedgerStore => (o ? ledgerStore(db, o) : null) ?? stores.get(db) ?? stores.set(db, ledgerStore(db)).get(db)!;
 
 /** A ledger's database in memory. It is the test household's (made-up): its rules, accounts and categories, told to tally as data. */
 export async function testDb(o: { empty?: boolean } = {}): Promise<Db> {

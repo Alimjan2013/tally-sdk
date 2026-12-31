@@ -2,8 +2,9 @@
 import type { SignIn } from "../../src/auth";
 import { createEvent, createFront, createLedger, type FrontOptions, type Host, type Settings, type Unit, type UnitOptions } from "../../src/server";
 import type { Files } from "../../src/server/platform";
+import { eventOf, groupsOf, type OwnerCalls } from "../../src/server/shared-events";
 import type { Db } from "../../src/sqlite/db";
-import type { LedgerStore } from "../../src/sqlite/ledger";
+import { ledgerStore, type LedgerStore } from "../../src/sqlite/ledger";
 import { migrate } from "../../src/sqlite/migrate";
 import { LEDGER } from "../../src/sqlite/schema";
 import { emptyDb, storeOf } from "./db";
@@ -12,8 +13,18 @@ import { tellTally } from "./know";
 export const OWNER = "00000000-0000-4000-8000-000000000001";
 /** The ledger of a made-up account: always the same for one name. */
 export const ledgerOf = (name: string) => `11111111-1111-4111-8111-${[...name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 1e12, 7).toString().padStart(12, "0")}`;
-/** Accounts by cookie: "session=ann" is ann, whose ledger is `ledgerOf("ann")`. */
+export const ISSUER = "https://auth.test/api/auth";
+export const CLAUDE = "https://claude.ai/oauth/client.json";
+/** The bearer token of an AI app this account let in. */
+export const tokenFor = (name: string, client = CLAUDE) => `${name}|${client}`;
+const NEW = "new";
+/** Accounts by cookie: "session=ann" is ann, whose ledger is `ledgerOf("ann")`. By token: `tokenFor("ann")`; "new" has no ledger yet. */
 export const cookieSignIn: SignIn = {
+  issuer: ISSUER,
+  async bearer(token) {
+    const [name, client] = token.split("|");
+    return name && client ? { id: name, client, ...(name !== NEW && { ledger: name === "owner" ? OWNER : ledgerOf(name) }) } : null;
+  },
   async session(req) {
     const name = /session=(\w+)/.exec(req.headers.get("cookie") ?? "")?.[1];
     return name ? { user: { id: name, email: `${name}@x.test`, emailVerified: true, name }, ledger: name === "owner" ? OWNER : ledgerOf(name) } : null;
@@ -37,22 +48,24 @@ export interface TestApp {
   front: ReturnType<typeof createFront>;
   /** The settings everything here reads: a test may change one on the way. */
   settings: Settings;
-  /** The store of a ledger, on the same database the app uses. */
+  /** A store of a ledger, on the same database the app uses: a new one each time, that has read nothing yet. */
   store(id?: string): LedgerStore;
   db(kind: "ledger" | "event", id: string): Db;
   /** Every database there is, also those only asked about. */
   dbs: Map<string, Db>;
   unit(kind: "ledger" | "event", id: string): Unit;
+  /** A shared event as its owner's ledger sees it. */
+  event(id: string, ledger?: string): OwnerCalls;
   /** When each was asked to be woken. */
   alarms: Map<string, Date | null>;
   /** What was still going on after the answers is done. */
   settled(): Promise<void>;
 }
 
-/** `empty`: the owner has told tally nothing yet. Otherwise it is the test household. */
-export async function testApp(o: { settings?: Settings; empty?: boolean; files?: Files } & Partial<Omit<FrontOptions, "host" | "settings">> & Partial<Omit<UnitOptions, "settings">> = {}): Promise<TestApp> {
+/** `databases`: another app's, so both have the same ledgers. `empty`: the owner has told tally nothing yet. Otherwise it is the test household. */
+export async function testApp(o: { settings?: Settings; empty?: boolean; databases?: Map<string, Db>; files?: Files } & Partial<Omit<FrontOptions, "host" | "settings">> & Partial<Omit<UnitOptions, "settings">> = {}): Promise<TestApp> {
   const settings: Settings = { API_TOKEN: "t", ...o.settings };
-  const dbs = new Map<string, Db>();
+  const dbs = o.databases ?? new Map<string, Db>();
   const units = new Map<string, Unit>();
   const alarms = new Map<string, Date | null>();
   const working = new Set<Promise<unknown>>();
@@ -75,16 +88,17 @@ export async function testApp(o: { settings?: Settings; empty?: boolean; files?:
   };
   const host: Host = { ledger: (id) => unit("ledger", id), event: (id) => unit("event", id) };
   await migrate(db("ledger", OWNER), LEDGER);
-  if (!o.empty) await tellTally(storeOf(db("ledger", OWNER)), { employer: "example employer", kitty: { account: "Everyday", pocket: "Kitty" } });
+  if (!o.empty && !o.databases) await tellTally(storeOf(db("ledger", OWNER)), { employer: "example employer", kitty: { account: "Everyday", pocket: "Kitty" } });
   const front = createFront({ signIn: cookieSignIn, owner: OWNER, ...o, host, settings });
   return {
     front,
     settings,
     request: (path, init) => front.fetch(new Request(new URL(path, "https://tally.test"), init)),
-    store: (id = OWNER) => storeOf(db("ledger", id)),
+    store: (id = OWNER) => ledgerStore(db("ledger", id), { groups: groupsOf(db("ledger", id), id, host) }),
     db,
     dbs,
     unit,
+    event: (id, ledger = OWNER) => eventOf(host.event(id), ledger),
     alarms,
     async settled() {
       while (working.size) await Promise.all(working);

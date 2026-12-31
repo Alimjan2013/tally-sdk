@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { OWNER, testApp, type TestApp } from "./helpers/app";
 import { GUEST_WRITES_PER_HOUR } from "../src/server/routes/share";
+import { hashToken } from "../src/core/tokens";
 import { myAmount } from "../src/core/report";
 
 let app: TestApp;
@@ -132,5 +133,18 @@ describe("shared event API", () => {
     expect(row).toMatchObject({ kind: "Spend", share: 1 });
     const g = (await j(await app.request(`/api/events/${event}/group`, owner()))).body.group;
     expect([...g.costs, ...g.payments].filter((x: any) => x.cents === 77700).map((x: any) => [x.waiting, x.addedBy])).toEqual([[true, null], [true, null], [true, null]]);
+  });
+
+  it("a link from before 1.0, which has no id in it, opens the event the app says it is for", async () => {
+    const old = "o".repeat(43);
+    await app.db("event", event).query("insert into links (token_hash, can_edit, scans_per_week, created_at) values (?, 1, 10, '2026-01-01T00:00:00.000Z')", [await hashToken(old)]);
+    expect((await app.request("/share", guest(old))).status).toBe(404);
+    const asked: string[] = [];
+    const knows = await testApp({ databases: app.dbs, eventOfLink: async (token) => (asked.push(token), token === old ? event : null) });
+    expect((await knows.request("/share", guest(old))).status).toBe(200);
+    expect((await knows.request("/share", guest("n".repeat(43)))).status).toBe(404);
+    const now = (await j(await app.request(`/api/events/${event}/links`, owner("POST", {})))).body.token;
+    expect((await knows.request("/share", guest(now))).status).toBe(200);
+    expect(asked).toEqual([old, "n".repeat(43)]);
   });
 });
