@@ -1,9 +1,9 @@
 import { Hono } from "hono";
-import { AuthUnavailable, authEnabled, proxyAuth, tokenSession, whoIsCalling, type Who } from "../auth";
+import { answerAuth, AuthUnavailable, authEnabled, tokenSession, whoIsCalling, type Who } from "../auth";
 import type { StoreEnv } from "../core/store-env";
 import { HTTPException } from "hono/http-exception";
 import { forUser, rootDb, storeFor, usesStore } from "../core/store-env";
-import { DEMO_ID, OWNER_ID, userForLogin } from "../core/users";
+import { DEMO_ID, OWNER_ID, openLedger, userForLogin } from "../core/users";
 import type { AppType } from "./context";
 import { ensureDemo } from "./migrate";
 import { warmSoon } from "./views";
@@ -29,11 +29,11 @@ import { aiRoutes } from "./routes/ai";
  */
 const api = new Hono<AppType>();
 
-/** How the app should ask you to sign in: your shared account (Neon Auth) or the API token. */
+/** How the app should ask you to sign in: an account or the API token. */
 api.get("/auth-config", (c) => c.json({ signIn: authEnabled(c.env) ? "account" : "token" }));
 
-/** Sign in, sign out and the session, passed on to Neon Auth (see src/auth.ts). */
-api.all("/auth/*", (c) => proxyAuth(c.env, c.req.raw, c.req.path.replace(/^\/api\/auth/, "")));
+/** Sign in, sign out and the session: Neon Auth, or the app's own accounts (see src/auth.ts). */
+api.all("/auth/*", (c) => answerAuth(c.env, c.req.raw, c.req.path.replace(/^\/api\/auth/, "")));
 
 /** POST {token} swaps the API token for a cookie, DELETE ends it (see src/auth.ts). */
 api.on(["POST", "DELETE"], "/session", (c) => tokenSession(c.env, c.req.raw));
@@ -43,7 +43,8 @@ api.route("/", logoRoutes);
 
 /** Whose data a caller works on: the API token is the owner; an account is its own user, made on first sight. */
 export async function userIdOf(env: StoreEnv, who: NonNullable<Who>): Promise<string> {
-  return who.by === "token" ? OWNER_ID : userForLogin(rootDb(env), who.user);
+  if (who.by === "token") return OWNER_ID;
+  return who.ledger ? openLedger(rootDb(env), who.ledger, who.user) : userForLogin(rootDb(env), who.user);
 }
 
 api.use("*", async (c, next) => {

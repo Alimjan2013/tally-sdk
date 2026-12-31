@@ -13,7 +13,7 @@ import { withLink } from "./routes/receipts";
 import { shareRoutes } from "./routes/share";
 import { uploadRoutes } from "./routes/upload";
 import { mcpRoutes, type McpEnv } from "./mcp/server";
-import { whoIsCalling } from "../auth";
+import { whoIsCalling, type SignIn } from "../auth";
 import { JOB, recordJob } from "../core/alerts";
 import { ebClient, ebReady } from "../core/bank/enable-banking";
 import { readState, saveSession } from "../core/bank/sync";
@@ -27,7 +27,7 @@ import { trySaveFiles } from "../core/files";
 import { daysBefore } from "../core/util";
 import { parseSharedBy } from "../core/steps/receipts";
 import { dbFor, forUser, rootDb, storeFor, usesStore } from "../core/store-env";
-import { activeUsers, addUser, findUser, linkLogin, OWNER_ID, userOfLogin } from "../core/users";
+import { activeUsers, addUser, findUser, linkLogin, openLedger, OWNER_ID, userOfLogin } from "../core/users";
 import { getSource, SOURCES } from "../sources/index";
 import { warm } from "./views";
 
@@ -56,6 +56,8 @@ export interface WorkerOptions {
   mirror?: Mirror;
   /** The card an AI's chat shows for a change (MCP Apps): one HTML file with everything in it. Without it a chat shows text only. */
   mcpChangeView?: string;
+  /** Your own accounts instead of Neon Auth (see SignIn in ../auth): who is signed in, and whose tally that opens. */
+  signIn?: (env: WorkerEnv) => SignIn;
   /** The app's own routes on the Worker (a privacy page, ...). */
   routes?: (app: Hono<{ Bindings: WorkerEnv }>) => void;
 }
@@ -71,7 +73,11 @@ export function createWorker(opts: WorkerOptions = {}) {
   const MONTHLY = opts.crons?.monthly ?? "0 3 1 * *";
   const app = new Hono<{ Bindings: WorkerEnv }>();
 
-  app.use("*", async (c, next) => { await ensureSchema(c.env); await next(); });
+  app.use("*", async (c, next) => {
+    if (opts.signIn) c.env = { ...c.env, signIn: opts.signIn(c.env) };
+    await ensureSchema(c.env);
+    await next();
+  });
 
   const health = (c: any) => c.json({ ok: true, service: "tally", banks: SOURCES.map((x) => x.id) });
   app.get("/", health);
@@ -253,7 +259,7 @@ export function createWorker(opts: WorkerOptions = {}) {
   app.route("/api", api as any);
   // An account's first sign-in is the app's to handle: it knows the email, which finds a person added ahead of time.
   app.route("/", mcpRoutes<WorkerEnv>(async (env, who) => {
-    const user = who.by === "token" ? OWNER_ID : await userOfLogin(rootDb(env), who.id);
+    const user = who.by === "token" ? OWNER_ID : who.ledger ? await openLedger(rootDb(env), who.ledger) : await userOfLogin(rootDb(env), who.id);
     return user && usesStore(env) ? storeFor(forUser(env, user)) : null;
   }, opts.mcpChangeView));
 
