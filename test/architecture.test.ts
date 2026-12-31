@@ -5,7 +5,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
-import { MIGRATIONS } from "../src/core/db/migrations";
+import { EVENT, LEDGER } from "../src/sqlite/schema";
 
 const SDK = join(__dirname, "..");
 const walk = (dir: string, ext: RegExp): string[] =>
@@ -18,48 +18,66 @@ const rel = (p: string) => relative(SDK, p);
 const sdkSrc = walk(join(SDK, "src"), /\.tsx?$/);
 const lines = (files: string[], re: RegExp) => files.flatMap((f) => read(f).split("\n").flatMap((l, i) => (re.test(l) ? [`${rel(f)}:${i + 1}`] : [])));
 
+// Value imports only: `import type` and `export type` are erased and load nothing at runtime.
+const valueImports = (file: string) =>
+  [...read(file).matchAll(/^(?:import|export)\s+(?!type\b)([^;]*?)\s+from\s+["']([^"']+)["']/gm)]
+    .filter((m) => !/^\{[^}]*\}$/.test(m[1].trim()) || m[1].trim().slice(1, -1).split(",").some((x) => x.trim() && !x.trim().startsWith("type ")))
+    .map((m) => m[2]);
+const resolveTs = (from: string, spec: string) => {
+  const base = join(from, "..", spec);
+  for (const c of [`${base}.ts`, join(base, "index.ts")]) try { if (statSync(c).isFile()) return c; } catch {}
+  return base;
+};
+
 describe("layers", () => {
   it("the SDK has no UI: no React, no JSX, no app imports", () => {
     expect(walk(join(SDK, "src"), /\.tsx$/).map(rel), "UI belongs in the app that uses the SDK").toEqual([]);
     expect(lines(sdkSrc, /from ["'](react|react-dom)(\/|["'])|from ["'][^"']*apps\//), "UI belongs in the app that uses the SDK").toEqual([]);
   });
 
-  it("optional plugins are imported only by worker/api.ts (and by each other)", () => {
-    const hits = sdkSrc.filter((f) => !rel(f).startsWith("src/plugins/") && !/^src\/(index|worker)\.ts$|worker\/api\.ts$/.test(rel(f))).flatMap((f) => lines([f], /from ["'][^"']*\/plugins\//));
-    expect(hits, "the core must not depend on a plugin; wire it in worker/api.ts (or re-export its types from src/index.ts)").toEqual([]);
+  // Each part and what it may load; types cost nothing and may come from anywhere.
+  const MAY: Record<string, RegExp> = {
+    core: /^(core|sources)\//,
+    sources: /^(core|sources)\//,
+    sqlite: /^(core|sqlite)\//,
+    server: /^(core|sources|sqlite|server)\/|^auth\.ts$/,
+    node: /^(core|sqlite|server|node)\//,
+    cloudflare: /^(core|sqlite|server|cloudflare)\//,
+    testing: /^(core|sqlite|testing)\//,
+    plugins: /^(core|plugins)\//,
+  };
+  it("each part loads only the parts below it: nothing generic knows a platform, and a platform never knows another", () => {
+    const hits = sdkSrc.flatMap((f) => {
+      const part = rel(f).split("/")[1]!;
+      if (!MAY[part]) return [];
+      return valueImports(f).filter((s) => s.startsWith(".")).map((s) => relative(join(SDK, "src"), resolveTs(f, s))).filter((t) => t !== "../package.json" && !MAY[part]!.test(t)).map((t) => `${rel(f)} loads ${t}`);
+    });
+    expect(hits, "turn it around: the platform or the app passes it in (src/server/platform.ts)").toEqual([]);
   });
 
-  it("a shared event's tables are read only by the group code: a friend's cost never reaches the ledger, reports or mirror", () => {
-    const allowed = /core\/db\/(groups|migrations|backup)\.ts|worker\/routes\/(groups|share)\.ts|core\/steps\/groups\.ts/;
-    const hits = sdkSrc.filter((f) => !allowed.test(rel(f))).flatMap((f) => lines([f], /\b(group_members|group_costs|group_payments|group_log|event_links)\b/));
-    expect(hits, "only core/db/groups.ts, the group step and the share routes touch group_* tables; the bank row stays the only thing that counts").toEqual([]);
+  it("only an adapter names its platform's own modules, and only ./node keeps things in the process", () => {
+    const generic = sdkSrc.filter((f) => !/^src\/(node|cloudflare)\//.test(rel(f)));
+    expect(lines(generic, /from ["'](node:|bun|cloudflare:|@cloudflare\/)|\b(DurableObject\w*|D1Database|R2Bucket|process\.env|Deno\.|Bun\.)/), "ask for it through Platform").toEqual([]);
+  });
+
+  it("SQL is written in src/sqlite; the server has a few small questions of its own", () => {
+    const allowed = /^src\/(sqlite\/|testing\/|server\/(jobs|shared-events|mcp\/ids|routes\/(receipts|groups|ledger))\.ts$|node\/timers\.ts$)/;
+    const hits = sdkSrc.filter((f) => !allowed.test(rel(f))).flatMap((f) => lines([f], /["'`]\s*(select\s.+\sfrom|insert\s+into|update\s+\w+\s+set|delete\s+from)\s/i));
+    expect(hits, "add it to the store it belongs to").toEqual([]);
+  });
+
+  it("a shared event's own tables are touched only by its own code: a friend's cost never reaches the ledger, reports or mirror", () => {
+    const hits = sdkSrc.filter((f) => !/^src\/sqlite\/(event|schema)\.ts$/.test(rel(f))).flatMap((f) => lines([f], /\b(from|join|into|update)\s+(event|members|costs|payments|log|links|scans)\b(?=[^.]*["'`])/));
+    expect(hits, "ask the event for it (src/sqlite/event.ts)").toEqual([]);
   });
 
   it("only core/ai.ts talks to an AI model, so personal details are masked in every request", () => {
     const hits = sdkSrc.filter((f) => rel(f) !== "src/core/ai.ts").flatMap((f) => lines([f], /api\.openai\.com|createOpenAI|@ai-sdk\/|from ["']ai["']/));
     expect(hits, "ask through askObject or askChoices (core/ai.ts): they swap names, numbers and addresses for placeholders").toEqual([]);
   });
-
-  it("rootDb (every user's data) is used only by the Worker's API, its entry and the share and upload pages", () => {
-    // routes/share.ts only reaches the database as the tally_guest role (resolveShare, asGuest): one event, nothing else.
-    // routes/upload.ts too: it asks as that role whose link it is (openUpload), then works as that user.
-    const allowed = /worker\/(api|entry|routes\/(share|upload))\.ts/;
-    const hits = sdkSrc.filter((f) => !allowed.test(rel(f))).flatMap((f) => lines([f], /\brootDb\(/));
-    expect(hits, "use dbFor(env) / storeFor(env) / forUser(env, id)").toEqual([]);
-  });
 });
 
 describe("public API", () => {
-  // Value imports only: `import type` and `export type` are erased and load nothing at runtime.
-  const valueImports = (file: string) =>
-    [...read(file).matchAll(/^(?:import|export)\s+(?!type\b)([^;]*?)\s+from\s+["']([^"']+)["']/gm)]
-      .filter((m) => !/^\{[^}]*\}$/.test(m[1].trim()) || m[1].trim().slice(1, -1).split(",").some((x) => x.trim() && !x.trim().startsWith("type ")))
-      .map((m) => m[2]);
-  const resolveTs = (from: string, spec: string) => {
-    const base = join(from, "..", spec);
-    for (const c of [`${base}.ts`, join(base, "index.ts")]) try { if (statSync(c).isFile()) return c; } catch {}
-    return base;
-  };
   /** What an entry must not load, however deep. */
   const loads = (entry: string, internal: RegExp) => {
     const seen = new Set<string>();
@@ -78,18 +96,18 @@ describe("public API", () => {
     return bad;
   };
   it("the main entry (src/index.ts) loads nothing a browser can't run", () => {
-    expect(loads("src/index.ts", /\/(db|worker|bank|plugins)\/|^src\/auth\.ts$/), "export it as a type, or from src/worker.ts").toEqual([]);
+    expect(loads("src/index.ts", /^src\/(sqlite|server|node|cloudflare|testing|plugins)\/|\/bank\/|^src\/auth\.ts$/), "export it as a type, or from the entry it belongs to").toEqual([]);
   });
   it("sign-in (src/auth.ts) stands alone: no framework, no database, no money code", () => {
-    expect(loads("src/auth.ts", /./), "whatever needs more than the web's own Request and Response belongs in the Worker").toEqual([]);
+    expect(loads("src/auth.ts", /./), "whatever needs more than the web's own Request and Response belongs in ./server").toEqual([]);
     expect(lines([join(SDK, "src/auth.ts")], /^import /)).toEqual([]);
   });
 });
 
 describe("data rules", () => {
   it("a judgment is never updated or deleted, except to undo it", () => {
-    const all = [...sdkSrc, ...walk(join(SDK, "scripts"), /\.ts$/)];
-    const hits = lines(all, /delete\s+from\s+judgments|update\s+judgments\s+set(?![^"'`]*undone_at)/i);
+    // Emptying a whole ledger (the demo, a backup put back) names its tables from the schema, not here.
+    const hits = lines(sdkSrc, /delete\s+from\s+judgments|update\s+judgments\s+set(?![^"'`]*undone_at)/i);
     expect(hits, "add a new judgment, or use undoJudgment / undoBatch").toEqual([]);
   });
 
@@ -110,13 +128,15 @@ describe("money", () => {
   });
 });
 
-describe("migrations", () => {
-  for (const [f, text] of Object.entries(MIGRATIONS))
-    it(`${f} is additive and records its version`, () => {
-      const sql = text.replace(/--.*$/gm, "");
-      expect(sql, "migrations must be additive (old code keeps working until the new one is live)").not.toMatch(/\b(drop\s+(table|column|schema)|truncate|delete\s+from)\b/i);
-      expect(sql, "end by recording the version so two starting Workers can repeat it").toContain(`insert into schema_migrations (version) values ('${f}') on conflict do nothing`);
+describe("schema steps", () => {
+  // A ledger opens with its old rows in it, and a step that ran once never runs again.
+  for (const [name, schema] of Object.entries({ LEDGER, EVENT }))
+    it(`${name}: every step after the first only adds`, () => {
+      for (const step of schema.slice(1)) expect(step.join(";\n"), "add beside it; what is there keeps its rows").not.toMatch(/\b(drop\s+(table|column)|delete\s+from|rename)\b/i);
     });
+  it("every table is strict", () => {
+    for (const sql of [...LEDGER, ...EVENT].flat().filter((s) => /^\s*create table/i.test(s))) expect(sql).toMatch(/\)\s*(without rowid,\s*)?strict\b/i);
+  });
 });
 
 describe("docs match the repo", () => {

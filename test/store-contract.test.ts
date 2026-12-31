@@ -1,7 +1,4 @@
 import { DatabaseSync } from "node:sqlite";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { memoryStore } from "../src/core/store";
 import { createTally } from "../src/index";

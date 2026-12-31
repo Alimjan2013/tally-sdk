@@ -1,6 +1,6 @@
 /** The link an AI gives its user to upload a bill (src/server/routes/upload.ts): what it can do, what it can't, and taking the import back. */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { CLAUDE, ledgerOf, OWNER, testApp, tokenFor, type TestApp } from "./helpers/app";
+import { CLAUDE, ledgerOf, OWNER, testApp, type TestApp } from "./helpers/app";
 import { line } from "./helpers/rows";
 
 import { createUpload } from "../src/sqlite/uploads";

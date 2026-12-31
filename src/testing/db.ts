@@ -7,8 +7,8 @@ export function dbContract(make: () => Db | Promise<Db>): Case[] {
   return [
     over("gives rows back as plain objects, with text, numbers and null as they went in", async (db) => {
       await db.query("create table t (a text, b integer, c real, d text)");
-      same(await db.query("insert into t values (?, ?, ?, ?)", ["Käsi 手", 9007199254740991, -12.34, null]), [], "a write that returns nothing");
-      same(await db.query("select * from t"), [{ a: "Käsi 手", b: 9007199254740991, c: -12.34, d: null }], "what was written");
+      same(await db.query("insert into t values (?, ?, ?, ?)", ["Käsi 手", Number.MAX_SAFE_INTEGER, -12.34, null]), [], "a write that returns nothing");
+      same(await db.query("select * from t"), [{ a: "Käsi 手", b: Number.MAX_SAFE_INTEGER, c: -12.34, d: null }], "what was written");
       same(await db.query("select a from t where b = ?", [1]), [], "no row");
     }),
     over("takes a query's `returning`", async (db) => {

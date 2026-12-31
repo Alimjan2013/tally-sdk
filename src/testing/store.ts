@@ -1,5 +1,5 @@
 import { project, type Core } from "../core/project";
-import { memoryStore, type Change, type Store } from "../core/store";
+import { Changed, memoryStore, type Change, type Store } from "../core/store";
 import { fails, same, type Case } from "./check";
 
 // The same changes, applied to both stores, must load as the same core (and so project to the same rows).
@@ -69,6 +69,20 @@ export function storeContract(make: () => Store | Promise<Store>): Case[] {
         const before = comparable(await s.load());
         await fails(() => s.apply([{ op: "judge", judgment: { of: F1, field: "kind", value: "Move", by: "you" } }, steps[0]![2]!]), "a payment that is there already");
         same(comparable(await s.load()), before, "the core");
+      },
+    },
+    {
+      name: "store: changes worked out on an older core are refused when someone wrote meanwhile",
+      async run() {
+        const s = await make();
+        await s.apply(steps[0]!);
+        const seen = await s.load();
+        const next = await s.apply(steps[1]!, seen);
+        const refused = await s.apply(steps[2]!, seen).then(() => null, (e) => e);
+        if (!(refused instanceof Changed)) throw new Error(`expected Changed, got ${refused}`);
+        same((await s.load()).judgments.length, 4, "nothing was saved");
+        await s.apply(steps[2]!, next ?? undefined);
+        same((await s.load()).things.map((t) => t.archived), [true, false], "what an apply returned is good for the next one");
       },
     },
   ];
