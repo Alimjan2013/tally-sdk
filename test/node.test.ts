@@ -7,6 +7,7 @@ import { createTally } from "../src/index";
 import { openFolder, type Folder, type MakeUnit } from "../src/node";
 import { fileName, nameOf } from "../src/node/names";
 import type { Host, Platform } from "../src/server/platform";
+import { contractUnit, filesContract, hostContract } from "../src/testing";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const [ROBIN, KIM] = [id(1), id(2)];
@@ -96,6 +97,12 @@ describe("files in a folder", () => {
     writeFileSync(join(path, "files", "My Notes.txt"), "mine");
     expect((await folder.files.list("")).map((f) => f.key)).toEqual(["../../out"]);
   });
+});
+
+describe("what every platform does the same", () => {
+  for (const c of filesContract(() => folder.files)) it(c.name, c.run);
+  const host = () => folder.host({ ledger: contractUnit, event: contractUnit }, { settings: {} });
+  for (const c of hostContract(async () => ({ host: host(), restart: async () => (await reopen(), host()) }))) it(c.name, c.run);
 });
 
 describe("ledgers and events that answer requests", () => {

@@ -8,6 +8,7 @@ import { durableHost, objectOf } from "../../src/cloudflare/host";
 import { loadBackup, saveBackup } from "../../src/sqlite/backup";
 import { migrate } from "../../src/sqlite/migrate";
 import { EVENT, LEDGER } from "../../src/sqlite/schema";
+import { dbContract, filesContract, hostContract } from "../../src/testing";
 import worker, { type TrialEnv } from "./trial/worker";
 
 const env = bound as unknown as TrialEnv;
@@ -19,6 +20,29 @@ const call = async (path: string, method = "GET"): Promise<any> => {
 const object = (id: string) => objectOf(env.LEDGERS, id, env.PLACE);
 const inside = <T>(id: string, run: (db: ReturnType<typeof durableDb>, state: DurableObjectState) => Promise<T>) =>
   runInDurableObject(object(id) as any, (_: unknown, state: DurableObjectState) => run(durableDb(state.storage), state));
+
+describe("what every platform does the same", () => {
+  let n = 0;
+  // The database only exists inside its object, so the whole case runs there.
+  for (const [i, { name }] of dbContract(() => { throw new Error("only for the names"); }).entries()) it(name, () => inside(`contract-${i}`, (db) => dbContract(() => db)[i]!.run()));
+  const files = r2Files(env.FILES);
+  const under = (prefix: string): typeof files => ({
+    put: (key, ...rest) => files.put(prefix + key, ...rest),
+    get: async (key) => { const f = await files.get(prefix + key); return f && { ...f, key: f.key.slice(prefix.length) }; },
+    list: async (start) => (await files.list(prefix + start)).map((f) => ({ ...f, key: f.key.slice(prefix.length) })),
+    delete: (key) => files.delete(prefix + key),
+  });
+  for (const c of filesContract(() => under(`contract-${n++}/`))) it(c.name, c.run);
+  for (const c of hostContract(async () => {
+    const used = new Map<string, any>();
+    const all = durableHost(env.LEDGERS, env.EVENTS, env.PLACE);
+    const host: typeof all = {
+      ledger: (id) => (used.set(`l${id}`, objectOf(env.LEDGERS, id, env.PLACE)), all.ledger(id)),
+      event: (id) => (used.set(`e${id}`, objectOf(env.EVENTS, id, env.PLACE)), all.event(id)),
+    };
+    return { host, restart: async () => { for (const o of used.values()) await evictDurableObject(o); return host; } };
+  })) it(c.name, c.run);
+});
 
 describe("the database in a Durable Object", () => {
   it("runs a batch all or nothing", () =>
