@@ -1,5 +1,12 @@
 # @is-ali/tally-sdk
 
+## 0.27.0
+
+### Minor Changes
+
+- Money back in an event keeps its own category; without one it comes off what the event's costs were filed under. ([#72](https://github.com/Alimjan2013/tally-sdk/pull/72))
+- Breaking: groups are gone. A migration makes each one an event without dates; `trips` lists it. ([#72](https://github.com/Alimjan2013/tally-sdk/pull/72))
+
 ## 0.26.0
 
 ### Minor Changes
