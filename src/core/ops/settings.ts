@@ -4,6 +4,7 @@ import { knowFrom, ruleItems, type RuleItem } from "../know";
 import type { CategoryAnswer } from "../report";
 import { PLACE } from "../places/read";
 import type { Judgment } from "../project";
+import { merchantKey } from "../report";
 import type { Change } from "../store";
 import type { Ledger } from "../view";
 import { judge, thingInsert, thingUpdate, thingsOf } from "../view";
@@ -137,6 +138,14 @@ export function settingsOps(io: Ledger) {
     async deleteRule(id: string) {
       const r = (await rules()).find((x) => x.id === id);
       if (r) await io.write([judge({ subject: "merchant", id: r.merchant, field: "rule", value: null, by: "you" })]);
+    },
+    /** No rule for this shop, and don't ask about one again. `rules.save` still makes one. Returns the batch, for `undo`. */
+    async declineRule(merchant: string): Promise<{ batch: string }> {
+      const batch = crypto.randomUUID();
+      const key = merchantKey(merchant);
+      if (!key) throw new Error("merchant must be a shop name");
+      await io.write([judge({ subject: "merchant", id: key, field: "rule", value: null, by: "you", batch })]);
+      return { batch };
     },
   };
 }

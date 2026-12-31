@@ -10,7 +10,7 @@ export {
   costParts, groupBalances, ownerRows, settlePlan,
   type GroupCost, type GroupPayment, type GroupSplit, type MemberBalance, type Transfer,
 } from "./core/group-split";
-export { ruleFor, validateRule, type MerchantRule } from "./core/merchant-rules";
+export { ruleFor, validateRule, type MerchantRule, type RuleOffer } from "./core/merchant-rules";
 export { daysInMonth, forecastMonth, usualMonths, type MonthlyReport } from "./core/monthly-report";
 export {
   bankText, categoryParts, isExchange, isExpense, isPayback, isSaving, isTransfer, merchantKey, myAmount, paidToPerson, sameMerchantKey,

@@ -21,6 +21,14 @@ route(rulesRoutes, "delete", "/rules/:id", {}, async (c, _in, id) => {
   return { ok: true };
 });
 
+/** POST /api/rules/decline {merchant} -> no rule for this shop, and don't ask again (undo: POST /decisions/:batch/undo). */
+route(rulesRoutes, "post", "/rules/decline", {
+  body: (b: any) => {
+    const merchant = typeof b?.merchant === "string" ? b.merchant.trim() : "";
+    return merchant && merchant.length <= 200 ? { merchant } : "merchant must be a shop name";
+  },
+}, (c, { merchant }) => st(c).rules.decline(merchant));
+
 // ---------- Rules you told tally (rule things) ----------
 
 /** GET /api/rule-items -> every rule, in its list's order, with what it does in words. */

@@ -74,7 +74,7 @@ export function rowOps(io: Ledger) {
         for (const j of last.judgments) if (!ANSWER.has(j.field) && l.current("fact", id, j.field)?.id === j.id) stmts.push(judge({ id, field: j.field, value: j.value, by: "you" }));
       }
     }
-    // Your answer about what the row is: one decision (rules are learned from these).
+    // Your answer about what the row is: one decision (`rules.offer` counts these).
     const answer = (patch.kind !== undefined || "category" in patch || "to" in patch) && patch.needsReview !== true;
     if (answer) {
       // An answer settles the row, unless you say it still needs a look.

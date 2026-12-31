@@ -245,22 +245,46 @@ describe("engine on the Neon store", () => {
     await expect(store.decisions.undo(model.id)).rejects.toThrow(/Already/);
   });
 
-  it("learns a rule after the same answer twice", async () => {
+  it("offers a rule after the same answer twice, and saves nothing until you say yes", async () => {
     await store.import([openRow("a", "2026-11-02", -6, "GC MARKET 1"), openRow("b", "2026-11-09", -8, "GC Market 2"), openRow("c", "2026-11-12", -9, "GC MARKET")]);
     const rows = await store.rows.list({ from: "2026-11-01", to: "2026-11-30" });
     const [r1, r2] = rows.filter((r) => r.name !== "GC MARKET");
     await store.rows.update(r1.id, { kind: "Spend", category: "Groceries", needsReview: false });
-    expect(await store.rules.learn(r1.id)).toBeNull();
+    expect(await store.rules.offer(r1.id)).toBeNull();
     // An answer you took back (Undo) doesn't count.
     await store.rows.update(r2.id, { kind: "Spend", category: "Groceries", needsReview: false });
     await store.rows.update(r2.id, { kind: "Spend", category: null, needsReview: true });
-    expect(await store.rules.learn(r1.id)).toBeNull();
+    expect(await store.rules.offer(r1.id)).toBeNull();
     await store.rows.update(r2.id, { kind: "Spend", category: "Groceries", needsReview: false });
-    const rule = await store.rules.learn(r2.id);
-    expect(rule).toMatchObject({ merchant: "gc market", category: "Groceries", source: "learned" });
-    expect((await store.rules.list())[0].source).toBe("learned");
-    // Already covered: no second rule.
-    expect(await store.rules.learn(r2.id)).toBeNull();
+    const offer = await store.rules.offer(r2.id);
+    expect(offer).toEqual({ merchant: "gc market", kind: "Spend", category: "Groceries", share: null, times: 2 });
+    expect(await store.rules.list()).toEqual([]);
+    // No: not asked again, also not about a longer name of the same shop. Undo asks again.
+    const { batch } = await store.rules.decline(offer!.merchant);
+    expect(await store.rules.offer(r2.id)).toBeNull();
+    const [long] = await store.rows.list({ from: "2026-11-12", to: "2026-11-12" });
+    await store.rows.update(long!.id, { kind: "Spend", category: "Groceries", needsReview: false });
+    expect(await store.rules.offer(long!.id)).toBeNull();
+    await store.undo(batch);
+    expect(await store.rules.offer(r2.id)).toMatchObject({ times: 3 });
+    // Yes: covered, so nothing left to ask. A rule you removed is a no as well.
+    await store.rules.save(offer!);
+    expect((await store.rules.list())[0]).toMatchObject({ merchant: "gc market", source: "you" });
+    expect(await store.rules.offer(r2.id)).toBeNull();
+    await store.rules.delete((await store.rules.list())[0]!.id);
+    expect(await store.rules.offer(r2.id)).toBeNull();
+  });
+
+  it("offers no rule for payments of an event, and doesn't count them", async () => {
+    await store.import([openRow("a", "2026-11-02", -6, "GC MARKET 1"), openRow("b", "2026-11-09", -8, "GC Market 2"), openRow("c", "2026-11-12", -9, "GC MARKET 3")]);
+    const [a, b, c] = await store.rows.list({ from: "2026-11-01", to: "2026-11-30" });
+    const trip = await store.trips.create({ name: "Lapland", from: "2026-11-01", to: "2026-11-10" } as any);
+    await store.rows.update(a!.id, { kind: "Spend", category: "Travel", trip: trip.id, needsReview: false } as any);
+    await store.rows.update(b!.id, { kind: "Spend", category: "Travel", needsReview: false });
+    expect(await store.rules.offer(a!.id)).toBeNull();
+    expect(await store.rules.offer(b!.id)).toBeNull();
+    await store.rows.update(c!.id, { kind: "Spend", category: "Travel", needsReview: false });
+    expect(await store.rules.offer(c!.id)).toMatchObject({ times: 2 });
   });
 
   it("links a waiting invoice by score, records why, offers suggestions, and undoes the link", async () => {

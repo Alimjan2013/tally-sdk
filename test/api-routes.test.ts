@@ -107,3 +107,23 @@ describe("a receipt linked in the Inbox", () => {
     expect(await res.json()).toMatchObject({ row: { category: "Restaurants", needsReview: false, receiptItems: 1 } });
   });
 });
+
+describe("a shop filed the same way twice", () => {
+  it("brings a rule to ask about; a no is kept, and can be undone", async () => {
+    h.db = await testDb();
+    vi.stubGlobal("fetch", async () => Response.json(null));
+    const store = neonStore(h.db);
+    const day = new Date().toISOString().slice(0, 10);
+    await store.import(["1", "2"].map((n) => row(`k${n}`, day, -4, { name: `CORNER KIOSK ${n}`, category: null, needsReview: true })));
+    const [a, b] = await store.rows.list({ from: day, to: day });
+    const send = async (method: string, path: string, body: object = {}) => (await api.request(path, { ...req(authed), method, body: JSON.stringify(body) }, env)).json() as any;
+    const file = (id: string) => send("PATCH", `/transactions/${id}`, { kind: "Spend", category: "Groceries", needsReview: false });
+    expect((await file(a!.id)).offer).toBeNull();
+    expect((await file(b!.id)).offer).toMatchObject({ merchant: "corner kiosk", category: "Groceries", times: 2 });
+    expect((await send("POST", "/rules/decline", {})).error).toBeTruthy();
+    const { batch } = await send("POST", "/rules/decline", { merchant: "corner kiosk" });
+    expect((await file(b!.id)).offer).toBeNull();
+    await send("POST", `/decisions/${batch}/undo`);
+    expect((await file(b!.id)).offer).toMatchObject({ merchant: "corner kiosk" });
+  });
+});
