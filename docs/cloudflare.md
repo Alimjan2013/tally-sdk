@@ -59,7 +59,7 @@ The names of the bindings are fixed. Without `FILES`, photos and backups aren't 
 
 **`place` is for good.** `"eu"` keeps each ledger in the European Union. The same id in another place is another, empty ledger, so choose before the first one is made. On your own computer it does nothing.
 
-The other options are those of the [server](server.md#settings), `signIn` among them. The function is called once for each running copy, with `env`. For pages of your own, answer those yourself and pass the rest to `tally.worker.fetch(request, env)`.
+The other options are those of the [server](server.md#settings), `signIn` among them. The function is called once for each running copy, with `env`. So `signIn` is shared by many requests: make anything that holds on to a request or a connection, such as Better Auth on D1, inside each of its calls. Otherwise a request can hang. For pages of your own, answer those yourself and pass the rest to `tally.worker.fetch(request, env)`.
 
 `forwardTo` is where [Email Routing](https://developers.cloudflare.com/email-routing/) sends mail that is no receipt; without it, that mail is refused.
 
