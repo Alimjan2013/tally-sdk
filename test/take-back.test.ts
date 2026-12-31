@@ -1,14 +1,13 @@
 /** Taking an import back, and adding one payment by hand, on both stores. */
 import { describe, expect, it } from "vitest";
-import { postgresStore } from "../src/core/db/postgres-store";
 import { createTally, memoryStore } from "../src/index";
-import { testDb } from "./helpers/db";
+import { storeOf, testDb } from "./helpers/db";
 
 const line = (importId: string, account: string, date: string, name: string, amount: number) => ({ importId, account, date, name, amount, currency: "", fee: 0, bankType: "" });
 
 describe.each([
   ["memory", async () => memoryStore()],
-  ["Postgres", async () => postgresStore(await testDb({ empty: true }))],
+  ["SQLite", async () => storeOf(await testDb({ empty: true })).store],
 ] as const)("%s", (_, store) => {
   async function start() {
     const tally = createTally({ store: await store(), today: () => "2026-12-22" });

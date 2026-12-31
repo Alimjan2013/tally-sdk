@@ -155,7 +155,7 @@ describe("the ledger on Postgres", () => {
     const importId = `t${++n}`;
     const { trip, ...rest } = extra;
     await storeOf(db).import([{ importId, date, name, amount, currency: "EUR", amountHome: amount, fee: 0, bankType: "", account: "Everyday", kind: "Spend", category: "Travel", share: 1, needsReview: false, ...rest } as any]);
-    const [r] = await db.query("select id::text from facts where external_id = $1", [importId]);
+    const [r] = await db.query("select id from facts where external_id = ?", [importId]);
     if (trip) await storeOf(db).trips.tag(trip, [r.id]);
     return r.id as string;
   };

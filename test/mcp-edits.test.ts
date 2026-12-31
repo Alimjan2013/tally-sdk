@@ -233,7 +233,7 @@ describe("short ids", () => {
   it("one that fits two things is refused with both, one that fits none is named; a full one works", async () => {
     const full = id("Taxi");
     const twin = `${short(full)}-0000-4000-8000-000000000000`;
-    await ledger().query("insert into things (id, type, name, data) values (?, 'person', 'Twin', '{}')", [twin]);
+    await ledger().query("insert into things (id, type, name, data, archived) values (?, 'person', 'Twin', '{}', 0)", [twin]);
     await ledger().query("update ledger set version = version + 1");
     const file = (payment: string) => ask("change_payments", { changes: [{ payment_ids: [payment], share: 0.5 }], why });
     const { error } = await file(short(full));

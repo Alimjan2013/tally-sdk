@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEMO_ACCOUNTS as ACC } from "../src/core/demo";
-import { checkBalances, checkBankAccounts, checkBills, checkConnections, checkConversions, describe as describeAlert, listAlerts, recordJob, saveFound, setAlertStatus } from "../src/core/alerts";
+import { listAlerts, recordJob, saveFound, setAlertStatus } from "../src/sqlite/alerts";
+import { checkBalances, checkBankAccounts, checkBills, checkConnections, checkConversions, describe as describeAlert } from "../src/core/alerts";
 import type { BalanceRow, Snapshot } from "../src/core/balances";
 import type { AccountDef } from "../src/core/accounts";
 import type { Fact } from "../src/core/project";

@@ -133,7 +133,7 @@ describe("bringing the account in", () => {
       const days = Array.from({ length: 100 }, (_, i) => new Date(Date.UTC(2025, 11, 25 + i)).toISOString().slice(0, 10));
       return String(url).includes("frankfurter") ? Response.json({ base: "EUR", rates: Object.fromEntries(days.map((d) => [d, { CNY: 7.8 }])) }) : new Response("{}", { status: 500 });
     });
-    await tellTally(h.db, { me: ["Robin Example"] });
+    await tellTally(app.store(), { me: ["Robin Example"] });
     const eb = (id: string, name: string, amount: number, currency: string, date: string): RawRow => ({ importId: `eb|Travel Money|${currency}.${id}`, account: "Travel Money", date, name, amount, currency, amountHome: currency === "EUR" ? amount : null, fee: 0, bankType: amount > 0 ? "IN" : "OUT" }) as RawRow;
     await ingest({ store: fresh() }, [
       eb("B1", "BALANCE-1 Converted 101.00 EUR to 780.00 CNY", -101, "EUR", "2026-01-03"),

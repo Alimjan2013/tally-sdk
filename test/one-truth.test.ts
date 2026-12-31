@@ -93,7 +93,7 @@ describe("a rule you add later", () => {
 });
 
 describe("two runs at once", () => {
-  for (const [name, make] of [["memory", async () => memoryStore()], ["Postgres", async () => dbStore(await testDb())]] as const)
+  for (const [name, make] of [["memory", async () => memoryStore()], ["SQLite", async () => storeOf(await testDb()).store]] as const)
     it(`book a repayment once (${name})`, async () => {
       const store = await make();
       const { tally, id, owes } = await setup(store);

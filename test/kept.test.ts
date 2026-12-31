@@ -105,7 +105,7 @@ describe("renaming a category", () => {
     const db = await testDb();
     const store = storeOf(db, {} as any);
     await store.import([line("f", "2026-09-01", -22, "Fonia", { category: "Phone" })]);
-    await db.query(`insert into things (type, key, name, data) values ('merchant', 'fonia', 'Fonia', '{"recurring": {"amount": 22, "amountSeen": 22, "status": "active", "category": "Phone"}}')`);
+    await store.store.apply([{ op: "putThing", thing: { type: "merchant", key: "fonia", name: "Fonia", data: { recurring: { amount: 22, amountSeen: 22, status: "active", category: "Phone" } } } }]);
     await store.categories.rename("Phone", "Bills");
     expect((await store.recurring.list())[0]!.category).toBe("Bills");
   });
@@ -179,8 +179,8 @@ describe("filing on its own", () => {
 describe("a rule saved under an older merchant key", () => {
   it("still files its merchant", async () => {
     const db = await testDb();
-    await db.query(`insert into judgments (subject_type, subject_id, field, value, by) values ('merchant', 'to ruska', 'rule', '{"id": "r1", "kind": "Spend", "category": "Housing", "share": null}', 'you')`);
     const store = storeOf(db, {} as any);
+    await store.store.apply([{ op: "judge", judgment: { subject: "merchant", of: "to ruska", field: "rule", value: { id: "r1", kind: "Spend", category: "Housing", share: null }, by: "you" } }]);
     const { kind: _k, category: _c, share: _s, needsReview: _n, ...raw } = line("a", "2026-09-01", -900, "To Ruska Oy");
     await store.import([raw]);
     expect(await runStep(storeOf(db).store, "rules")).toMatchObject({ decided: 1 });

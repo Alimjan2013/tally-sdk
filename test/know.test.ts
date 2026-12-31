@@ -100,7 +100,7 @@ describe("renaming a category", () => {
 describe("Settings › Rules", () => {
   it("lists every rule in words, turns one off and moves one", async () => {
     const db = await testDb({ empty: true });
-    await tellTally(db, { me: ["Robin Example"] });
+    await tellTally(storeOf(db), { me: ["Robin Example"] });
     const store = storeOf(db);
     const all = await store.rules.items();
     expect(new Set(all.map((r) => r.list))).toEqual(new Set(["row", "unpaired", "category", "savings"]));
