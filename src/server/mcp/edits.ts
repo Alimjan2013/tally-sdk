@@ -1,13 +1,13 @@
 /**
  * What an AI connected over MCP can change, for a user who allowed it. Every tool in EDIT_TOOLS only proposes: it works on
- * a copy of the ledger (core/db/ai-apps.ts) and says what it would do. `save_change` is the one that saves, all of it or
+ * a copy of the ledger (sqlite/ai-apps.ts) and says what it would do. `save_change` is the one that saves, all of it or
  * none, and `undo` takes it back whole. There is no tool for what can't be undone: linking a bank, deleting an account or
  * an original, sign-in.
  */
 import { z } from "zod";
-import { PROPOSAL_DAYS, undoAiChange } from "../../core/db/ai-apps";
-import { createUpload, UPLOAD_MINUTES } from "../../core/db/uploads";
-import type { NeonStore } from "../../core/db/neon-store";
+import { PROPOSAL_DAYS, undoAiChange } from "../../sqlite/ai-apps";
+import { createUpload, UPLOAD_MINUTES } from "../../sqlite/uploads";
+import type { LedgerStore } from "../../sqlite/ledger";
 import { SUB_CATEGORIES } from "../../core/receipts";
 import { bankText, merchantKey, type Txn } from "../../core/report";
 import type { Tally } from "../../core/tally";
@@ -407,7 +407,7 @@ export const UNDO = {
   title: "Undo a change",
   description: "Takes back one change an AI made, all of it, by the change_id it was given (or from the history tool). It says so when something later rests on it.",
   input: z.strictObject({ change_id: ID }),
-  run: async (store: NeonStore, { change_id }: { change_id: string }) => ({ undone: true, changed: told(await undoAiChange(store, change_id)) }),
+  run: async (store: LedgerStore, { change_id }: { change_id: string }) => ({ undone: true, changed: told(await undoAiChange(store, change_id)) }),
 };
 
 export const UPLOAD = {
@@ -415,8 +415,8 @@ export const UPLOAD = {
   title: "Give a link to upload a bill",
   description: `A link for the user to put bank statements and bills into tally themselves: a bank's CSV or PDF, or the bill Alipay or WeChat Pay mails (the zip as it came; its password is asked on the page). Use it when a file has the payments, instead of asking for the file here or typing its lines over. Give the user the link exactly as it is, and only them: whoever has it can add payments. It works for one import, for ${UPLOAD_MINUTES} minutes. The page shows what is new before anything is saved. When they say it is done, the history tool lists the import first in changes_by_ai, with its change_id for undo; then look at to_do.`,
   input: z.strictObject({ why: z.string().min(3).max(200).describe("Which file and what for, for the user, in their language: the page shows it, and it is kept with the import.") }),
-  run: async (store: NeonStore, by: { client: string; why: string }, page: string) => {
-    const { token, expiresAt } = await createUpload(store.db, by);
+  run: async (store: LedgerStore, ledger: string, by: { client: string; why: string }, page: string) => {
+    const { token, expiresAt } = await createUpload(store.db, ledger, by);
     // In the fragment: a browser keeps that to itself, so the secret is in no server's log.
     return { url: `${page}#${token}`, works_until: expiresAt };
   },

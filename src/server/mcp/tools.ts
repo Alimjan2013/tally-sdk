@@ -4,16 +4,15 @@
  * everything they return goes through `withoutNumbers` (server.ts).
  */
 import { z } from "zod";
-import { listAlerts } from "../../core/alerts";
-import { listConnections } from "../../core/bank/sync";
-import { listAiChanges } from "../../core/db/ai-apps";
-import type { NeonStore } from "../../core/db/neon-store";
-import { loadWorth } from "../../core/db/reports";
-import { findRows, lastPayments, readMonth } from "../../core/db/read-model";
 import { addMonths, monthEnd } from "../../core/monthly-report";
 import { categoryParts, isExpense, isMove, isPayback, myAmount, type MonthReport, type Txn } from "../../core/report";
 import { addDays, fromCents, toCents } from "../../core/util";
-import { view } from "../views";
+import { listAiChanges } from "../../sqlite/ai-apps";
+import { listAlerts } from "../../sqlite/alerts";
+import { listConnections } from "../../sqlite/bank";
+import type { LedgerStore } from "../../sqlite/ledger";
+import { findRows, lastPayments, readMonth, view } from "../reads";
+import { loadWorth } from "../reports";
 import { ID } from "./ids";
 import { cut, DAY } from "./shared";
 
@@ -26,7 +25,7 @@ const MONTH = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "YYYY-MM");
 const sum = (list: number[]) => fromCents(list.reduce((s, x) => s + toCents(x), 0));
 
 type Names = Map<string, string>;
-const eventNames = async (store: NeonStore): Promise<Names> => {
+const eventNames = async (store: LedgerStore): Promise<Names> => {
   const { trips } = await view(store, "trips");
   return new Map(trips.map((e) => [e.id, e.name]));
 };
@@ -82,11 +81,11 @@ function costs(m: MonthReport | undefined) {
 }
 
 /** The payments that make up each category of a month, biggest first. */
-async function behind(store: NeonStore, month: { rows: Txn[] }, report: MonthReport | undefined) {
+async function behind(store: LedgerStore, month: { rows: Txn[] }, report: MonthReport | undefined) {
   const { rows } = month;
   // Money back in an event may come off what the event cost, in whatever month that was.
   const events = [...new Set(rows.flatMap((r) => (isPayback(r) && r.trip ? [r.trip] : [])))];
-  const more = await Promise.all(events.map((event) => findRows(store.db, store, { from: "1970-01-01", to: "9999-12-31", event })));
+  const more = await Promise.all(events.map((event) => findRows(store, { from: "1970-01-01", to: "9999-12-31", event })));
   const parts = categoryParts([...new Map([...rows, ...more.flatMap((m) => m.rows)].map((r) => [r.id, r])).values()]);
   const known = new Set(costs(report).map((c) => c.category));
   const out = new Map<string, { row: Txn; cost: number }[]>();
@@ -106,9 +105,9 @@ export interface Tool<S extends z.ZodRawShape = z.ZodRawShape> {
   title: string;
   description: string;
   input: z.ZodObject<S>;
-  run: (store: NeonStore, input: any) => Promise<unknown>;
+  run: (store: LedgerStore, input: any) => Promise<unknown>;
 }
-const tool = <S extends z.ZodRawShape>(t: Omit<Tool<S>, "input" | "run"> & { input: S; run: (store: NeonStore, input: z.infer<z.ZodObject<S>>) => Promise<unknown> }): Tool => ({ ...t, input: z.strictObject(t.input) }) as unknown as Tool;
+const tool = <S extends z.ZodRawShape>(t: Omit<Tool<S>, "input" | "run"> & { input: S; run: (store: LedgerStore, input: z.infer<z.ZodObject<S>>) => Promise<unknown> }): Tool => ({ ...t, input: z.strictObject(t.input) }) as unknown as Tool;
 
 export const READ_TOOLS: Tool[] = [
   tool({
@@ -121,7 +120,7 @@ export const READ_TOOLS: Tool[] = [
       const today = await store.today();
       const m = month ?? today.slice(0, 7);
       if (months && compare_to) throw new Error("Give compare_to or months, not both.");
-      const now = await readMonth(store.db, store, m);
+      const now = await readMonth(store, m);
       const report = (x: string) => now.summary.report.months.find((r) => r.month === x);
       if (months) {
         const list = now.summary.report.months.filter((r) => r.month <= m && r.month > addMonths(m, -months)).sort((a, b) => a.month.localeCompare(b.month));
@@ -146,7 +145,7 @@ export const READ_TOOLS: Tool[] = [
         biggest: brief(biggest, 10),
       };
       if (!compare_to) return out;
-      const before = await readMonth(store.db, store, compare_to);
+      const before = await readMonth(store, compare_to);
       const theirs = await behind(store, before, report(compare_to));
       const cost = (x: string, c: string) => costs(report(x)).find((k) => k.category === c)?.amount ?? 0;
       const differ = [...new Set([m, compare_to].flatMap((x) => costs(report(x)).map((c) => c.category)))]
@@ -187,7 +186,7 @@ export const READ_TOOLS: Tool[] = [
       if (from > to) throw new Error("`from` is after `to`.");
       const [subscriptions, { rows, summary }, events] = await Promise.all([
         q.text ? view(store, "subscriptions") : null,
-        findRows(store.db, store, { from, to, text: q.text, amount: q.amount, within: q.within, account: q.account, category: q.category === NO_CATEGORY ? "" : q.category, event: q.event, needsReview: q.needs_answer }),
+        findRows(store, { from, to, text: q.text, amount: q.amount, within: q.within, account: q.account, category: q.category === NO_CATEGORY ? "" : q.category, event: q.event, needsReview: q.needs_answer }),
         eventNames(store),
       ]);
       const size = (r: Txn) => Math.abs(r.kind && !isMove(r) ? myAmount(r) : (r.amountHome ?? 0));
@@ -271,7 +270,7 @@ export const READ_TOOLS: Tool[] = [
         view(store, "inbox"),
         listAlerts(store.db),
         store.places.list(),
-        findRows(store.db, store, { from: "1970-01-01", to: "9999-12-31", needsReview: true }),
+        findRows(store, { from: "1970-01-01", to: "9999-12-31", needsReview: true }),
         eventNames(store),
       ]);
       const { list, left_out } = cut([...open.rows].sort((a, b) => Math.abs(b.amountHome ?? 0) - Math.abs(a.amountHome ?? 0)), limit ?? 40);
@@ -314,7 +313,7 @@ export const READ_TOOLS: Tool[] = [
     input: {},
     async run(store) {
       const [{ accounts }, balances, connections] = await Promise.all([view(store, "accounts"), view(store, "balances"), listConnections(store.db)]);
-      const last = await lastPayments(store.db, store);
+      const last = await lastPayments(store);
       const synced = connections.flatMap((c) => c.accounts.map((a) => ({ ...a, last: c.lastSyncAt, status: c.status, error: c.lastError })));
       const names = [...new Set([...accounts.map((a) => a.name), ...balances.accounts.map((b) => b.account)])];
       return {

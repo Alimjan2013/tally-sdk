@@ -12,14 +12,21 @@ export interface LedgerCtx {
   files?: Files;
   fetch: typeof fetch;
   later: Platform["later"];
+  now: () => Date;
+  /** Fills the demo again. */
+  resetDemo(): Promise<void>;
 }
 
 /** Who a request is from, as the front found out. The front takes this header off everything that comes in, so a unit can believe it. */
-export type Caller = { by: "account"; owner: boolean; email?: string; name?: string } | { by: "token"; owner: true } | { by: "demo" } | { by: "app"; client: string } | { by: "link" } | { by: "event"; event: string };
+export type Caller = { by: "account"; owner: boolean; email?: string; name?: string } | { by: "token"; owner: true } | { by: "demo" } | { by: "app"; client: string } 
+  // Never a person with the whole ledger: each of these reaches one path of it only.
+  | { by: "link" } | { by: "event"; event: string } | { by: "mail" } | { by: "watch" };
 export const CALLER = "x-tally-caller";
 /** The request, as this caller's. */
 export const as = (caller: Caller, req: Request): Request => {
   const out = new Request(req);
+  // Whoever is behind it was let in by the front; the ledger has no use for what they showed there.
+  for (const name of [...out.headers.keys()]) if (name.startsWith("x-tally-") || name === "cookie" || name === "authorization") out.headers.delete(name);
   out.headers.set(CALLER, encodeURIComponent(JSON.stringify(caller)));
   return out;
 };

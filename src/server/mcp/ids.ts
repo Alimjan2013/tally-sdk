@@ -3,7 +3,7 @@
  * model copies a long one wrong. A full id is taken too. Only here: everything behind the MCP server knows full ids.
  */
 import { z } from "zod";
-import type { Db } from "../../core/db/client";
+import type { Db } from "../../sqlite/db";
 
 const SHORT = /^[\da-f]{8}$/i;
 const FULL = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
@@ -30,10 +30,9 @@ export async function fullIds<T>(db: Db, input: T): Promise<T> {
   walk(input, (s, key) => (TAKES.has(key) && SHORT.test(s) && asked.add(s.toLowerCase()), s));
   if (!asked.size) return input;
   // By range, so the primary key finds them.
-  const rows = await db.query<{ short: string; id: string }>(
-    `select w.short, x.id::text from unnest($1::text[]) as w(short) cross join lateral (${TABLES.map((t) => `select id from ${t} where id between (w.short || '-0000-0000-0000-000000000000')::uuid and (w.short || '-ffff-ffff-ffff-ffffffffffff')::uuid`).join(" union ")}) x`,
-    [[...asked]],
-  );
+  const rows = (
+    await db.batch([...asked].map((short) => ({ text: TABLES.map((t) => `select id from ${t} where id >= ? and id < ?`).join(" union "), params: TABLES.flatMap(() => [`${short}-`, `${short}.`]) })))
+  ).flatMap((found, i) => found.map((r: { id: string }) => ({ short: [...asked][i]!, id: r.id })));
   return walk(input, (s, key) => {
     if (!TAKES.has(key) || !SHORT.test(s)) return s;
     const found = rows.filter((r) => r.short === s.toLowerCase());
