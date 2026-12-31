@@ -14,6 +14,7 @@ import { addMonths, monthEnd } from "../../core/monthly-report";
 import { categoryParts, isExpense, isMove, isPayback, myAmount, type MonthReport, type Txn } from "../../core/report";
 import { addDays, fromCents, toCents } from "../../core/util";
 import { view } from "../views";
+import { ID } from "./ids";
 import { cut, DAY } from "./shared";
 
 /** What reports call a payment with no category. */
@@ -174,7 +175,7 @@ export const READ_TOOLS: Tool[] = [
       to: DAY.optional().describe("Default: today."),
       account: z.string().optional().describe("Exact name, from the accounts tool."),
       category: z.string().optional().describe("Exact name, from the setup tool."),
-      event: z.string().optional().describe("The id of an event, from the setup tool."),
+      event: ID.optional().describe("The id of an event, from the setup tool."),
       needs_answer: z.literal(true).optional().describe("Only payments tally couldn't file."),
       sort: z.enum(["newest", "biggest"]).optional().describe("Default: newest first. biggest: what cost or brought in most."),
       limit: z.number().int().min(1).max(100).optional().describe("Default 30."),
@@ -400,7 +401,7 @@ export const READ_TOOLS: Tool[] = [
     description:
       "What was decided about payments, by whom, why, and what it was before. Give payment_id for one payment. Give month and since to see why a month that was over still changed: the answers given after `since` and the payments that came in late. Give nothing for the latest changes made by an AI, with the change_id that undoes each. It can't show a change in how tally itself counts.",
     input: {
-      payment_id: z.uuid().optional(),
+      payment_id: ID.optional(),
       month: MONTH.optional().describe("The month the payments are dated in."),
       since: DAY.optional().describe("Needed with month: only what happened from this day on."),
     },

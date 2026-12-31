@@ -564,4 +564,24 @@ update things set data = (data - 'date') || '{"kind": "trip"}'::jsonb where type
 
 insert into schema_migrations (version) values ('0014_groups_are_events') on conflict do nothing;
 `,
+  "0015_ai_proposals": String.raw`-- What an AI proposed to change, until it is saved or a week has gone (core/db/ai-apps.ts). Not in the backup: nothing here is in the books.
+create table ai_proposals (
+  owner_id   uuid not null default nullif(current_setting('tally.user_id', true), '')::uuid references users (id) on delete cascade,
+  id         uuid primary key default gen_random_uuid(),
+  client     text not null,
+  tool       text not null,
+  why        text not null,
+  input      jsonb not null,
+  -- A hash of what the user was shown: only that is saved.
+  shown      text not null,
+  change_id  uuid,
+  created_at timestamptz not null default now()
+);
+create index ai_proposals_owner on ai_proposals (owner_id, created_at);
+alter table ai_proposals enable row level security;
+create policy owner_only on ai_proposals to tally_user using (owner_id = nullif(current_setting('tally.user_id', true), '')::uuid) with check (owner_id = nullif(current_setting('tally.user_id', true), '')::uuid);
+grant select, insert, update, delete on ai_proposals to tally_user;
+
+insert into schema_migrations (version) values ('0015_ai_proposals') on conflict do nothing;
+`,
 };

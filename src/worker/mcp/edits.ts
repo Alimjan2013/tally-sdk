@@ -1,10 +1,11 @@
 /**
- * What an AI connected over MCP can change, for a user who allowed it. Every tool works on a copy of the ledger first
- * (core/db/ai-apps.ts), so it can show what it would do, saves all of it or none, and can be undone whole. There is no
- * tool for what can't be undone: linking a bank, deleting an account or an original, sign-in.
+ * What an AI connected over MCP can change, for a user who allowed it. Every tool in EDIT_TOOLS only proposes: it works on
+ * a copy of the ledger (core/db/ai-apps.ts) and says what it would do. `save_change` is the one that saves, all of it or
+ * none, and `undo` takes it back whole. There is no tool for what can't be undone: linking a bank, deleting an account or
+ * an original, sign-in.
  */
 import { z } from "zod";
-import { undoAiChange } from "../../core/db/ai-apps";
+import { PROPOSAL_DAYS, undoAiChange } from "../../core/db/ai-apps";
 import { createUpload, UPLOAD_MINUTES } from "../../core/db/uploads";
 import type { NeonStore } from "../../core/db/neon-store";
 import { SUB_CATEGORIES } from "../../core/receipts";
@@ -12,16 +13,16 @@ import { bankText, merchantKey, type Txn } from "../../core/report";
 import type { Tally } from "../../core/tally";
 import type { Effect } from "../../core/together";
 import { addDays } from "../../core/util";
+import { ID } from "./ids";
 import { cut, DAY } from "./shared";
 
-const IDS = z.array(z.uuid()).min(1).max(200);
+const IDS = z.array(ID).min(1).max(200);
 const KIND = z.enum(["Spend", "Earn", "Move"]);
 const CATEGORY = z.string().min(1).max(100);
 const PERSON = z.string().min(1).max(100).describe("A name, or a person_id from the people tool.");
-/** Every tool that changes something takes these. */
+/** Every tool that proposes a change takes this. */
 const always = {
   why: z.string().min(3).max(200).describe("Why, for the user, in their language: what it rests on. It is kept with the change."),
-  preview: z.boolean().optional().describe("true: say what would change and save nothing."),
 };
 
 /** What `withoutNumbers` puts in place of a number or an address: written back, it would replace the real one. */
@@ -35,13 +36,13 @@ export interface EditTool<S extends z.ZodRawShape = z.ZodRawShape> {
   title: string;
   description: string;
   input: z.ZodObject<S>;
-  /** Shown to the user as a card with Save or Undo. Only for a tool that changes nothing the second time: a card stays in the chat, and Save can be tapped again. */
+  /** Shown to the user as a card with Save, then Undo. Only for a tool whose whole effect the card can draw (tally's chat-card.tsx). */
   card?: true;
   /** Works on the copy. What it returns is told beside what changed. */
   run: (tally: Tally, input: any) => Promise<Record<string, unknown> | void>;
 }
 const edit = <S extends z.ZodRawShape>(t: Omit<EditTool<S>, "input" | "run"> & { input: S; run: (tally: Tally, input: z.infer<z.ZodObject<S>>) => Promise<Record<string, unknown> | void> }): EditTool =>
-  ({ ...t, input: z.strictObject({ ...t.input, ...always }) }) as unknown as EditTool;
+  ({ ...t, description: `Proposes, saves nothing. ${t.description}`, input: z.strictObject({ ...t.input, ...always }) }) as unknown as EditTool;
 
 async function knownCategory(tally: Tally, name: string | null | undefined, isNew?: boolean) {
   if (!name) return;
@@ -93,7 +94,7 @@ export const EDIT_TOOLS: EditTool[] = [
             share: z.number().min(0).max(1).optional().describe("The user's part of the cost, 0 to 1. 1: all theirs."),
             name: z.string().min(1).max(200).optional().describe("What to call it. The bank's own text is kept."),
             add_note: z.string().min(1).max(500).optional().describe("Added behind the note that is there."),
-            event: z.uuid().nullable().optional().describe("The id of an event from the setup tool; null takes it out."),
+            event: ID.nullable().optional().describe("The id of an event from the setup tool; null takes it out."),
           }),
         )
         .min(1)
@@ -164,9 +165,9 @@ export const EDIT_TOOLS: EditTool[] = [
         )
         .max(50)
         .optional(),
-      joint_payments: z.array(z.strictObject({ payment_id: z.uuid(), whose: z.enum(["shared", "me", "partner"]) })).max(50).optional(),
-      receipts: z.array(z.strictObject({ receipt_id: z.string(), payment_id: z.uuid() })).max(50).optional(),
-      subscriptions: z.array(z.strictObject({ id: z.uuid(), answer: z.enum(["yes", "no", "price_seen"]) })).max(50).optional(),
+      joint_payments: z.array(z.strictObject({ payment_id: ID, whose: z.enum(["shared", "me", "partner"]) })).max(50).optional(),
+      receipts: z.array(z.strictObject({ receipt_id: z.string(), payment_id: ID })).max(50).optional(),
+      subscriptions: z.array(z.strictObject({ id: ID, answer: z.enum(["yes", "no", "price_seen"]) })).max(50).optional(),
     },
     async run(tally, q) {
       if (![q.money_with_people, q.joint_payments, q.receipts, q.subscriptions].some((x) => x?.length)) throw new Error("No answer given.");
@@ -195,7 +196,7 @@ export const EDIT_TOOLS: EditTool[] = [
       amount: z.number().optional().describe("write_down: above 0 they owe the user, below 0 the user owes them. let_go: how much, default all."),
       note: z.string().min(1).max(300).optional().describe("write_down: what it was for."),
       category: CATEGORY.optional().describe("call_even, let_go: where it counts, when a payment is behind it."),
-      entry_id: z.uuid().optional(),
+      entry_id: ID.optional(),
       other: PERSON.optional().describe("same_as: the person they really are; this one's name stays."),
       name: z.string().min(1).max(100).optional().describe("rename"),
       new_person: z.literal(true).optional().describe("write_down: a person tally doesn't know yet."),
@@ -228,7 +229,7 @@ export const EDIT_TOOLS: EditTool[] = [
       shop_rules: z
         .array(
           z.strictObject({
-            like_payment: z.uuid().describe("A payment of that shop: the rule goes by how the bank writes it."),
+            like_payment: ID.describe("A payment of that shop: the rule goes by how the bank writes it."),
             kind: KIND,
             category: CATEGORY.nullable().optional(),
             to: z.string().max(100).nullable().optional(),
@@ -270,7 +271,7 @@ export const EDIT_TOOLS: EditTool[] = [
     name: "add_payment",
     title: "Add payments",
     description:
-      "Write down payments that no bank line shows yet, all of them in one call: cash, or ones the user shows you before their bill comes. No need to search first: it says when there is one like it already, and adds nothing then. For Alipay or WeChat give `bill` with the full order number, so the monthly bill knows it is the same one; when a bank's own line comes later (same account and amount, within days) it takes this one's place.",
+      "Write down payments that no bank line shows yet, all of them in one call: cash, or ones the user shows you before their bill comes. No need to search first: it says when there is one like it already, and proposes nothing then. For Alipay or WeChat give `bill` with the full order number, so the monthly bill knows it is the same one; when a bank's own line comes later (same account and amount, within days) it takes this one's place.",
     input: {
       payments: z
         .array(
@@ -315,7 +316,7 @@ export const EDIT_TOOLS: EditTool[] = [
       const filed = made.filter(({ q }) => q.kind || q.category);
       if (filed.length) await tally.rows.updateMany(filed.map(({ q, id }) => ({ id, change: { ...(q.kind ? { kind: q.kind } : {}), ...(q.category ? { category: q.category } : {}) } })));
       const waits = [];
-      for (const { id } of made) if ((await paymentOf(tally, id)).amountHome == null) waits.push(id);
+      for (const { id, q: { name } } of made) if ((await paymentOf(tally, id)).amountHome == null) waits.push(name);
       return { payment_ids: made.map((m) => m.id), ...(waits.length ? { no_exchange_rate_yet: waits, note: "Those aren't counted until there is a rate." } : {}) };
     },
   }),
@@ -324,7 +325,7 @@ export const EDIT_TOOLS: EditTool[] = [
     name: "add_receipt",
     title: "Add a receipt",
     description:
-      "Save what a receipt, invoice or booking says, read from a picture the user showed you. With payment_id it goes on that payment; without, tally finds the payment or keeps it waiting. It never adds to spending: only the payment counts. The picture itself is not kept. File the payment with change_payments by what was bought.",
+      "Save what a receipt, invoice or booking says, read from a picture the user showed you. With payment_id it goes on that payment; without, tally finds the payment or keeps it waiting. It never adds to spending: only the payment counts. The picture itself is not kept. Once saved, file the payment with change_payments by what was bought.",
     input: {
       shop: z.string().min(1).max(100),
       date: DAY,
@@ -333,7 +334,7 @@ export const EDIT_TOOLS: EditTool[] = [
       items: z.array(z.strictObject({ name: z.string().min(1).max(200), price: z.number().describe("For the whole line. Below 0: a discount."), type: z.enum(SUB_CATEGORIES).optional() })).min(1).max(150),
       kind: z.enum(["receipt", "invoice", "booking"]).optional(),
       due: DAY.optional().describe("An invoice's due date."),
-      payment_id: z.uuid().optional(),
+      payment_id: ID.optional(),
       even_if_similar: z.literal(true).optional().describe("One like it is saved already and the user says this is another one."),
     },
     async run(tally, q) {
@@ -354,7 +355,7 @@ export const EDIT_TOOLS: EditTool[] = [
     name: "check_balance",
     title: "Set a balance right",
     description:
-      "What an account really holds, read off the bank's app by the user. Preview it first: a difference (`gap`) usually means a payment is missing or doubled, so look for that amount before you set the balance over it.",
+      "What an account really holds, read off the bank's app by the user. A difference (`gap`) usually means a payment is missing or doubled, so look for that amount before you save the balance over it.",
     input: { account: z.string().describe("Exact name, from the accounts tool."), balance: z.number().describe("In the account's currency."), date: DAY.optional().describe("Default: today.") },
     async run(tally, q) {
       const accounts = await tally.accounts.list();
@@ -386,11 +387,18 @@ export function told(e: Effect) {
   };
 }
 
+export const SAVE = {
+  name: "save_change",
+  title: "Save a proposed change",
+  description: `Saves one proposal, all of it or nothing, by the proposal_id a proposing tool gave. Works for ${PROPOSAL_DAYS} days. When the books moved on since and it would now do something else, it saves nothing and says what it would do now: show the user that, then save again. Saving the same one twice is one change. The answer has the change_id for undo.`,
+  input: z.strictObject({ proposal_id: ID }),
+};
+
 export const UNDO = {
   name: "undo",
   title: "Undo a change",
   description: "Takes back one change an AI made, all of it, by the change_id it was given (or from the history tool). It says so when something later rests on it.",
-  input: z.strictObject({ change_id: z.uuid() }),
+  input: z.strictObject({ change_id: ID }),
   run: async (store: NeonStore, { change_id }: { change_id: string }) => ({ undone: true, changed: told(await undoAiChange(store, change_id)) }),
 };
 
