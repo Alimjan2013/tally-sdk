@@ -12,6 +12,10 @@ export default defineConfig({
         plugins: [cloudflareTest({ wrangler: { configPath: "./test/cloudflare/trial/wrangler.jsonc" }, miniflare: { bindings: { TOKEN: "test" } } })],
         test: { name: "cloudflare", include: ["test/cloudflare/*.test.ts"], testTimeout: 30_000 },
       },
+      {
+        plugins: [cloudflareTest({ wrangler: { configPath: "./test/cloudflare/app/wrangler.jsonc" } })],
+        test: { name: "cloudflare-app", include: ["test/cloudflare/app/*.test.ts"], testTimeout: 30_000 },
+      },
     ],
   },
 });

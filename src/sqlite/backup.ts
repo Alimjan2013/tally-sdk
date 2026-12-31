@@ -22,9 +22,9 @@ interface Head {
 }
 
 const quoted = (name: string) => `"${name.replace(/"/g, '""')}"`;
-/** The tables, parents before the tables that refer to them. Not SQLite's own nor Cloudflare's. */
+/** The tables, parents before the tables that refer to them. Not SQLite's own, nor what the platform keeps beside them: those start with "_". */
 const tablesIn = async (db: Db) =>
-  (await db.query<{ name: string }>("select name from sqlite_master where type = 'table' and name not glob 'sqlite_*' and name not glob '_cf_*' order by rowid")).map((t) => t.name);
+  (await db.query<{ name: string }>("select name from sqlite_master where type = 'table' and name not glob 'sqlite_*' and name not glob '_*' order by rowid")).map((t) => t.name);
 
 /** Everything in this database as it is at one moment, or null when tally never wrote to it. */
 export async function dumpLedger(db: Db, id: string, now = new Date()): Promise<string | null> {

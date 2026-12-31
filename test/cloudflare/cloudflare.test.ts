@@ -102,6 +102,8 @@ describe("backups", () => {
     await call("from/fill?n=200", "POST");
     const { key } = await call("from/backup", "POST");
     expect(key).toMatch(/^backups\/[0-9a-f-]{36}\/\d{4}-\d\d-\d\d\.ndjson$/);
+    // `wrangler dev` keeps a table of its own beside ours.
+    await inside("to", (db) => db.query("create table __platform (n integer)"));
     expect(await call(`to/operator/load?key=${key}`)).toMatchObject({ id: idOf("from"), rows: 200 + 800 + 1 });
     const rows = (id: string) => inside(id, async (db) => JSON.stringify([await db.query("select * from facts order by seq"), await db.query("select * from judgments order by seq"), await db.query("select * from ledger")]));
     expect(await rows("to")).toBe(await rows("from"));
