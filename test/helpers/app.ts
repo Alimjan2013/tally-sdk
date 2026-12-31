@@ -35,6 +35,8 @@ export function memoryFiles(): Files & { all: Map<string, { data: ArrayBuffer; t
 export interface TestApp {
   request(path: string, init?: RequestInit): Promise<Response>;
   front: ReturnType<typeof createFront>;
+  /** The settings everything here reads: a test may change one on the way. */
+  settings: Settings;
   /** The store of a ledger, on the same database the app uses. */
   store(id?: string): LedgerStore;
   db(kind: "ledger" | "event", id: string): Db;
@@ -72,13 +74,12 @@ export async function testApp(o: { settings?: Settings; empty?: boolean; files?:
     return units.get(name)!;
   };
   const host: Host = { ledger: (id) => unit("ledger", id), event: (id) => unit("event", id) };
-  if (!o.empty) {
-    await migrate(db("ledger", OWNER), LEDGER);
-    await tellTally(storeOf(db("ledger", OWNER)), { employer: "example employer", kitty: { account: "Everyday", pocket: "Kitty" } });
-  }
-  const front = createFront({ host, settings, signIn: cookieSignIn, owner: OWNER, ...o });
+  await migrate(db("ledger", OWNER), LEDGER);
+  if (!o.empty) await tellTally(storeOf(db("ledger", OWNER)), { employer: "example employer", kitty: { account: "Everyday", pocket: "Kitty" } });
+  const front = createFront({ signIn: cookieSignIn, owner: OWNER, ...o, host, settings });
   return {
     front,
+    settings,
     request: (path, init) => front.fetch(new Request(new URL(path, "https://tally.test"), init)),
     store: (id = OWNER) => storeOf(db("ledger", id)),
     db,

@@ -1,8 +1,8 @@
 /**
  * @is-ali/tally-sdk/auth: optional sign-in for an app built on the SDK. It only needs the web's own Request, Response,
- * fetch and crypto, so it runs in any framework (Hono, Next.js, plain Bun) and never touches your data. The Worker
- * uses this same file. It says who someone is; userForLogin (from ./postgres) says whose data that opens, for these
- * accounts and for any other sign-in you use instead.
+ * fetch and crypto, so it runs in any framework (Hono, Next.js, plain Bun) and never touches your data. The server's
+ * front (../server) uses this same file. It says who someone is; which ledger that opens is your app's to say: keep it
+ * with the account in your own database, or work it out from the account's id with ledgerIdFor.
  *
  * Account sign-in goes through Neon Auth (Better Auth), configured by NEON_AUTH_URL. The browser talks to your own
  * domain and `proxyAuth` passes those requests on, so the session cookie belongs to your domain (no third-party
@@ -19,7 +19,7 @@
  * same "site" for SameSite, so SameSite by itself doesn't stop it.
  */
 /**
- * Who runs the accounts, when it isn't Neon Auth: your own sign-in, in the same app. Pass it to createWorker, or put it
+ * Who runs the accounts, when it isn't Neon Auth: your own sign-in, in the same app. Pass it to createFront, or put it
  * in the `env` you give whoIsCalling. The API token, token sessions and the check for writes from other origins stay
  * the SDK's work and come first. Throw `AuthUnavailable` where you can't tell who someone is: they get a 503 and stay
  * signed in. Null means nobody.
@@ -41,8 +41,9 @@ export interface SignIn {
 export interface Session {
   user: SessionUser;
   /**
-   * Whose tally this account opens: a user's id (a uuid), made on first use. Take it from your own database only, never
-   * from something the caller can set. Without it the SDK keeps the list itself (userForLogin).
+   * The ledger this account opens: a lower-case uuid, made on first use. Take it from your own database, or from the
+   * account's id with ledgerIdFor; never from something the caller can set, such as an email nobody checked. The
+   * server's front lets an account without one in nowhere.
    */
   ledger?: string;
   /** Set-Cookie values to put on the answer. */
@@ -67,7 +68,7 @@ export interface AuthEnv {
 export type Caller = Pick<Request, "method" | "url" | "headers">;
 
 export interface SessionUser {
-  /** The account's id: what decides whose data it opens (userForLogin). */
+  /** The account's id: what decides whose data it opens. */
   id: string;
   /** Only to show, unless emailVerified: anyone can sign up with an address that isn't theirs. */
   email: string;
@@ -81,7 +82,7 @@ export const authEnabled = (env: AuthEnv) => !!signInOf(env);
 /** The accounts of this app: its own, or Neon Auth's, or none. */
 export const signInOf = (env: AuthEnv): SignIn | null => env.signIn ?? (env.NEON_AUTH_URL ? neonAuth(env) : null);
 
-/** Neon Auth as a SignIn: what you get with NEON_AUTH_URL. (The Worker reads its tokens for AI apps itself: worker/mcp/server.ts.) */
+/** Neon Auth as a SignIn: what you get with NEON_AUTH_URL. It names no ledger: wrap `session` to add yours. */
 export function neonAuth(env: AuthEnv, f: typeof fetch = fetch): SignIn {
   return {
     issuer: env.NEON_AUTH_URL?.replace(/\/$/, ""),
@@ -106,6 +107,19 @@ export async function sameSecret(a: string, b: string): Promise<boolean> {
   let diff = 0;
   for (let i = 0; i < x.length; i++) diff |= x[i]! ^ y[i]!;
   return diff === 0;
+}
+
+/**
+ * A ledger id worked out from an account's id: always the same one, so there is no list to keep. `app` is a word of your
+ * own: two apps with the same accounts get ledgers of their own.
+ */
+export async function ledgerIdFor(app: string, account: string): Promise<string> {
+  if (!account.trim()) throw new Error("ledgerIdFor needs the account's id.");
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${app}:${account}`))).slice(0, 16);
+  // Marked as a name-based uuid (RFC 9562, version 8).
+  hash[6] = (hash[6]! & 0x0f) | 0x80;
+  hash[8] = (hash[8]! & 0x3f) | 0x80;
+  return [...hash].map((b) => b.toString(16).padStart(2, "0")).join("").replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
 }
 
 const SESSION_TTL = 60_000;

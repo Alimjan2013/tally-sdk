@@ -1,12 +1,7 @@
-/** An app that runs its own accounts (createWorker({ signIn })): what the SDK asks of it, and what stays the SDK's own work. */
-import { beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { testDb } from "./helpers/db";
-
-const h = vi.hoisted(() => ({ db: null as any }));
-vi.mock("../src/core/db/client", async (orig) => ({ ...(await orig<any>()), neonDb: () => h.db.root }));
-vi.mock("../src/server/migrate", async (orig) => ({ ...(await orig<any>()), ensureSchema: async () => {} }));
+/** An app that runs its own accounts (createFront({ signIn })): what the SDK asks of it, and what stays the SDK's own work. */
+import { beforeAll, beforeEach, expect, it } from "vitest";
+import { testApp, type TestApp } from "./helpers/app";
 import { AuthUnavailable, type SignIn } from "../src/auth";
-import { createWorker } from "../src/server/entry";
 
 const LEDGER = { ann: "11111111-1111-4111-8111-111111111111", bob: "22222222-2222-4222-8222-222222222222" } as Record<string, string>;
 const MCP_URL = "https://tally.test/mcp";
@@ -30,13 +25,12 @@ const signIn: SignIn = {
     return Response.json({ path });
   },
 };
-const { app } = createWorker({ signIn: () => signIn });
-const env = { DATABASE_URL: "postgres://x", API_TOKEN: "t", MCP_URL } as any;
-const get = (path: string, headers: Record<string, string> = {}, method = "GET") => app.request(`https://tally.test${path}`, { method, headers }, env);
+let app: TestApp;
+const get = (path: string, headers: Record<string, string> = {}, method = "GET") => app.request(`https://tally.test${path}`, { method, headers });
 const mcp = (token: string) =>
-  app.request(MCP_URL, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-06-18" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) }, env);
+  app.request(MCP_URL, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-06-18" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) });
 
-beforeAll(async () => void (h.db = await testDb()));
+beforeAll(async () => void (app = await testApp({ signIn, settings: { MCP_URL } })));
 beforeEach(() => void ((handled = []), (down = false)));
 
 it("opens the tally the app names, made on first use, and passes its cookie on", async () => {
@@ -45,7 +39,7 @@ it("opens the tally the app names, made on first use, and passes its cookie on",
   expect(await res.json()).toMatchObject({ by: "account", email: "ann@x.test", owner: false });
   expect(res.headers.getSetCookie()).toEqual(["who=renewed; Path=/"]);
   await get("/api/me", { cookie: "who=ann" });
-  expect(await h.db.root.query("select id::text, name from users where id = any($1::uuid[])", [Object.values(LEDGER)])).toEqual([{ id: LEDGER.ann, name: "ann" }]);
+  expect([...app.dbs.keys()]).toContain(`ledger ${LEDGER.ann}`);
   expect((await get("/api/me")).status).toBe(401);
   // The API token stays the owner's.
   expect(await (await get("/api/me", { authorization: "Bearer t" })).json()).toEqual({ by: "token", owner: true });
@@ -68,5 +62,5 @@ it("lets an AI app in by the app's own check, to that person's tally", async () 
   expect(await (await get("/.well-known/oauth-protected-resource/mcp")).json()).toMatchObject({ resource: MCP_URL, authorization_servers: ["https://tally.test/api/auth"] });
   expect((await mcp(`bob@${MCP_URL}`)).status).toBe(200);
   expect((await mcp("bob@https://other.test/mcp")).status).toBe(401);
-  expect(await h.db.root.query("select owner_id::text as id from ai_apps where client = 'an-app'")).toEqual([{ id: LEDGER.bob }]);
+  expect(await app.db("ledger", LEDGER.bob!).query("select client from ai_apps")).toEqual([{ client: "an-app" }]);
 });

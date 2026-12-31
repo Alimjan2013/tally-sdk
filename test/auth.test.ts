@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { AuthUnavailable, TOKEN_COOKIE, clearTokenSessionCookie, crossOriginWrite, hasTokenSession, proxyAuth, sameSecret, tokenSession, tokenSessionCookie, whoIsCalling } from "../src/auth";
-import { PGlite } from "@electric-sql/pglite";
-import { createTally } from "../src/index";
-import { openPostgres, pgliteDb, userForLogin } from "../src/postgres";
-import api from "../src/server/api";
+import { AuthUnavailable, TOKEN_COOKIE, clearTokenSessionCookie, crossOriginWrite, hasTokenSession, ledgerIdFor, proxyAuth, sameSecret, tokenSession, tokenSessionCookie, whoIsCalling } from "../src/auth";
+import { testApp } from "./helpers/app";
 
 const AUTH = "https://auth.example/neondb/auth";
 const env = { API_TOKEN: "tok", NEON_AUTH_URL: AUTH };
@@ -95,8 +92,9 @@ describe("token session (the API token swapped for an HttpOnly cookie)", () => {
   });
 
   it("POST /api/session swaps the right token for the cookie; DELETE ends it", async () => {
+    const app = await testApp({ settings: { API_TOKEN: "tok" } });
     const call = (method: string, body?: unknown, origin = "https://tally.example") =>
-      api.request("https://tally.example/session", { method, headers: { origin, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined }, env);
+      app.request("https://tally.example/api/session", { method, headers: { origin, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
     expect((await call("POST", { token: "nope" })).status).toBe(401);
     expect((await call("POST", {})).status).toBe(401);
     expect((await call("POST", { token: "tok" }, "https://split.tally.example")).status).toBe(403);
@@ -187,15 +185,12 @@ describe("in another framework", () => {
     for (const t of ["", "undefined"]) expect((await give(t)).status).toBe(401);
   });
 
-  it("another provider only needs the account: whose tally is it, open that store", async () => {
-    const db = pgliteDb(new PGlite());
-    const owner = createTally({ store: await openPostgres(db) });
-    await owner.tell({ accounts: [{ name: "Main" }] });
-    const id = await userForLogin(db, { id: "google-1", name: "Liisa" });
-    expect(await userForLogin(db, { id: "google-1", email: "new@example.com" })).toBe(id);
-    const hers = createTally({ store: await openPostgres(db, id) });
-    expect(await hers.accounts.list()).toEqual([]);
-    await hers.tell({ accounts: [{ name: "Hers" }] });
-    expect((await owner.accounts.list()).map((a) => a.name)).toEqual(["Main"]);
-  }, 30_000);
+  it("another provider only needs the account: its id is enough to know which ledger is theirs", async () => {
+    const id = await ledgerIdFor("my-app", "google-1");
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(await ledgerIdFor("my-app", "google-1")).toBe(id);
+    expect(await ledgerIdFor("my-app", "google-2")).not.toBe(id);
+    expect(await ledgerIdFor("other-app", "google-1")).not.toBe(id);
+    await expect(ledgerIdFor("my-app", " ")).rejects.toThrow("account's id");
+  });
 });
