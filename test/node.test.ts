@@ -8,6 +8,9 @@ import { openFolder, type Folder, type MakeUnit } from "../src/node";
 import { fileName, nameOf } from "../src/node/names";
 import type { Host, Platform } from "../src/server/platform";
 
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const [ROBIN, KIM] = [id(1), id(2)];
+
 let path: string;
 let folder: Folder;
 beforeEach(() => {
@@ -27,25 +30,28 @@ const bytes = (text: string) => new TextEncoder().encode(text).buffer as ArrayBu
 
 describe("ledgers in a folder", () => {
   it("each person has a file of their own, and it is there after a restart", async () => {
-    await createTally({ store: await folder.store("Robin") }).tell({ accounts: [{ name: "Main" }] });
-    // On some disks "Robin" and "robin" are one name; they must stay two people.
-    expect(await createTally({ store: await folder.store("robin") }).accounts.list()).toEqual([]);
+    await createTally({ store: await folder.store(ROBIN) }).tell({ accounts: [{ name: "Main" }] });
+    expect(await createTally({ store: await folder.store(KIM) }).accounts.list()).toEqual([]);
     await reopen();
-    expect(folder.ledgers().sort()).toEqual(["Robin", "robin"]);
-    expect(await createTally({ store: await folder.store("Robin") }).accounts.list()).toMatchObject([{ name: "Main" }]);
+    expect(folder.ledgers().sort()).toEqual([ROBIN, KIM]);
+    expect(await createTally({ store: await folder.store(ROBIN) }).accounts.list()).toMatchObject([{ name: "Main" }]);
   });
 
-  it("no id reaches outside the folder, and no two share a file", () => {
-    const ids = ["../x", "..", ".", "a/b", "a\\b", "a~2fb", "A", "a", "~41", "張", "a.b", "a b"];
-    const names = ids.map(fileName);
-    expect(new Set(names.map((n) => n.toLowerCase())).size).toBe(ids.length);
+  it("takes only a UUID for an id", async () => {
+    for (const bad of ["", "me", "../x", `${ROBIN}/x`, "ABCDEF00-0000-4000-8000-000000000000"]) expect(() => folder.store(bad), bad).toThrow("UUID");
+  });
+
+  it("no key reaches outside the folder, and no two share a file", () => {
+    const keys = ["../x", "..", ".", "a/b", "a\\b", "a~2fb", "A", "a", "~41", "張", "a.b", "a b"];
+    const names = keys.map(fileName);
+    expect(new Set(names.map((n) => n.toLowerCase())).size).toBe(keys.length);
     expect(names.filter((n) => /[/\\]|^\./.test(n))).toEqual([]);
-    expect(names.map(nameOf)).toEqual(ids);
+    expect(names.map(nameOf)).toEqual(keys);
     expect(() => fileName("")).toThrow();
   });
 
   it("works with more ledgers than it keeps open", async () => {
-    const ids = Array.from({ length: 60 }, (_, i) => `p${i}`);
+    const ids = Array.from({ length: 60 }, (_, i) => id(i));
     const stores = await Promise.all(ids.map((id) => folder.store(id)));
     await stores[0]!.apply([{ op: "putThing", thing: { type: "category", key: "food", name: "Food" } }]);
     expect((await stores[0]!.load()).things).toHaveLength(1);
@@ -65,7 +71,7 @@ describe("ledgers in a folder", () => {
 describe("files in a folder", () => {
   it("keeps bytes and type, replaces, lists by prefix in order, and deletes", async () => {
     const { files } = folder;
-    await files.put("receipts/A1/Photo 1.jpg", bytes("one"), "image/jpeg");
+    await files.put("receipts/A1/Photo 1.jpg", bytes(ROBIN), "image/jpeg");
     await files.put("receipts/a1/photo 1.jpg", bytes("three"), "image/png");
     await files.put("backups/2026.json", "{}", "application/json");
     await files.put("receipts/A1/Photo 1.jpg", bytes("again"), "image/webp");
@@ -115,19 +121,20 @@ describe("ledgers and events that answer requests", () => {
 
   it("the same id is the same one, a ledger and an event aren't, and a made-up id leaves nothing behind", async () => {
     const { host } = start();
-    expect((await host.event("made-up").fetch(ask("/"))).status).toBe(404);
+    expect((await host.event(KIM).fetch(ask("/"))).status).toBe(404);
     expect(readdirSync(join(path, "events"))).toEqual([]);
-    await host.ledger("one").fetch(ask("/write"));
-    expect(await (await host.ledger("one").fetch(ask("/"))).json()).toEqual({ id: "one" });
-    expect((await host.event("one").fetch(ask("/"))).status).toBe(404);
-    expect(folder.ledgers()).toEqual(["one"]);
+    await host.ledger(ROBIN).fetch(ask("/write"));
+    expect(await (await host.ledger(ROBIN).fetch(ask("/"))).json()).toEqual({ id: ROBIN });
+    expect((await host.event(ROBIN).fetch(ask("/"))).status).toBe(404);
+    expect(folder.ledgers()).toEqual([ROBIN]);
+    expect(() => host.event("made-up")).toThrow("UUID");
   });
 
   it("closing waits for work that goes on after the answer", async () => {
     const { host, platforms } = start();
-    await host.ledger("one").fetch(ask("/write"));
+    await host.ledger(ROBIN).fetch(ask("/write"));
     let done = false;
-    platforms.get("one")!.later(new Promise<void>((r) => setTimeout(r, 20)).then(() => void (done = true)));
+    platforms.get(ROBIN)!.later(new Promise<void>((r) => setTimeout(r, 20)).then(() => void (done = true)));
     await folder.close();
     expect(done).toBe(true);
     folder = openFolder(path);
@@ -137,19 +144,20 @@ describe("ledgers and events that answer requests", () => {
     vi.useFakeTimers({ now: new Date("2026-12-31T12:00:00Z") });
     const woken: string[] = [];
     const { host, platforms } = start({ wake: async (id) => void woken.push(id) });
-    for (const id of ["a", "b", "c"]) await host.ledger(id).fetch(ask("/write"));
+    const [a, b, c] = [id(1), id(2), id(3)];
+    for (const each of [a, b, c]) await host.ledger(each).fetch(ask("/write"));
     const at = (id: string, ms: number | null) => platforms.get(id)!.wakeAt(ms === null ? null : new Date(Date.now() + ms));
-    await at("a", 1000);
-    await at("a", 5000);
-    await at("b", 1000);
-    await at("b", null);
-    await at("c", 40 * 86_400_000); // longer than one setTimeout can wait
+    await at(a, 1000);
+    await at(a, 5000);
+    await at(b, 1000);
+    await at(b, null);
+    await at(c, 40 * 86_400_000); // longer than one setTimeout can wait
     await vi.advanceTimersByTimeAsync(4000);
     expect(woken).toEqual([]);
     await vi.advanceTimersByTimeAsync(86_400_000);
-    expect(woken).toEqual(["a"]);
+    expect(woken).toEqual([a]);
     await vi.advanceTimersByTimeAsync(39 * 86_400_000);
-    expect(woken).toEqual(["a", "c"]);
+    expect(woken).toEqual([a, c]);
   });
 
   it("a moment set while waking stays, and a failed one comes again", async () => {
@@ -163,8 +171,8 @@ describe("ledgers and events that answer requests", () => {
         if (times === 2) throw new Error("no network");
       },
     });
-    await host.ledger("a").fetch(ask("/write"));
-    await platforms.get("a")!.wakeAt(new Date());
+    await host.ledger(ROBIN).fetch(ask("/write"));
+    await platforms.get(ROBIN)!.wakeAt(new Date());
     await vi.advanceTimersByTimeAsync(0);
     expect(times).toBe(1);
     await vi.advanceTimersByTimeAsync(1000);
@@ -179,11 +187,11 @@ describe("ledgers and events that answer requests", () => {
 
   it("a moment that passed while the server was off comes after the restart", async () => {
     const { host, platforms } = start();
-    await host.event("e/1").fetch(ask("/write"));
-    await platforms.get("e/1")!.wakeAt(new Date(Date.now() + 50));
+    await host.event(KIM).fetch(ask("/write"));
+    await platforms.get(KIM)!.wakeAt(new Date(Date.now() + 50));
     await reopen();
     await new Promise((r) => setTimeout(r, 60));
     const woken = await new Promise<string>((r) => start({ wake: async (id) => r(id) }));
-    expect(woken).toBe("e/1");
+    expect(woken).toBe(KIM);
   });
 });

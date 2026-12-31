@@ -2,7 +2,7 @@
  * @is-ali/tally-sdk/node: tally on your own computer or server, in Node (22.13 or newer) or Bun. No database to install.
  *
  *   const folder = openFolder("./my-money");
- *   const tally = createTally({ store: await folder.store("me") });
+ *   const tally = createTally({ store: await folder.store("00000000-0000-4000-8000-000000000001") });
  */
 export { nodeDb } from "./db";
 export { folderFiles } from "./files";
