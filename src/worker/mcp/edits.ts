@@ -352,10 +352,13 @@ export const EDIT_TOOLS: EditTool[] = [
 export function told(e: Effect) {
   const { list, left_out } = cut(e.payments, 60);
   const [added, removed] = [cut(e.added, 60), cut(e.removed, 60)];
+  const answers = cut(e.answers ?? [], 60);
   const moreAdded = (added.left_out ?? 0) + (e.more ?? 0);
   return {
     ...(list.length ? { payments: list } : {}),
     ...(left_out ? { payments_left_out: left_out } : {}),
+    ...(answers.list.length ? { answers: answers.list } : {}),
+    ...(answers.left_out ? { answers_left_out: answers.left_out } : {}),
     ...(added.list.length ? { added: added.list } : {}),
     ...(moreAdded ? { added_left_out: moreAdded } : {}),
     ...(removed.list.length ? { removed: removed.list } : {}),

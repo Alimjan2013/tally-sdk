@@ -5,11 +5,15 @@
  */
 import { knowFrom } from "./know";
 import { entriesOn } from "./debts";
+import { whoseOf } from "./joint";
 import { inSharedEvent } from "./steps/groups";
 import { currentOf, REMOVED, type Core, type Judgment, type Thing } from "./project";
+import { homeCurrency } from "./currency";
 import { countedRows } from "./places/counted";
 import { buildReport, myAmount, type Txn } from "./report";
-import { placesOf } from "./ops/places";
+import { priceChanged, recurringOf } from "./ops/decisions";
+import { LATER, placesOf } from "./ops/places";
+import { answerOn } from "./places/read";
 import { applyTo, type Change, type Store } from "./store";
 import { keepsDebts } from "./undo";
 import { fromCents, toCents } from "./util";
@@ -183,11 +187,29 @@ export function undoTrace(core: Core, trace: Trace): { changes: Change[]; again:
 
 type Shown = Pick<Txn, "name" | "kind" | "category" | "share" | "notes"> & { to: string | null; event: string[]; needs_answer: boolean; yours: number };
 
+/** Something tally asks, and what it was told. `null`: not answered. */
+export interface Answered {
+  about: "subscription" | "new_price" | "receipt" | "joint_payment" | "money_with_person";
+  /** Of the subscription, the receipt or the payment. */
+  id: string;
+  name: string;
+  date?: string;
+  amount: number | null;
+  /** Of `amount`, where it isn't the home currency. */
+  currency?: string;
+  every?: "month" | "year";
+  /** subscription: yes / no. new_price: seen. receipt: the name of its payment. The others: as the answer_questions tool calls it. */
+  was: string | null;
+  now: string | null;
+}
+
 export interface Effect {
   payments: { id: string; date: string; name: string; amount: number | null; was: Partial<Shown>; now: Partial<Shown> }[];
   /** Payments that are new, or gone. */
   added: { id: string; date: string; name: string; amount: number | null; kind: string | null; category: string | null; yours: number }[];
   removed: { id: string; date: string; name: string; amount: number | null }[];
+  /** Answers that show in no payment above. Left out when there are none. */
+  answers?: Answered[];
   /** How many more were added than are listed: an import can bring a thousand. */
   more?: number;
   balances: { name: string; was: number; now: number }[];
@@ -196,6 +218,43 @@ export interface Effect {
 
 const monthsOf = (l: Loaded) => new Map(buildReport(countedRows(l), knowFrom(l.things)).months.map((m) => [m.month, m]));
 const factOf = (r: Txn) => ({ id: r.id, date: r.date, name: r.name, amount: r.amountHome });
+
+/** Everything tally was told that a payment's own fields may not show, by what it is about. `is` is what tells two answers apart. */
+function answersIn(l: Loaded) {
+  const out = new Map<string, Omit<Answered, "was" | "now"> & { is: string | null; say: string | null }>();
+  const add = (a: Omit<Answered, "was" | "now">, is: string | null, say = is) => out.set(`${a.about} ${a.id}`, { ...a, is, say });
+  for (const r of recurringOf(l)) {
+    const about = { id: r.id, name: r.name, amount: r.amount, every: r.every };
+    add({ about: "subscription", ...about }, r.status === "active" ? "yes" : r.status === "dismissed" ? "no" : null);
+    add({ about: "new_price", ...about }, priceChanged(r) ? null : "seen");
+  }
+  const rows = new Map(l.rows.map((r) => [r.id, r]));
+  const home = homeCurrency(l.things);
+  for (const d of l.documents) if (!d.removed) add({ about: "receipt", id: d.receiptId, name: d.store ?? d.docRef ?? "", date: d.date, amount: d.total, ...(d.currency && d.currency !== home ? { currency: d.currency } : {}) }, d.txnId, d.txnId && (rows.get(d.txnId)?.name ?? d.txnId));
+  const people = new Map(l.things.map((t) => [t.id, t.name]));
+  for (const r of countedRows(l)) {
+    add({ about: "joint_payment", ...factOf(r) }, whoseOf(l, r.id));
+    const a = answerOn(l, r.id);
+    // Called even: the balance says it.
+    if (a && "even" in a) continue;
+    const later = l.current("fact", r.id, LATER)?.value;
+    if (!a) add({ about: "money_with_person", ...factOf(r) }, later ? `later ${later}` : null, later ? "ask_later" : null);
+    else if (a.in === "mine") add({ about: "money_with_person", ...factOf(r) }, "settles_older_debt");
+    else if (a.in === "outside") add({ about: "money_with_person", ...factOf(r) }, a.income ? "earned" : "spent");
+    else add({ about: "money_with_person", ...factOf(r) }, `with ${a.personId ?? ""}`, a.personId ? `with ${people.get(a.personId) ?? a.personId}` : "still_with_them");
+  }
+  return out;
+}
+
+function answersOf(a: Loaded, b: Loaded, shown: ReadonlySet<string>): Answered[] {
+  const [was, is] = [answersIn(a), answersIn(b)];
+  return [...is].flatMap(([key, { is: now, say, ...about }]) => {
+    const old = was.get(key);
+    // A price that moves is no answer, only seeing it is.
+    if ((old?.is ?? null) === now || shown.has(about.id) || (about.about === "new_price" && (!old || !now))) return [];
+    return [{ ...about, was: old?.say ?? null, now: say }];
+  });
+}
 
 /** What is different in the books: each payment, each person's balance, and what the months come to. */
 export function effectOf(before: Core, after: Core, today: string): Effect {
@@ -227,8 +286,10 @@ export function effectOf(before: Core, after: Core, today: string): Effect {
   const [then, now] = [monthsOf(a), monthsOf(b)];
   const pair = (x = 0, y = 0) => (toCents(x) === toCents(y) ? undefined : { was: fromCents(toCents(x)), now: fromCents(toCents(y)) });
   const changedOnly = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
+  const answers = answersOf(a, b, new Set(payments.map((p) => p.id)));
   return {
     payments,
+    ...(answers.length ? { answers } : {}),
     added: [...is.values()].filter((r) => !was.has(r.id)).map((r) => ({ ...factOf(r), kind: r.kind, category: r.category, yours: shown(r).yours })),
     removed: [...was.values()].filter((r) => !is.has(r.id)).map(factOf),
     balances: [...new Set([...owed.keys(), ...owe.keys()])].flatMap((name) => ((d) => (d ? [{ name, ...d }] : []))(pair(owed.get(name), owe.get(name)))),
@@ -253,7 +314,11 @@ export function mergeEffects(a: Effect, b: Effect, isNew: ReadonlySet<string>): 
     const m = { month: y.month, spent: join(x?.spent, y.spent), income: join(x?.income, y.income), saved: join(x?.saved, y.saved), kept: join(x?.kept, y.kept) };
     months.set(y.month, Object.fromEntries(Object.entries(m).filter(([, v]) => v !== undefined)) as Effect["months"][number]);
   }
+  const answers = new Map((a.answers ?? []).map((x) => [`${x.about} ${x.id}`, x]));
+  for (const y of b.answers ?? []) answers.set(`${y.about} ${y.id}`, { ...y, was: (answers.get(`${y.about} ${y.id}`) ?? y).was });
+  const answered = [...answers.values()].filter((x) => x.was !== x.now);
   return {
+    ...(answered.length ? { answers: answered } : {}),
     payments: [...a.payments.filter((p) => !later.has(p.id)), ...b.payments.filter((p) => !isNew.has(p.id)).map((p) => ({ ...p, was: { ...p.was, ...first.get(p.id)?.was }, now: { ...first.get(p.id)?.now, ...p.now } }))],
     added: [...a.added.map((p) => { const n = later.get(p.id); return n ? { ...p, kind: n.kind === undefined ? p.kind : n.kind, category: n.category === undefined ? p.category : n.category, yours: n.yours ?? p.yours } : p; }), ...b.added],
     removed: [...a.removed, ...b.removed],
