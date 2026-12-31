@@ -185,6 +185,15 @@ describe("ledgers and events that answer requests", () => {
     expect(times).toBe(3);
   });
 
+  it("a moment asked for while closing isn't lost", async () => {
+    const { host, platforms } = start();
+    await host.ledger(ROBIN).fetch(ask("/write"));
+    const { later, wakeAt } = platforms.get(ROBIN)!;
+    later(new Promise((r) => setTimeout(r, 20)).then(() => wakeAt(new Date())));
+    await reopen();
+    expect(await new Promise<string>((r) => start({ wake: async (id) => r(id) }))).toBe(ROBIN);
+  });
+
   it("a moment that passed while the server was off comes after the restart", async () => {
     const { host, platforms } = start();
     await host.event(KIM).fetch(ask("/write"));

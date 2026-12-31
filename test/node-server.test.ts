@@ -82,7 +82,8 @@ it("code in the same process and the API see each other's changes, and a ledger 
   expect((await tally.trips.list()).map((t) => t.name).sort()).toEqual(["From code", "From the API"]);
   const robin = ledgerOf("robin");
   await createTally({ store: await server.folder.store(robin) }).trips.create({ name: "Only code" });
-  await restart(); // finds it and plans its jobs
+  await restart(); // finds it and plans its jobs,
+  await restart(); // which closing waits for, so before the clock moves on
   clock = new Date("2026-12-31T12:00:00Z");
   await restart();
   await vi.waitFor(async () => expect(await backups(robin)).toHaveLength(1), 5000);
