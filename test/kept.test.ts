@@ -150,14 +150,15 @@ describe("filing on its own", () => {
     expect((await rows())[0]!.needsReview).toBe(true);
   });
 
-  it("never makes a rule about a person, as it does about a shop", async () => {
+  it("never offers a rule about a person, as it does about a shop", async () => {
     const { store, rows } = await setup();
     await store.import([1, 2].flatMap((d) => [line(`p${d}`, `2026-09-0${d}`, -50, "Mob.pay*Maija Virtanen", open), line(`s${d}`, `2026-09-0${d}`, -5, "SUURMARKET", open)]));
+    const offers = [];
     for (const r of await rows()) {
       await store.rows.update(r.id, { kind: "Spend", category: "Shopping", needsReview: false });
-      await store.rules.learn(r.id);
+      offers.push(await store.rules.offer(r.id));
     }
-    expect((await store.rules.list()).map((r) => r.merchant)).toEqual(["suurmarket"]);
+    expect(offers.filter(Boolean).map((r) => r!.merchant)).toEqual(["suurmarket"]);
   });
 
   it("asks once more when a receipt arrives after a guess, never over your own answer", async () => {

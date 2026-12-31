@@ -19,9 +19,12 @@ export interface MerchantRule {
   /** Your share (0–1), or null to keep what the importer decides (0.5 on the joint account). */
   share: number | null;
   created?: string;
-  /** "you" made it, or tally "learned" it from your answers. */
+  /** "you" made it, or tally "learned" it from your answers (it did so by itself before v0.26). */
   source?: "you" | "learned";
 }
+
+/** A rule to ask the user about: `rules.save` takes it as it is. `times`: how often they filed this shop so. */
+export type RuleOffer = Omit<MerchantRule, "id" | "created" | "source"> & { times: number };
 
 export function validateRule(body: any): Omit<MerchantRule, "id"> | string {
   if (body == null || typeof body !== "object") return "body must be a JSON object";
@@ -47,6 +50,14 @@ export function ruleFor<R extends { merchant: string }>(name: string, rules: R[]
   if (!key) return null;
   return rules.filter((r) => ruleCovers(r.merchant, key)).sort((a, b) => b.merchant.length - a.merchant.length)[0] ?? null;
 }
+
+/** Whether you said no to a rule for this shop, or removed the one it had: then it isn't asked again. */
+export const declinedRule = (l: { core: { judgments: Judgment[] }; current(type: SubjectType, id: string, field: string): Judgment | undefined }, merchant: string): boolean =>
+  l.core.judgments.some((j) => {
+    if (j.subjectType !== "merchant" || j.field !== "rule" || !ruleCovers(j.subjectId, merchant)) return false;
+    const now = l.current("merchant", j.subjectId, "rule");
+    return !!now && now.value == null;
+  });
 
 /** Your merchant rules as they stand: the newest live "rule" judgment of each merchant. */
 export function merchantRulesOf(l: { core: { judgments: Judgment[] }; current(type: SubjectType, id: string, field: string): Judgment | undefined }): MerchantRule[] {

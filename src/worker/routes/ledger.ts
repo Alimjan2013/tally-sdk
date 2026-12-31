@@ -46,11 +46,11 @@ ledgerRoutes.get("/month/:month", async (c) => {
 /** PATCH /api/transactions/:id  body: { kind?, category?, needsReview?, share? } */
 route(ledgerRoutes, "patch", "/transactions/:id", { body: validatePatch }, async (c, patch, id) => {
   const row = await st(c).rows.update(id, patch);
-  // Filed the same merchant the same way twice: tally makes it a rule (shown with Undo).
-  let learned = null;
+  // Filed the same shop the same way twice: a rule to ask about. Nothing is saved until the user says yes.
+  let offer = null;
   if ((patch.kind !== undefined || patch.category !== undefined) && patch.needsReview !== true)
-    learned = await st(c).rules.learn(id).catch((e) => (console.error("learn rule", e), null));
-  return { row, learned };
+    offer = await st(c).rules.offer(id).catch((e) => (console.error("offer rule", e), null));
+  return { row, offer };
 });
 
 /** GET /api/groups -> every group (related rows) with its rows, paid and paid back. */

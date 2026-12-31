@@ -4,6 +4,7 @@ import { knowFrom, ruleItems, type RuleItem } from "../know";
 import type { CategoryAnswer } from "../report";
 import { PLACE } from "../places/read";
 import type { Judgment } from "../project";
+import { merchantKey } from "../report";
 import type { Change } from "../store";
 import type { Ledger } from "../view";
 import { judge, thingInsert, thingUpdate, thingsOf } from "../view";
@@ -127,16 +128,30 @@ export function settingsOps(io: Ledger) {
       await io.write(stmts);
       return ruleItems((await io.load()).things).find((r) => r.id === id)!;
     },
-    async saveRule(rule: Omit<MerchantRule, "id">) {
+    /** Adds the rule for a shop, or replaces the one it had. `batch` is for `undo`, which brings the old one back. */
+    async saveRule(rule: Omit<MerchantRule, "id">): Promise<MerchantRule & { batch: string }> {
+      const batch = crypto.randomUUID();
       const cur = (await rules()).find((r) => r.merchant === rule.merchant);
       const id = cur?.id ?? crypto.randomUUID();
       const value = { id, kind: rule.kind, category: rule.category ?? null, ...(rule.to ? { to: rule.to } : {}), share: rule.share ?? null };
-      await io.write([judge({ subject: "merchant", id: rule.merchant, field: "rule", value, by: "you" })]);
-      return (await rules()).find((r) => r.id === id)!;
+      await io.write([judge({ subject: "merchant", id: rule.merchant, field: "rule", value, by: "you", batch })]);
+      return { ...(await rules()).find((r) => r.id === id)!, batch };
     },
-    async deleteRule(id: string) {
+    /** Stops applying a rule, and doesn't ask about that shop again. `batch` is for `undo`; null when there was no such rule. */
+    async deleteRule(id: string): Promise<{ batch: string } | null> {
+      const batch = crypto.randomUUID();
       const r = (await rules()).find((x) => x.id === id);
-      if (r) await io.write([judge({ subject: "merchant", id: r.merchant, field: "rule", value: null, by: "you" })]);
+      if (!r) return null;
+      await io.write([judge({ subject: "merchant", id: r.merchant, field: "rule", value: null, by: "you", batch })]);
+      return { batch };
+    },
+    /** No rule for this shop, and don't ask about one again. `rules.save` still makes one. Returns the batch, for `undo`. */
+    async declineRule(merchant: string): Promise<{ batch: string }> {
+      const batch = crypto.randomUUID();
+      const key = merchantKey(merchant);
+      if (!key) throw new Error("merchant must be a shop name");
+      await io.write([judge({ subject: "merchant", id: key, field: "rule", value: null, by: "you", batch })]);
+      return { batch };
     },
   };
 }

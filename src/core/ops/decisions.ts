@@ -1,6 +1,6 @@
-/** Your answers and the machine's: monthly payments, learned rules, undo, the Inbox's suggestions. */
+/** Your answers and the machine's: monthly payments, the rule worth asking about, undo, the Inbox's suggestions. */
 import type { Maker } from "../project";
-import { ruleFor, type MerchantRule } from "../merchant-rules";
+import { declinedRule, ruleFor, type MerchantRule, type RuleOffer } from "../merchant-rules";
 import { bankText, isExpense, isSaving, merchantKey, paidToPerson, sameMerchantKey } from "../report";
 import type { Kind } from "../types";
 import { isShopQuestion } from "../steps/model";
@@ -98,17 +98,18 @@ export function decisionOps(io: Ledger, listRules: () => Promise<MerchantRule[]>
     return { before };
   }
 
-  // ---------- learning rules from your answers ----------
+  // ---------- offering a rule after your answers ----------
 
   /**
-   * After you filed a row: when you filed this merchant the same way at least twice (and no rule
-   * covers it), tally makes a rule so new rows from it skip the Inbox. Returns the new rule, or null when there is
-   * nothing to learn: filed this way only once, a rule covers it, no category, or a payment to a person.
+   * After you filed a row: the rule worth asking about, when you filed this shop the same way at least twice. Nothing is
+   * saved: `rules.save(offer)` when the user says yes, `rules.decline(offer.merchant)` when they say no. Null when there is
+   * nothing to ask: filed this way only once, a rule covers it, no category, a payment to a person, or you want no rule for
+   * this shop. Payments of an event don't count: what a shop was on a trip says nothing about it at home.
    */
-  async function learnRule(txnId: string): Promise<MerchantRule | null> {
+  async function offerRule(txnId: string): Promise<RuleOffer | null> {
     const l = await io.load();
     const t = l.rows.find((r) => r.id === txnId);
-    if (!t) return null;
+    if (!t || t.trip || t.group) return null;
     const saving = isSaving(t);
     if (!(t.kind === "Spend" && t.category) && !saving) return null;
     if (!isShopQuestion({ ...t, kind: saving ? null : t.kind })) return null;
@@ -116,20 +117,17 @@ export function decisionOps(io: Ledger, listRules: () => Promise<MerchantRule[]>
     if (paidToPerson(bankText(t))) return null;
     const merchant = merchantKey(bankText(t));
     if (!merchant) return null;
-    const rules = await listRules();
-    if (ruleFor(bankText(t), rules)) return null;
+    if (ruleFor(bankText(t), await listRules()) || declinedRule(l, merchant)) return null;
     const since = new Date(Date.now() - 400 * 86_400_000).toISOString();
     const latest = new Map<string, Decision>();
     for (const d of decisions(l)) if (d.step === "you" && !d.undone && d.txnId && d.at > since && "kind" in d.result && !latest.has(d.txnId)) latest.set(d.txnId, d);
     const rows = new Map(l.rows.map((r) => [r.id, r]));
     const same = [...latest.values()].filter((d) => {
       const r = rows.get(d.txnId!);
-      return r && d.result.kind === t.kind && (d.result.category ?? null) === t.category && (d.result.to ?? null) === (t.to ?? null) && sameMerchantKey(merchantKey(bankText(r)), merchant);
+      return r && !r.trip && !r.group && d.result.kind === t.kind && (d.result.category ?? null) === t.category && (d.result.to ?? null) === (t.to ?? null) && sameMerchantKey(merchantKey(bankText(r)), merchant);
     });
     if (same.length < 2) return null;
-    const value = { id: crypto.randomUUID(), kind: t.kind!, category: t.category, ...(t.to ? { to: t.to } : {}), share: null };
-    await io.write([judge({ subject: "merchant", id: merchant, field: "rule", value, by: "history", reason: `You filed ${merchant} this way ${same.length} times` })]);
-    return (await listRules()).find((r) => r.id === value.id) ?? null;
+    return { merchant, kind: t.kind!, category: t.category, ...(t.to ? { to: t.to } : {}), share: null, times: same.length };
   }
 
   // ---------- undo ----------
@@ -186,7 +184,7 @@ export function decisionOps(io: Ledger, listRules: () => Promise<MerchantRule[]>
     return out;
   }
 
-  return { listRecurring, setRecurring, setRecurringFor, learnRule, undoDecision, recentAuto, suggestionsFor };
+  return { listRecurring, setRecurring, setRecurringFor, offerRule, undoDecision, recentAuto, suggestionsFor };
 }
 
 type DecisionOps = ReturnType<typeof decisionOps>;

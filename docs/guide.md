@@ -29,7 +29,7 @@ On the tally itself: `tell`, `import`, `run`, `report`, `undo`, `step` (one pipe
 |---|---|
 | `tally.rows` | `list({ from?, to? })`, `get(id)`, `update(id, patch)`, `add({ account, date, name, amount })`, `remove(ids)`, `alreadyHave(lines)` |
 | `tally.categories` | `list()`, `save(name, role)`, `rename(from, to)` |
-| `tally.rules` | `list()`, `save(rule)`, `delete(id)`, `items()`, `setItem(id, { on?, move? })`, `learn(rowId)` |
+| `tally.rules` | `list()`, `save(rule)`, `delete(id)`, `items()`, `setItem(id, { on?, move? })`, `offer(rowId)`, `decline(merchant)` |
 | `tally.accounts` | `list()`, `save(account)`; for one you bring in later: `open(name, currency)`, `questions(name)`, `answer(name, answers)`, `previewStart(name)`, `start(name)`, `stop(name)`, `received(name, { source, from, to }, {})`, `nameFor(name, currency)` |
 | `tally.balances` | `summary(today?)`, `addSnapshot({ account, balance, date? })`, `archiveSnapshot(id, archived)`, `fromStatement(found)`, `history(from)` |
 | `tally.joint` | `questions()`, `answer(rowId, "me" \| "partner" \| "shared")` |
