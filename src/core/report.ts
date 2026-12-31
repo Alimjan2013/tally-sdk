@@ -30,6 +30,8 @@ export interface Txn {
   /** Amount and currency as charged, when the bank kept them (Wise, Revolut foreign accounts). */
   origAmount?: number | null;
   origCurrency?: string | null;
+  /** The account of yours on the other side, as the bank gave it: its name, or the end of its number ("…1234"). */
+  otherAccount?: string;
   /** How many receipt lines are linked to this row (0 when none). */
   receiptItems?: number;
   /** Money with a person, not a shop (from the rule that decided it at import). */

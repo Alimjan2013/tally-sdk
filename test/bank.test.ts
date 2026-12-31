@@ -184,6 +184,21 @@ describe("syncBanks", () => {
     expect(calls.at(-1)).toBe("u1:2026-11-25");
   });
 
+  it("says which of your accounts is on the other side, and keeps no number whole nor anyone else's at all", async () => {
+    const db = await testDb();
+    await write(db, [{ op: "putThing", thing: { type: "person", key: null, name: "Kim Example", data: { relation: "me", aliases: ["Kim Example"] } } as any }]);
+    await saveSession(db, { session_id: "s1", aspsp: { name: "Northbank", country: "SE" }, accounts: [{ uid: "u1", account_id: { iban: "XX00 1111" }, currency: "EUR" }] }, null);
+    await setAccountTargets(db, "u1", "Northbank", "Northbank");
+    await saveSession(db, { session_id: "s2", aspsp: { name: "Revolut", country: "SE" }, accounts: [{ uid: "u2", account_id: { iban: "XX00 2222" }, currency: "EUR" }] }, null);
+    await setAccountTargets(db, "u2", "Revolut", null);
+    const to = (id: string, name: string, iban: string) => tx({ entry_reference: id, booking_date: "2026-11-25", creditor: { name }, creditor_account: { iban } });
+    const eb = { balances: async () => [], transactions: async (uid: string) => (uid === "u1" ? [to("a", "Kim Example", "XX002222"), to("b", "Kim Example", "XX00 9876"), to("c", "Someone Else", "XX005555")] : []) } as unknown as EbClient;
+    const rows: any[] = [];
+    await syncBanks({ db, eb, importRows: async (r: any[]) => (rows.push(...r), {}), saveBalances: async () => [], today: "2026-11-30" });
+    expect(rows.map((r) => r.otherAccount)).toEqual(["Revolut", "…9876", undefined]);
+    expect(JSON.stringify(rows)).not.toMatch(/XX00/);
+  });
+
   it("saves a balance from today as yesterday's end, less the rows booked today", async () => {
     const db = await testDb();
     await saveSession(db, { session_id: "s1", aspsp: { name: "Northbank", country: "SE" }, accounts: [{ uid: "u1", currency: "EUR" }] }, null);

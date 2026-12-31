@@ -199,6 +199,7 @@ export function project({ facts, judgments, things }: Core): State {
       trip: eventOf("trip"),
       origAmount: f.data.origAmount == null ? null : f.data.origAmount * sign,
       origCurrency: f.data.origCurrency ?? null,
+      ...(f.data.otherAccount ? { otherAccount: f.data.otherAccount } : {}),
       receiptItems: itemsOn.get(f.id) ?? 0,
       matched: val(f.id, "transfer") != null || pairedTo.has(f.id),
       ...(about ? { about } : {}),

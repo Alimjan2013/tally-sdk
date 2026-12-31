@@ -5,7 +5,7 @@ import { entriesOn } from "./debts";
 import { inSharedEvent } from "./steps/groups";
 import { DAY, daysBefore, toCents } from "./util";
 import { bankText, isExpense, isProcessor, isSaving, isTransfer, merchantKey, sameMerchantKey, type Txn } from "./report";
-import type { Account, Kind } from "./types";
+import { PERSON, type Account, type Kind } from "./types";
 import { knowFrom } from "./know";
 import { setRow } from "./row-change";
 import type { StepContext } from "./steps/context";
@@ -30,6 +30,10 @@ export interface MatchRow {
   filed?: boolean;
   /** Without another side it stays a plain move, not filed and not asked: that side can still arrive, or you said that's what it is. */
   leave?: boolean;
+  /** The account it went to (or came from), known from the bank's number for it: filed there at once, no rule and no wait. */
+  goesTo?: string;
+  /** The bank named an account of yours that tally hasn't met: asked once, not guessed. */
+  newAccount?: boolean;
   /** Transfer to an account in your own name (not the joint account). */
   toSelf?: boolean;
 }
@@ -108,7 +112,12 @@ export function matchTransfers(rows: MatchRow[], know?: Pick<Know, "unpaired" | 
   // No other side found: your "unpaired" rules say where unimported own money went.
   const savings: MatchResult["savings"] = [];
   for (const r of transfers) {
-    if (used.has(r.id) || r.filed || r.leave || r.amountHome! >= 0 || r.settlement || !know) continue;
+    if (used.has(r.id) || r.filed || (!r.goesTo && (r.leave || r.amountHome! >= 0)) || r.settlement || !know) continue;
+    if (r.goesTo) {
+      savings.push({ id: r.id, to: r.goesTo });
+      used.add(r.id);
+    }
+    if (r.goesTo || r.newAccount) continue;
     const asRaw = { account: r.account ?? "", amount: r.amountHome!, bankType: "", name: r.name, notes: "", currency: "" }; // "": the home currency
     // "Names you" means the row goes to an account in your name (toSelf), as transfer matching worked it out.
     const who = { me: { test: () => !!r.toSelf }, partner: know.partner };
@@ -212,6 +221,23 @@ function paidBackElsewhere(l: Loaded, know: Know, ctx: { from: string; today: st
 }
 
 /**
+ * What each account number means, from the transfers that had it before: the savings account you said it is, or null for an
+ * account whose own lines tally reads (they paired) or that you said is just another account of yours.
+ */
+function accountsByNumber(l: Loaded, numberOf: Map<string, string>, pairedTo: Map<string, string>): Map<string, string | null> {
+  const out = new Map<string, string | null>();
+  const paired = new Set([...pairedTo].flat());
+  for (const t of [...l.rows].sort((a, b) => a.date.localeCompare(b.date))) {
+    const number = numberOf.get(t.id);
+    if (!number || t.kind !== "Move" || t.to === PERSON) continue;
+    const said = ["kind", "to", "review"].some((f) => l.current("fact", t.id, f)?.by === "you") && !t.needsReview;
+    if (paired.has(t.id)) out.set(number, null);
+    else if (said) out.set(number, t.to ?? null);
+  }
+  return out;
+}
+
+/**
  * The transfers step: pairs the two sides of a move between your accounts (rows from `from` on), files
  * savings with no other side, flags what has no match, and fixes joint paybacks. Each change is one decision.
  */
@@ -227,6 +253,19 @@ export function transfersStep(l: Loaded, ctx: StepContext & { from: string }) {
   const filed = (t: Txn) => isSaving(t) && l.current("fact", t.id, "to")?.by === "transfer";
   // One bank books its side days before the other: too early to say there is none. What you said it is, stays.
   const leave = (t: Txn) => t.date >= daysBefore(ctx.today, WINDOW) || ["kind", "to"].some((f) => l.current("fact", t.id, f)?.by === "you");
+  const others = new Map(l.core.facts.flatMap((f) => (f.data.otherAccount ? [[f.id, String(f.data.otherAccount)] as const] : [])));
+  const meant = accountsByNumber(l, others, pairedTo);
+  /** What the bank said about the other side, before any rule guesses. */
+  const known = (t: Txn): Pick<MatchCandidate, "leave" | "goesTo" | "newAccount"> => {
+    const other = others.get(t.id);
+    const mine = ["kind", "to"].some((f) => l.current("fact", t.id, f)?.by === "you");
+    if (!other || mine) return { leave: leave(t) };
+    // An account tally reads: its own line is still to come, or it moved there all the same.
+    if (know.accounts.some((a) => a.name === other)) return { leave: true };
+    if (!meant.has(other)) return { leave: leave(t), newAccount: true };
+    const to = meant.get(other);
+    return to ? { goesTo: to } : { leave: true };
+  };
   const byId = new Map(l.rows.map((t) => [t.id, t]));
   const feeOf = new Map(l.core.facts.map((f) => [f.id, Number(f.data.fee ?? 0)]));
   const changes: Change[][] = [];
@@ -244,7 +283,7 @@ export function transfersStep(l: Loaded, ctx: StepContext & { from: string }) {
       kind: t.kind,
       to: filed(t) ? null : (t.to ?? null),
       filed: filed(t),
-      leave: leave(t),
+      ...known(t),
       name: t.bankName ?? t.name,
       ...(t.origAmount != null && t.origCurrency && t.origCurrency !== know.currency ? { orig: { amount: t.origAmount, currency: t.origCurrency, fee: feeOf.get(t.id) ?? 0 } } : {}),
       settlement: t.about === "settlement",
@@ -263,7 +302,10 @@ export function transfersStep(l: Loaded, ctx: StepContext & { from: string }) {
     };
     changes.push([...setRow(l, byId.get(out)!, { transfer: inn, ...settled(out) }, "transfer", o), ...setRow(l, byId.get(inn)!, settled(inn), "transfer", o)]);
   }
-  for (const { id, to } of plan.savings) dec(id, { kind: "Move", to, review: null, notes: `To ${to} (no matching transfer found)` }, `To ${to}: no matching transfer found`);
+  const byNumber = new Set(cands.filter((c) => c.goesTo).map((c) => c.id));
+  for (const { id, to } of plan.savings)
+    if (byNumber.has(id)) dec(id, { kind: "Move", to, review: null }, `The bank says it went to ${others.get(id)}, your ${to}`);
+    else dec(id, { kind: "Move", to, review: null, notes: `To ${to} (no matching transfer found)` }, `To ${to}: no matching transfer found`);
   for (const id of plan.toFlag) changes.push(setRow(l, byId.get(id)!, { review: true }, "transfer"));
   for (const id of plan.paybacks) dec(id, { kind: "Spend", to: null, category: know.tags?.answers?.payback ?? null, notes: PAYBACK_NOTE }, PAYBACK_NOTE);
   // Paid back into an account you don't import: the cost you fronted is shared, and the joint side only moved money.

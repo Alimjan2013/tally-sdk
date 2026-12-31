@@ -156,6 +156,8 @@ export interface EbTransaction {
   transaction_date?: string | null;
   creditor?: { name?: string | null } | null;
   debtor?: { name?: string | null } | null;
+  creditor_account?: EbAccount["account_id"] | null;
+  debtor_account?: EbAccount["account_id"] | null;
   remittance_information?: string[] | null;
   bank_transaction_code?: { description?: string | null } | null;
   reference_number?: string | null;
@@ -196,6 +198,12 @@ export function pendingSum(txns: EbTransaction[], today: string): number {
   }
   return Math.round(sum * 100) / 100;
 }
+
+/** An account's number as banks write it, without the spaces. */
+export const accountNumber = (a?: EbAccount["account_id"] | null) => (a?.iban || a?.other?.identification || "").replace(/\s+/g, "").toUpperCase() || null;
+
+/** The number of the account on the other side, when the bank gives it. */
+export const otherSide = (t: EbTransaction) => accountNumber(t.credit_debit_indicator === "DBIT" ? t.creditor_account : t.debtor_account);
 
 /** A booked bank transaction as a tally row (pending ones are skipped: they can still change). */
 export async function toRawRow(t: EbTransaction, account: Account): Promise<RawRow | null> {

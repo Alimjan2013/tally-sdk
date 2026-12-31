@@ -56,7 +56,7 @@ export function importStep(core: Core, rows: ImportRow[], ctx: Pick<StepContext,
     const old = back.get(lineKey(r.importId));
     const id = ctx.id();
     const data = Object.fromEntries(
-      Object.entries({ bankText: r.name || "(no description)", origAmount: r.amount, origCurrency: r.currency, fee: r.fee || null, bankType: r.bankType || null, bankNotes: (!r.kind && r.notes) || null, item: r.item || null })
+      Object.entries({ bankText: r.name || "(no description)", origAmount: r.amount, origCurrency: r.currency, fee: r.fee || null, bankType: r.bankType || null, bankNotes: (!r.kind && r.notes) || null, item: r.item || null, otherAccount: r.otherAccount || null })
         .filter(([, v]) => v != null && v !== ""),
     );
     const mine = byHand.get(r.importId);
