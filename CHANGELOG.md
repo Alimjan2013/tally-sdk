@@ -1,5 +1,18 @@
 # @is-ali/tally-sdk
 
+## 0.25.0
+
+### Minor Changes
+
+- Categories can be `fixed` costs: rent is totalled apart from subscriptions. ([#66](https://github.com/Alimjan2013/tally-sdk/pull/66))
+- `recurring.setFor(rowId)` marks any payment as monthly, yearly or not repeating. ([#66](https://github.com/Alimjan2013/tally-sdk/pull/66))
+- Asks once whether a monthly payment goes on under a new bank name. ([#66](https://github.com/Alimjan2013/tally-sdk/pull/66))
+
+### Patch Changes
+
+- One big purchase no longer hides a monthly plan, and a phone bill's few cents are no price change. ([#66](https://github.com/Alimjan2013/tally-sdk/pull/66))
+- A rule you made for a shop goes before the category your word lists give it. ([#66](https://github.com/Alimjan2013/tally-sdk/pull/66))
+
 ## 0.24.0
 
 ### Minor Changes
