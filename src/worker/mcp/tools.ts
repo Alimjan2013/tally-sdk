@@ -114,13 +114,26 @@ export const READ_TOOLS: Tool[] = [
     name: "month_overview",
     title: "A month, alone or next to another",
     description:
-      "What a month came to: income, spent, saved, paid for others, kept, spending by category (these add up to spent; below 0 means more came back than went out) and the biggest payments. With compare_to it also says which categories differ most between the two months and which payments are behind that; the differences add up to spent_difference. The current month is still running, so say so when you compare it.",
-    input: { month: MONTH.optional().describe("Default: the current month."), compare_to: MONTH.optional().describe("An other month, often the one before.") },
-    async run(store, { month, compare_to }) {
+      "What a month came to: income, spent, saved, paid for others, kept, spending by category (these add up to spent; below 0 means more came back than went out) and the biggest payments. With compare_to it also says which categories differ most between the two months and which payments are behind that; the differences add up to spent_difference. The current month is still running, so say so when you compare it. For more than two months (a trend, a usual month, a year) give `months` instead: every month's totals and categories in one answer.",
+    input: { month: MONTH.optional().describe("Default: the current month."), compare_to: MONTH.optional().describe("An other month, often the one before."), months: z.number().int().min(2).max(24).optional().describe("How many months, up to and including `month`. Not with compare_to.") },
+    async run(store, { month, compare_to, months }) {
       const today = await store.today();
       const m = month ?? today.slice(0, 7);
+      if (months && compare_to) throw new Error("Give compare_to or months, not both.");
       const now = await readMonth(store.db, store, m);
       const report = (x: string) => now.summary.report.months.find((r) => r.month === x);
+      if (months) {
+        const list = now.summary.report.months.filter((r) => r.month <= m && r.month > addMonths(m, -months)).sort((a, b) => a.month.localeCompare(b.month));
+        const by = new Map<string, Record<string, number>>();
+        for (const r of list) for (const c of costs(r)) by.set(c.category, { ...by.get(c.category), [r.month]: c.amount });
+        return {
+          currency: now.summary.currency,
+          ...(m === today.slice(0, 7) ? { still_running: `${m}, today is ${today}` } : {}),
+          months: list.map(totals),
+          // Of each month's `spent`; a month that isn't there had none.
+          by_category: Object.fromEntries(by),
+        };
+      }
       const mine = await behind(store, now, report(m));
       const biggest = [...mine.values()].flat().sort((a, b) => b.cost - a.cost);
       const out = {
@@ -152,9 +165,9 @@ export const READ_TOOLS: Tool[] = [
     name: "find_payments",
     title: "Find payments",
     description:
-      "Search the payments by words, amount, dates, account, category or event; everything given has to match. Use it to find the payment a refund belongs to (same amount, earlier), to check whether a payment came in, or to add up a trip or a category. Totals cover every match, also those the list leaves out. An amount has no sign and also matches the original currency. Banks shorten and change names: when a search finds too little, try one word of the name, or the amount. A payment with `moved` is neither income nor spending.",
+      "Search the payments by words, amount, dates, account, category or event; everything given has to match. Look for several shops in one call: give all their names as `text`. Use it to find the payment a refund belongs to (same amount, earlier), to check whether a payment came in, or to add up a trip or a category. Totals cover every match, also those the list leaves out. An amount has no sign and also matches the original currency. Banks shorten and change names: when a search finds too little, try one word of the name, or the amount. A payment with `moved` is neither income nor spending.",
     input: {
-      text: z.string().min(1).max(100).optional().describe("Part of the name, the bank's text, the notes or the category."),
+      text: z.union([z.string().min(1).max(100), z.array(z.string().min(1).max(100)).min(1).max(20)]).optional().describe("Part of the name, the bank's text, the notes or the category. A list: any of them."),
       amount: z.number().positive().optional(),
       within: z.number().min(0).optional().describe("How far the amount may be off. Default 0. Use a few percent after a currency exchange."),
       from: DAY.optional().describe("Default: 12 months before `to`."),
@@ -163,6 +176,7 @@ export const READ_TOOLS: Tool[] = [
       category: z.string().optional().describe("Exact name, from the setup tool."),
       event: z.string().optional().describe("The id of an event, from the setup tool."),
       needs_answer: z.literal(true).optional().describe("Only payments tally couldn't file."),
+      sort: z.enum(["newest", "biggest"]).optional().describe("Default: newest first. biggest: what cost or brought in most."),
       limit: z.number().int().min(1).max(100).optional().describe("Default 30."),
     },
     async run(store, q) {
@@ -175,13 +189,17 @@ export const READ_TOOLS: Tool[] = [
         findRows(store.db, store, { from, to, text: q.text, amount: q.amount, within: q.within, account: q.account, category: q.category === NO_CATEGORY ? "" : q.category, event: q.event, needsReview: q.needs_answer }),
         eventNames(store),
       ]);
-      const { list, left_out } = cut(rows, q.limit ?? 30);
+      const size = (r: Txn) => Math.abs(r.kind && !isMove(r) ? myAmount(r) : (r.amountHome ?? 0));
+      const { list, left_out } = cut(q.sort === "biggest" ? [...rows].sort((a, b) => size(b) - size(a)) : rows, q.limit ?? 30);
+      const words = [q.text ?? []].flat().map((x) => x.toLowerCase());
       const found = new Set(rows.map((r) => r.id));
       const renamed = (subscriptions?.items ?? [])
-        .filter((s) => [s.name, s.merchant].some((n) => n.toLowerCase().includes(q.text!.toLowerCase())))
+        .filter((s) => [s.name, s.merchant].some((n) => words.some((w) => n.toLowerCase().includes(w))))
         .flatMap((s) => s.charges.filter((c) => !found.has(c.id) && c.date >= from && c.date <= to).map((c) => ({ subscription: s.name, id: c.id, date: c.date, price: c.price, yours: c.mine })));
       const cost = (r: Txn) => (isExpense(r) || isPayback(r) ? -myAmount(r) : 0);
       const cats = new Map<string, number[]>();
+      const months = new Map<string, number[]>();
+      for (const r of rows) if (cost(r)) months.set(r.date.slice(0, 7), [...(months.get(r.date.slice(0, 7)) ?? []), cost(r)]);
       for (const r of rows) if (cost(r)) cats.set(r.category ?? NO_CATEGORY, [...(cats.get(r.category ?? NO_CATEGORY) ?? []), cost(r)]);
       return {
         searched: { from, to },
@@ -189,6 +207,7 @@ export const READ_TOOLS: Tool[] = [
         found: rows.length,
         spent: sum(rows.map(cost)),
         spent_by_category: [...cats].map(([category, list]) => ({ category, amount: sum(list) })).sort((a, b) => b.amount - a.amount),
+        ...(months.size > 1 ? { spent_by_month: Object.fromEntries([...months].sort().map(([k, v]) => [k, sum(v)])) } : {}),
         payments: list.map((r) => payment(r, events, summary.currency)),
         ...(left_out ? { left_out } : {}),
         // The same subscription, printed another way by the bank. In no total above.
@@ -201,12 +220,12 @@ export const READ_TOOLS: Tool[] = [
     name: "people",
     title: "Money between you and people",
     description:
-      "Who has money of the user and whose money the user has. Without `person`: everyone's balance. With `person`: every entry behind it, and what nothing explains yet; the entries' `amount`s add up to the balance, so list them to explain it. A balance above 0 means they owe the user.",
+      "Who has money of the user and whose money the user has. Without `person`: everyone's balance, with the latest entries of those where it isn't 0. With `person`: every entry behind it, and what nothing explains yet; the entries' `amount`s add up to the balance, so list them to explain it. A balance above 0 means they owe the user.",
     input: { person: z.string().min(1).max(100).optional().describe("A name or part of one, or a person_id.") },
     async run(store, { person }) {
       const { total, people, questions, same } = await store.places.list();
       const { currency } = await view(store, "settings");
-      if (!person) return { currency, owed_to_user_in_all: total, people: people.map((p) => ({ name: p.who, person_id: p.personId, balance: p.amount, ...(p.small ? { small_leftover: true } : {}) })), maybe_the_same_person: same.map((s) => [s.a, s.b]) };
+      if (!person) return { currency, owed_to_user_in_all: total, people: people.map((p) => ({ name: p.who, person_id: p.personId, balance: p.amount, ...(p.small ? { small_leftover: true } : {}), ...(Math.round(p.amount) ? { latest: p.entries.slice(0, 5).map((e) => ({ date: e.date, name: e.name, amount: e.amount, ...(e.message ? { message: e.message } : {}) })), ...(p.entries.length > 5 ? { older_entries: p.entries.length - 5 } : {}) } : {}) })), maybe_the_same_person: same.map((s) => [s.a, s.b]) };
       const known = await store.people.list();
       const wanted = person.toLowerCase();
       const named = (p: { who: string; personId: string | null }) => [p.who, ...(known.find((k) => k.id === p.personId)?.aliases ?? [])].map((n) => n.toLowerCase());
@@ -420,18 +439,19 @@ export const READ_TOOLS: Tool[] = [
   tool({
     name: "setup",
     title: "How the user keeps their books",
-    description: "The user's categories, rules, habits in their own words, events (trips, or payments that belong together), home currency and time zone. Read it before you suggest a category or file a payment: their rules and habits are how they want it done.",
-    input: {},
-    async run(store) {
-      const [settings, categories, { rules }, items, { trips }, know, habits] = await Promise.all([view(store, "settings"), store.categories.list(), view(store, "rules"), view(store, "rule-items"), view(store, "trips"), store.know(), store.habits.list()]);
+    description: "The user's accounts, categories, rules by shop, habits in their own words, events (trips, or payments that belong together), home currency and time zone. Read it before you suggest a category or file a payment: their rules and habits are how they want it done.",
+    input: { all_rules: z.literal(true).optional().describe("Also the general rules tally files new bank lines by (long). Only when the user asks how their rules work.") },
+    async run(store, { all_rules }) {
+      const [settings, categories, { rules }, items, { trips }, know, habits, { accounts }] = await Promise.all([view(store, "settings"), store.categories.list(), view(store, "rules"), all_rules ? view(store, "rule-items") : null, view(store, "trips"), store.know(), store.habits.list(), view(store, "accounts")]);
       return {
         today: await store.today(),
         ...settings,
         ...(habits.length ? { habits } : {}),
+        accounts: accounts.map((a) => ({ name: a.name, currency: a.currency, ...(a.joint ? { joint: true } : {}) })),
         categories,
         categories_kept_apart: know.tags?.apart ?? [],
         rules_by_shop: rules.map((r) => ({ shop: r.merchant, kind: r.kind, category: r.category, ...(r.to ? { to: r.to } : {}), ...(r.share != null ? { share: r.share } : {}) })),
-        other_rules: items.rules,
+        ...(items ? { other_rules: items.rules.filter((r) => r.on).map((r) => ({ when: r.when, then: r.then })) } : {}),
         events: trips.map(({ id, name, start, end, notes }) => ({ id, name, start, end, ...(notes ? { notes } : {}) })),
       };
     },
