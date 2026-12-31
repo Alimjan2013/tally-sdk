@@ -89,13 +89,15 @@ describe("the card", () => {
     const text = await res.text();
     return JSON.parse(/^data: (.*)$/m.exec(text)?.[1] ?? text).result;
   };
-  const uiOf = (tools: any[]) => tools.filter((t) => t._meta?.ui).map((t) => t.name);
+  const uiOf = (tools: any[]) => tools.filter((t) => t._meta?.ui?.resourceUri).map((t) => t.name);
 
   it("is there for the tools that can be repeated safely, and only when the app has one", async () => {
     const { tools } = await say(card, "tools/list", {});
     expect(uiOf(tools).sort()).toEqual(["answer_questions", "change_payments", "split_payments"]);
     const { contents } = await say(card, "resources/read", { uri: tools.find((t: any) => t.name === "change_payments")._meta.ui.resourceUri });
     expect(contents[0]).toMatchObject({ mimeType: "text/html;profile=mcp-app", text: "<p>card</p>" });
+    // The card asks this one, the AI doesn't.
+    expect(tools.find((t: any) => t.name === "proposal_state")._meta.ui.visibility).toEqual(["app"]);
     expect(uiOf((await say(app, "tools/list", {})).tools)).toEqual([]);
   });
 
@@ -106,12 +108,16 @@ describe("the card", () => {
     expect(seen.structuredContent).toEqual(JSON.parse(seen.content[0].text));
     const { proposal_id, changed } = seen.structuredContent;
     expect(seen.structuredContent).toMatchObject({ saved: false, currency: "EUR", changed: { payments: [{ name: "Taxi", now: { category: "Other" } }] } });
+    const state = async () => (await call("proposal_state", { proposal_id })).structuredContent;
+    expect(await state()).toEqual({ saved: false });
     const saved = (await call("save_change", { proposal_id })).structuredContent;
+    expect(await state()).toEqual({ saved: true, undone: false, change_id: saved.change_id });
     expect(saved).toMatchObject({ saved: true, currency: "EUR", changed });
     expect((await call("save_change", { proposal_id })).structuredContent).toEqual(saved);
     expect((await ask("history")).changes_by_ai).toHaveLength(1);
     // Taken back and saved again from the same card.
     await call("undo", { change_id: saved.change_id });
+    expect(await state()).toMatchObject({ saved: false, undone: true });
     const again = (await call("save_change", { proposal_id })).structuredContent;
     expect(again).toMatchObject({ saved: true, changed });
     expect(again.change_id).not.toBe(saved.change_id);

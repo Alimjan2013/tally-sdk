@@ -11,9 +11,9 @@ import { AuthUnavailable, sameSecret } from "../../auth";
 import { withoutNumbers } from "../../core/mask";
 import type { NeonStore } from "../../core/db/neon-store";
 import type { Env } from "../context";
-import { accessOf, OWN_TOKEN, propose, saveProposal, type AiAccess } from "../../core/db/ai-apps";
+import { accessOf, OWN_TOKEN, propose, savedAs, saveProposal, type AiAccess } from "../../core/db/ai-apps";
 import { view as readView, warmSoon } from "../views";
-import { EDIT_TOOLS, SAVE, told, UNDO, UPLOAD } from "./edits";
+import { EDIT_TOOLS, SAVE, STATE, told, UNDO, UPLOAD } from "./edits";
 import { fullIds, shortIds, WrongId } from "./ids";
 import { READ_TOOLS } from "./tools";
 
@@ -54,7 +54,8 @@ What to be careful with
 const CARD_INSTRUCTIONS = `
 
 The card
-- Where the user's app can draw it, a proposal from change_payments, split_payments or answer_questions is shown to them as a card with a Save button. Then stop there and let them tap it; call save_change yourself only when they say so in words. You are told what they tapped.`;
+- Where the user's app can draw it, a proposal from change_payments, split_payments or answer_questions is shown to them as a card with a Save button. The card is the question: propose straight away instead of asking first in words whether to, then stop and let them tap it. You are told what they tapped.
+- When they said yes in words, before or after the card, call save_change yourself; the card then shows that it is saved.`;
 
 /** Who is calling, what they may do, and how to go on with something after the answer is sent. */
 interface Caller {
@@ -107,6 +108,18 @@ function serverFor(store: NeonStore, caller: Caller) {
     tool(t, { readOnlyHint: true }, async ({ why, ...input }) => {
       const { id, did, result } = await propose(store, { client: caller.client, tool: t.name, why }, input, (tally) => t.run(tally, input));
       return { saved: false, ...(id ? { proposal_id: id } : { note: "Nothing would be different from what is there." }), ...result, ...(await currency(t.name)), changed: told(did) };
+    });
+  // Hidden from the AI by a client that goes by `visibility`; harmless in one that doesn't.
+  if (view)
+    server.registerTool(STATE.name, { _meta: { ui: { visibility: ["app"] } }, title: STATE.title, description: STATE.description, inputSchema: STATE.input, annotations: { readOnlyHint: true, openWorldHint: false } }, async (input) => {
+      try {
+        const { proposal_id } = await fullIds(store.db, input);
+        const is = await savedAs(store.db, caller.client, proposal_id);
+        const said = shortIds(is ? { saved: !is.undone, undone: is.undone, change_id: is.change } : { saved: false }) as Record<string, unknown>;
+        return { content: [{ type: "text" as const, text: JSON.stringify(said) }], structuredContent: said };
+      } catch (e) {
+        return failed(e as Error);
+      }
     });
   // It can write over what was there, so a client may ask its user first; undo takes back what was saved.
   const overwrites = { readOnlyHint: false, destructiveHint: true, idempotentHint: true };
