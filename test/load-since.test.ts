@@ -71,7 +71,7 @@ describe("reading only what changed", () => {
     await same();
     await db.query("update facts set amount = -6 where date = '2026-12-01'");
     await same();
-    const event = await neonStore(next()).groups.create({ name: "Dinner" } as never);
+    const event = await neonStore(next()).trips.create({ name: "Dinner" });
     await same();
     await write(next(), [{ op: "removeThing", id: event.id }]);
     await same();

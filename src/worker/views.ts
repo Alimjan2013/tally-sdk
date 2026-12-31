@@ -39,7 +39,6 @@ const builders = {
   },
   subscriptions: (store: NeonStore, day: string) => store.recurring.summary(day),
   balances: async (store: NeonStore, day: string) => (await store.balances.summary(day)).summary,
-  groups: async (store: NeonStore) => ({ groups: await store.groups.list() }),
   accounts: async (store: NeonStore) => ({ accounts: await store.accounts.list() }),
   rules: async (store: NeonStore) => ({ rules: await store.rules.list() }),
   "rule-items": async (store: NeonStore) => ({ rules: await store.rules.items() }),

@@ -40,10 +40,10 @@ describe("buildReport", () => {
 
   it("shows categories after paybacks: a trip's paybacks come off its expenses' categories", () => {
     const rows = [
-      t({ id: "flight", amountHome: -1600, category: "Travel", group: "trip" }),
-      t({ id: "flat", amountHome: -2000, category: "Lodging", group: "trip" }),
-      t({ id: "back1", kind: "Spend", amountHome: 900, category: "Trip", group: "trip" }),
-      t({ id: "back2", kind: "Spend", amountHome: 1800, category: "Trip", group: "trip" }),
+      t({ id: "flight", amountHome: -1600, category: "Travel", trip: "trip" }),
+      t({ id: "flat", amountHome: -2000, category: "Lodging", trip: "trip" }),
+      t({ id: "back1", kind: "Spend", amountHome: 900, category: "Trip", trip: "trip" }),
+      t({ id: "back2", kind: "Spend", amountHome: 1800, category: "Trip", trip: "trip" }),
       t({ id: "meal", amountHome: -30, category: "Restaurants" }),
       t({ id: "half", kind: "Spend", amountHome: 15, category: "Restaurants" }),
       t({ id: "room", kind: "Spend", amountHome: 50, category: "Paid Back" }),
@@ -63,8 +63,8 @@ describe("buildReport", () => {
 
   it("drops a category paid back in full", () => {
     const [m] = buildReport([
-      t({ amountHome: -100, category: "Utilities", group: "g" }),
-      t({ kind: "Spend", amountHome: 100, category: "Paid Back", group: "g" }),
+      t({ amountHome: -100, category: "Utilities", trip: "g" }),
+      t({ kind: "Spend", amountHome: 100, category: "Paid Back", trip: "g" }),
     ]).months;
     expect(m.byCategory).toEqual([]);
   });
@@ -166,7 +166,7 @@ describe("money adds up to the cent", () => {
       for (let i = 0; i < 30; i++) {
         const payback = rnd() < 0.2;
         const amount = Math.round((rnd() * 80 + 0.01) * 100) / 100;
-        rows.push(spend(`r${i}`, payback ? amount / 2 : -amount, [1, 0.5, 1 / 3, 0.25, 0.7][Math.floor(rnd() * 5)]!, payback && rnd() < 0.5 ? "Refunds" : ["A", "B", "C"][i % 3]!, { group: rnd() < 0.3 ? "g1" : null }));
+        rows.push(spend(`r${i}`, payback ? amount / 2 : -amount, [1, 0.5, 1 / 3, 0.25, 0.7][Math.floor(rnd() * 5)]!, payback && rnd() < 0.5 ? "Refunds" : ["A", "B", "C"][i % 3]!, { trip: rnd() < 0.3 ? "g1" : null }));
       }
       const m = buildReport(rows).months[0]!;
       const cents = (n: number) => Math.round(n * 100);

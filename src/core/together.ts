@@ -208,7 +208,7 @@ export function effectOf(before: Core, after: Core, today: string): Effect {
     to: r.to ?? null,
     share: r.share,
     notes: r.notes,
-    event: [r.trip, r.group].flatMap((id) => (id ? [names.get(id) ?? id] : [])),
+    event: r.trip ? [names.get(r.trip) ?? r.trip] : [],
     needs_answer: r.needsReview,
     yours: r.kind ? myAmount(r) : 0,
   });

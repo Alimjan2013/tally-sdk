@@ -558,4 +558,10 @@ grant execute on function open_upload(text) to tally_guest;
 
 insert into schema_migrations (version) values ('0013_upload_links') on conflict do nothing;
 `,
+  "0014_groups_are_events": String.raw`-- Payments that belong together (a "group") are an event like any other: the same thing, without dates. A group's one
+-- date only sorted the list; as an event's dates it would suggest payments of that day, so it goes.
+update things set data = (data - 'date') || '{"kind": "trip"}'::jsonb where type = 'event' and data->>'kind' = 'group';
+
+insert into schema_migrations (version) values ('0014_groups_are_events') on conflict do nothing;
+`,
 };

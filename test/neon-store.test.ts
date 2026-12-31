@@ -55,14 +55,14 @@ describe("neon store: transfers", () => {
   });
 });
 
-describe("neon store: groups and rules", () => {
-  it("sums a group's rows", async () => {
+describe("neon store: events and rules", () => {
+  it("sums the rows of an event without dates, and suggests none", async () => {
     await store.import([row("hotel", "2026-11-20", -400), row("back", "2026-11-25", 100, { kind: "Spend", category: "Trip" })]);
-    const g = await store.groups.create({ name: "Rome", date: "2026-12-08" });
-    for (const t of await store.rows.list({ from: "2026-11-01", to: "2026-11-30" })) await store.rows.update(t.id, { group: g.id });
-    const [s] = await store.groups.list();
-    expect(s).toMatchObject({ name: "Rome", paid: 400, paidBack: 100, netCost: 300 });
-    expect((await store.groups.update(g.id, { notes: "x" })).notes).toBe("x");
+    const g = await store.trips.create({ name: "Rome" });
+    for (const t of await store.rows.list({ from: "2026-11-01", to: "2026-11-30" })) await store.rows.update(t.id, { trip: g.id });
+    const [s] = await store.trips.list();
+    expect(s).toMatchObject({ name: "Rome", start: null, total: 400, netCost: 300, suggested: [] });
+    expect((await store.trips.update(g.id, { notes: "x" })).notes).toBe("x");
   });
 
   it("keeps one rule per merchant", async () => {

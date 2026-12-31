@@ -109,7 +109,7 @@ export function decisionOps(io: Ledger, listRules: () => Promise<MerchantRule[]>
   async function offerRule(txnId: string): Promise<RuleOffer | null> {
     const l = await io.load();
     const t = l.rows.find((r) => r.id === txnId);
-    if (!t || t.trip || t.group) return null;
+    if (!t || t.trip) return null;
     const saving = isSaving(t);
     if (!(t.kind === "Spend" && t.category) && !saving) return null;
     if (!isShopQuestion({ ...t, kind: saving ? null : t.kind })) return null;
@@ -124,7 +124,7 @@ export function decisionOps(io: Ledger, listRules: () => Promise<MerchantRule[]>
     const rows = new Map(l.rows.map((r) => [r.id, r]));
     const same = [...latest.values()].filter((d) => {
       const r = rows.get(d.txnId!);
-      return r && !r.trip && !r.group && d.result.kind === t.kind && (d.result.category ?? null) === t.category && (d.result.to ?? null) === (t.to ?? null) && sameMerchantKey(merchantKey(bankText(r)), merchant);
+      return r && !r.trip && d.result.kind === t.kind && (d.result.category ?? null) === t.category && (d.result.to ?? null) === (t.to ?? null) && sameMerchantKey(merchantKey(bankText(r)), merchant);
     });
     if (same.length < 2) return null;
     return { merchant, kind: t.kind!, category: t.category, ...(t.to ? { to: t.to } : {}), share: null, times: same.length };

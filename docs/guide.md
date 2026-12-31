@@ -37,14 +37,13 @@ On the tally itself: `tell`, `import`, `run`, `report`, `undo`, `step` (one pipe
 | `tally.places` | `list()`, `answer(ids, answer)` and `even(personId, { category })` (give `{ batch }`), `undo(batch)` |
 | `tally.debts` | `balances()` (each person: what they owe you), `list()`, `split(rowId, { people, myWeight })`, `splitOf(rowId)`, `assign(rowId, personId)`, `add(personId, amount, note)`, `writeOff(personId, { category, amount? })`, `remove(id)` |
 | `tally.trips` | `list()`, `create(input)`, `update(id, input)`, `delete(id)`, `tag(tripId, rowIds)`, `split(tripId, { people, myWeight })` |
-| `tally.groups` | `list()`, `create(input)`, `update(id, input)` |
 | `tally.receipts` | `save(request)`, `remove({ ledgerRow?, receiptId? })`, `restore(itemIds)`, `link(receiptId, rowId)` (gives `{ row, batch }`; `batch` undoes it), `ofRow(rowId)`, `waiting()`, `linkedItemIds(rowId)`, `sameSaved(date, total)`, `alike(date, total, { store })` (the saved receipts that look the same) |
 | `tally.recurring` | `list()`, `set(id, change)`, `summary()` (cost a month and a year, what comes next, new prices, quiet ones) |
 | `tally.decisions` | `suggestions()`, `recent()`, `undo(decisionId)` |
 
 The verbs mean the same everywhere:
 
-- `create` / `update`: things with an id (people, trips, groups).
+- `create` / `update`: things with an id (people, events).
 - `save`: adds, or replaces by name or merchant (accounts, categories, rules, receipts). An account keeps the fields you leave out.
 - `add`: an entry in a ledger.
 - `remove`: takes something back; it can be restored or undone. `delete`: gone.

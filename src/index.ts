@@ -41,7 +41,6 @@ export type { AiAccess, AiApp, AiChange } from "./core/db/ai-apps";
 export type { Effect } from "./core/together";
 export type { ScoredRow } from "./core/engine/receipt-match";
 export type { SavedReceipt } from "./core/receipts";
-export type { GroupSummary } from "./core/groups";
 export type { RuleItem, RuleList } from "./core/know";
 export type { JointSplit, Person, Relation } from "./core/people";
 export type { Subscription, SubscriptionSummary, UpcomingCharge } from "./core/subscriptions";

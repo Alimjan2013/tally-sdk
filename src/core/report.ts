@@ -23,8 +23,6 @@ export interface Txn {
   notes: string;
   /** Linked to the other side of an own-account transfer. */
   matched: boolean;
-  /** Group (trip, gift, shared bill) this row belongs to: its id. */
-  group?: string | null;
   /** Trip tag (trips table): the trip this row belongs to, whatever its date. */
   trip?: string | null;
   /** Amount and currency as charged, when the bank kept them (Wise, Revolut foreign accounts). */
@@ -170,7 +168,7 @@ export interface MonthReport {
   /** Your share by category after paybacks (see categoryParts), largest first. Only categories still above 0. */
   byCategory: { category: string; amount: number }[];
   /**
-   * The part of `spending` no category shows: money paid back that belongs to no category (no group, and its
+   * The part of `spending` no category shows: money paid back that belongs to no category (no event, and its
    * own category isn't one you spend in), and categories paid back past 0 (left out of byCategory). Usually
    * ≤ 0. Always: the byCategory amounts + outsideCategories = spending, to the cent.
    */
@@ -198,31 +196,35 @@ const UNCATEGORISED = "Uncategorised";
 /**
  * Which spending category each counted row belongs to, so categories show what things finally cost you.
  * An expense counts in its own category. Money paid back (a Spend row with money in) comes off:
- *  1. the categories of its group's expenses (a trip, a shared bill), split by how much each cost you;
- *  2. else its own category, when that is a category expenses use (a refund marked "Restaurants");
+ *  1. its own category, when that is a category expenses use (a refund marked "Restaurants");
+ *  2. else the categories of its event's expenses (a trip, a shared bill), split by how much each cost you;
  *  3. else nowhere: it still lowers total spending, just not one category.
  */
 export function categoryParts(rows: Txn[]): Map<string, CategoryPart[]> {
   const out = new Map<string, CategoryPart[]>();
   const spendCats = new Set<string>();
-  const byGroup = new Map<string, Map<string, number>>();
+  const byEvent = new Map<string, Map<string, number>>();
   for (const t of rows) {
     if (!isExpense(t)) continue;
     const c = t.category ?? UNCATEGORISED;
     const mine = myAmount(t);
     out.set(t.id, [{ category: c, amount: mine }]);
     if (t.category) spendCats.add(t.category);
-    if (t.group && mine < 0) {
-      const g = byGroup.get(t.group) ?? new Map<string, number>();
+    if (t.trip && mine < 0) {
+      const g = byEvent.get(t.trip) ?? new Map<string, number>();
       g.set(c, (g.get(c) ?? 0) - mine);
-      byGroup.set(t.group, g);
+      byEvent.set(t.trip, g);
     }
   }
   for (const t of rows) {
     if (!isPayback(t)) continue;
     const mine = myAmount(t);
     if (!mine) continue;
-    const g = t.group ? byGroup.get(t.group) : undefined;
+    if (t.category && spendCats.has(t.category)) {
+      out.set(t.id, [{ category: t.category, amount: mine }]);
+      continue;
+    }
+    const g = t.trip ? byEvent.get(t.trip) : undefined;
     const total = g ? [...g.values()].reduce((a, b) => a + b, 0) : 0;
     if (g && total > 0) {
       // Shared by how much each category cost you, in whole cents that add up to exactly what came back.
@@ -230,7 +232,6 @@ export function categoryParts(rows: Txn[]): Map<string, CategoryPart[]> {
       const got = shareCents(toCents(mine), cats.map(([, v]) => v));
       out.set(t.id, cats.map(([category], i) => ({ category, amount: fromCents(got[i]!) })));
     }
-    else if (t.category && spendCats.has(t.category)) out.set(t.id, [{ category: t.category, amount: mine }]);
   }
   return out;
 }

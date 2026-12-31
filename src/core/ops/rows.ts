@@ -1,6 +1,5 @@
-/** Bank rows: list, change, add and remove; related-row groups. */
+/** Bank rows: list, change, add and remove. */
 import { countedRows } from "../places/counted";
-import { createGroup, summarizeGroup, toGroup, updateGroup, type GroupInput, type GroupSummary } from "../groups";
 import { validatePatch, type TxnPatch } from "../ledger";
 import type { Txn } from "../report";
 import { knowFrom } from "../know";
@@ -37,7 +36,6 @@ export function rowOps(io: Ledger) {
     if (typeof patch === "string") throw new Error(patch);
     const before = l.rows.find((r) => r.id === id);
     if (!before) throw new Error("not found");
-    if (patch.group && !UUID.test(patch.group)) throw new Error("bad group id");
     if (patch.trip && !UUID.test(patch.trip)) throw new Error("bad trip id");
     keepsDebts(l, before, patch);
     const next: Record<string, unknown> = {};
@@ -51,10 +49,9 @@ export function rowOps(io: Ledger) {
     if (patch.needsReview !== undefined) next.review = patch.needsReview ? true : null;
     if (patch.share !== undefined) next.share = patch.share;
     if (patch.notes !== undefined) next.notes = patch.notes || null;
-    if (patch.group !== undefined || patch.trip !== undefined) {
+    if (patch.trip !== undefined) {
       let events: string[] = l.current("fact", id, "events")?.value ?? [];
-      if (patch.group !== undefined) events = swapEvent(l, events, "group", patch.group);
-      if (patch.trip !== undefined) events = swapEvent(l, events, "trip", patch.trip);
+      if (patch.trip !== undefined) events = swapEvent(l, events, patch.trip);
       next.events = events.length ? events : null;
     }
     const stmts: Change[] = [];
@@ -150,19 +147,5 @@ export function rowOps(io: Ledger) {
     },
 
     alreadyHave: async (rows: RawRow[]) => alreadyHave((await io.load()).core, rows),
-
-
-
-
-    async listGroups(): Promise<GroupSummary[]> {
-      const l = await io.load();
-      const groups = thingsOf(l, "event").filter((t) => t.data.kind === "group").map(toGroup);
-      return groups
-        .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""))
-        .map((g) => summarizeGroup(g, countedRows(l).filter((t) => t.group === g.id)));
-    },
-
-    createGroup: (input: GroupInput) => createGroup(io, input),
-    updateGroup: (id: string, input: GroupInput) => updateGroup(io, id, input),
   };
 }

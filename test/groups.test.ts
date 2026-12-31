@@ -2,10 +2,6 @@ import { describe, expect, it } from "vitest";
 import { parseRevolut } from "../src/core/parsers/revolut";
 import { classify, classifyAll } from "./helpers/classify";
 import { knowFor } from "./helpers/know";
-import { summarizeGroup, validateGroup, type Group } from "../src/core/groups";
-import { validatePatch } from "../src/core/ledger";
-import type { Txn } from "../src/core/report";
-import { txn } from "./helpers/rows";
 
 const household = { self: /meikalainen|matti/i, partner: /virtanen|liisa/i };
 const profile = knowFor(household);
@@ -26,36 +22,6 @@ describe("Revolut edge rows", () => {
     expect(r.fee ?? 0).toBe(0);
     // Same id as before the fix, so re-imports don't duplicate the row.
     expect(r.importId).toContain("0.00");
-  });
-});
-
-const t = (p: Partial<Txn>) => txn(Math.random().toString(36), "2026-11-05", -10, "x", p);
-
-describe("groups", () => {
-  const g: Group = { id: "g1", name: "Gift", date: "2026-11-01", notes: "" };
-  const rows = [
-    t({ amountHome: -1600, date: "2026-11-02" }),
-    t({ amountHome: -400, date: "2026-11-01", account: "Our Home", share: 0.5 }),
-    t({ kind: "Spend", amountHome: 500 }),
-  ];
-
-  it("works out what was paid, what came back and the net cost", () => {
-    const s = summarizeGroup(g, rows);
-    expect(s).toMatchObject({ paid: 1800, paidBack: 500, netCost: 1300 });
-    expect(s.rows.map((r) => r.date)).toEqual(["2026-11-01", "2026-11-02", "2026-11-05"]);
-  });
-
-  it("validates input", () => {
-    expect(validateGroup({}, true)).toMatch(/name/);
-    expect(validateGroup({ date: "1.2.2026" }, false)).toMatch(/date/);
-    const ok = validateGroup({ name: " Gift ", type: "Gift", myPart: 170, date: null }, true);
-    expect(ok).toEqual({ name: "Gift", date: null });
-  });
-
-  it("links and unlinks a transaction", () => {
-    expect(validatePatch({ group: "4275-abc" })).toEqual({ group: "4275-abc" });
-    expect(validatePatch({ group: null })).toEqual({ group: null });
-    expect(validatePatch({ group: "x y" })).toBeTypeOf("string");
   });
 });
 
