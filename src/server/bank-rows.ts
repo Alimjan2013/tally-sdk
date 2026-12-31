@@ -6,18 +6,17 @@
  * The UI calls the two halves on separate requests (one file per request keeps each small): `ingestRows`
  * saves a file and runs the rules step, `linkImported` runs the rest. Bank sync and the CSV endpoint call `ingest`.
  */
-import { daysBefore } from "./util";
-import type { StatementBalance } from "./balances";
-import type { MerchantRule } from "./merchant-rules";
-import { decideBankRow, summarize, type Know } from "./rules";
-import type { NeonStore } from "./db/neon-store";
-import { dbStore } from "./db/core";
-import { recordSteps, recordUnread } from "./alerts";
-import { runPipeline, type PipelineOptions, type StepName } from "./pipeline";
-import type { LedgerRow, RawRow } from "./types";
+import { daysBefore } from "../core/util";
+import type { StatementBalance } from "../core/balances";
+import type { MerchantRule } from "../core/merchant-rules";
+import { decideBankRow, summarize, type Know } from "../core/rules";
+import { recordSteps, recordUnread } from "../sqlite/alerts";
+import type { LedgerStore } from "../sqlite/ledger";
+import { runPipeline, type PipelineOptions, type StepName } from "../core/pipeline";
+import type { LedgerRow, RawRow } from "../core/types";
 
 export interface IngestDeps {
-  store: NeonStore;
+  store: LedgerStore;
   /** The model, for the pipeline's model step. */
   ask?: PipelineOptions["ask"];
 }
@@ -46,7 +45,7 @@ export async function ingestRows(deps: IngestDeps, raw: RawRow[], opts: { closin
   await recordUnread(deps.store.db, result.unread);
   // The statement's closing balance becomes a balance snapshot (Revolut and Wise have one).
   const balances: unknown = closing.length ? await deps.store.balances.fromStatement(closing).catch(failed) : null;
-  const { rules } = await recordSteps(deps.store.db, await runPipeline(dbStore(deps.store.db), { fetch: deps.store.fetch, steps: ["value", "rules"] }));
+  const { rules } = await recordSteps(deps.store.db, await runPipeline(deps.store.store, { fetch: deps.store.fetch, steps: ["value", "rules"] }));
   return { summary: rules, ...result, balances, from };
 }
 
@@ -55,7 +54,7 @@ export async function linkImported(deps: IngestDeps, from: string | null, opts: 
   // A line with no exchange rate at the import gets another try. The other side of a transfer can be a few days earlier. The model, settle-up and recurring steps only run when rows came in.
   const steps: StepName[] = ["value", "rules", ...(from ? (["transfers"] as const) : []), "receipts", ...(opts.engine === false ? [] : (["groups", "settle", "model", "recurring"] as const))];
   const db = deps.store.db;
-  return recordSteps(db, await runPipeline(dbStore(db), { fetch: deps.store.fetch, from: from ? daysBefore(from, 5) : null, ask: deps.ask, steps }));
+  return recordSteps(db, await runPipeline(deps.store.store, { fetch: deps.store.fetch, from: from ? daysBefore(from, 5) : null, ask: deps.ask, steps }));
 }
 
 /** Both halves. */

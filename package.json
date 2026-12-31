@@ -5,8 +5,11 @@
   "description": "Bank statements in, what your life really costs out: files payments by your rules, pairs transfers, splits costs with friends and reports each month. A TypeScript library, no UI.",
   "exports": {
     ".": "./src/index.ts",
-    "./worker": "./src/worker.ts",
-    "./postgres": "./src/postgres.ts",
+    "./sqlite": "./src/sqlite/index.ts",
+    "./server": "./src/server/index.ts",
+    "./cloudflare": "./src/cloudflare/index.ts",
+    "./node": "./src/node/index.ts",
+    "./testing": "./src/testing/index.ts",
     "./auth": "./src/auth.ts",
     "./sources": "./src/sources/public.ts",
     "./plugins/notion-mirror": "./src/plugins/notion-mirror/index.ts",
@@ -21,7 +24,6 @@
   "dependencies": {
     "@ai-sdk/openai": "^4.0.127",
     "@modelcontextprotocol/server": "^2.6.0",
-    "@neondatabase/serverless": "^1.2.2",
     "ai": "^7.0.187",
     "hono": "^4.13.23",
     "jose": "^6.3.1",
@@ -35,7 +37,6 @@
   },
   "files": [
     "src",
-    "scripts",
     "docs",
     "examples",
     "README.md",
@@ -44,7 +45,6 @@
   "devDependencies": {
     "@changesets/cli": "^3.2.0",
     "@cloudflare/workers-types": "^5.20261129.1",
-    "@electric-sql/pglite": "^0.6.1",
     "@types/node": "^22.0.0",
     "fallow": "3.56.0",
     "typescript": "^5.8.3",

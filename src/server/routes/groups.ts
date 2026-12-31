@@ -8,8 +8,6 @@ import {
   linkRow, removeMember, scansThisWeek, renameMember, revokeShareLinks, setMember, shareLinks, startGroup, updateCost,
 } from "../../core/db/groups";
 import { load } from "../../core/db/core";
-import { neonStore } from "../../core/db/neon-store";
-import type { Db } from "../../core/db/client";
 import { UUID_RE, type AppType, st } from "../context";
 import { route } from "../route";
 import { costBody, paymentBody } from "./share";

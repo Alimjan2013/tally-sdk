@@ -16,9 +16,7 @@ import {
   addCost, addMember, addPayment, asGuest, deleteCost, deletePayment, GroupError, loadGroup, renameMember, resolveShare, shareScansLeft, updateCost, useShareScan,
   type CostInput, type Group, type SharedEvent,
 } from "../../core/db/groups";
-import type { Db } from "../../core/db/client";
 import { dbFor, forUser, rootDb, usesStore } from "../../core/store-env";
-import { neonStore } from "../../core/db/neon-store";
 import { readReceipt, type ImageType, type Photo } from "../../core/receipts";
 import { isDay } from "../../core/util";
 import { UUID_RE, type Env } from "../context";
@@ -158,7 +156,7 @@ const notBankRow = (g: Group, id: string) => {
 
 /** GET /share -> the page: event, people, costs, payments, balances, a way to settle, recent changes. */
 shareRoutes.get("/", async (c) => {
-  const [g, scansLeft] = await Promise.all([loadGroup(c.var.db, c.var.event.eventId), aiKey(c.env) && c.var.event.canEdit ? shareScansLeft(rootDb(c.env), c.var.token) : Promise.resolve(0)]);
+  const [g, scansLeft] = await Promise.all([loadGroup(c.var.db, c.var.event.eventId), aiKey(c.env.settings) && c.var.event.canEdit ? shareScansLeft(rootDb(c.env), c.var.token) : Promise.resolve(0)]);
   return c.json({ ...guestView(c.var.event, g), scansLeft });
 });
 
@@ -180,7 +178,7 @@ function sniff(b: Uint8Array): ImageType | null {
  * link's weekly allowance and the owner's daily one, even when the photo turns out not to be a receipt.
  */
 shareRoutes.post("/scan", async (c) => {
-  if (!aiKey(c.env)) return c.json({ error: "Receipt scanning isn't set up here." }, 503);
+  if (!aiKey(c.env.settings)) return c.json({ error: "Receipt scanning isn't set up here." }, 503);
   const form = await c.req.formData().catch(() => null);
   if (!form) return c.json({ error: "Send the photos as a form." }, 400);
   const photos: Photo[] = [];

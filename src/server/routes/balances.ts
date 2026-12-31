@@ -4,7 +4,7 @@ import { expectedAt, makeSnapshot, validateCalibrate } from "../../core/balances
 import { addDays } from "../../core/util";
 import { st, type AppType } from "../context";
 import { route } from "../route";
-import { view } from "../views";
+import { view } from "../reads";
 
 // ---------- Balances ----------
 

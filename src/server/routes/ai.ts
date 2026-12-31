@@ -1,6 +1,6 @@
 /** The AIs connected over MCP, as their user sees them: who may do what, what they changed, and what they are told. */
 import { Hono } from "hono";
-import { AI_ACCESS, listAiApps, listAiChanges, setAiAccess, undoAiChange, type AiAccess } from "../../core/db/ai-apps";
+import { AI_ACCESS, listAiApps, listAiChanges, setAiAccess, undoAiChange, type AiAccess } from "../../sqlite/ai-apps";
 import { st, type AppType } from "../context";
 import { route } from "../route";
 

@@ -1,23 +1,38 @@
 import { HTTPException } from "hono/http-exception";
-import type { AuthEnv, Who } from "../auth";
-import type { StoreEnv } from "../core/store-env";
-import type { AiEnv } from "../core/ai";
-import type { AiLimits } from "../core/db/ai-calls";
-import type { NeonStore } from "../core/db/neon-store";
-import type { EbEnv } from "../core/bank/enable-banking";
+import type { LedgerStore } from "../sqlite/ledger";
+import type { Files, Host, Platform, Settings, UnitOptions } from "./platform";
 
-export type Env = StoreEnv & AuthEnv & EbEnv & AiEnv & AiLimits & {
-  API_TOKEN: string;
-  /** R2: backups, and the original receipt photos, PDFs and emails (documents/…). */
-  BACKUPS?: R2Bucket;
-  APP_URL?: string;
+/** One ledger at work: what every route and job of it has. Everything here is this ledger's, so nothing has to ask whose. */
+export interface LedgerCtx {
+  id: string;
+  store: LedgerStore;
+  settings: Settings;
+  options: UnitOptions;
+  host: Host;
+  files?: Files;
+  fetch: typeof fetch;
+  later: Platform["later"];
+}
+
+/** Who a request is from, as the front found out. The front takes this header off everything that comes in, so a unit can believe it. */
+export type Caller = { by: "account"; owner: boolean; email?: string; name?: string } | { by: "token"; owner: true } | { by: "demo" } | { by: "app"; client: string } | { by: "link" } | { by: "event"; event: string };
+export const CALLER = "x-tally-caller";
+/** The request, as this caller's. */
+export const as = (caller: Caller, req: Request): Request => {
+  const out = new Request(req);
+  out.headers.set(CALLER, encodeURIComponent(JSON.stringify(caller)));
+  return out;
+};
+export const callerOf = (req: Request): Caller | null => {
+  const said = req.headers.get(CALLER);
+  return said ? JSON.parse(decodeURIComponent(said)) : null;
 };
 
-/** The Hono generic shared by the app and every route module. */
-export type AppType = { Bindings: Env; Variables: { demo: boolean; store: NeonStore; who: Who } };
+/** The Hono generic shared by every route module of a ledger. */
+export type AppType = { Bindings: LedgerCtx; Variables: { who: Caller } };
 
-/** The caller's data store. */
-export const st = (c: { get: (k: "store") => NeonStore }) => c.get("store");
+/** This ledger's store. */
+export const st = (c: { env: LedgerCtx }) => c.env.store;
 
 export const MONTH = /^\d{4}-\d{2}$/;
 

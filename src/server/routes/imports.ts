@@ -9,12 +9,11 @@ import { viaWallet } from "../../core/parsers/cmb";
 import { accountFor, missingMonths, openAccount, refreshRules } from "../../core/start-account";
 import { memoryStore } from "../../core/store";
 import { r2 } from "../../core/util";
-import { ingestRows, linkImported } from "../../core/ingest";
+import { ingestRows, linkImported } from "../bank-rows";
 import { billsNow, ingestDeps } from "../ingest";
-import { st, type AppType } from "../context";
+import { st, type AppType, type LedgerCtx } from "../context";
 import { route } from "../route";
-import type { NeonStore } from "../../core/db/neon-store";
-import type { Env } from "../context";
+import type { LedgerStore } from "../../sqlite/ledger";
 
 export const importsRoutes = new Hono<AppType>();
 
@@ -98,7 +97,7 @@ async function knowFor(core: Core, banks: string[]) {
  */
 route(importsRoutes, "post", "/import/preview", { ids: [], body: readFiles }, (c, files) => previewFiles(st(c), files));
 
-export async function previewFiles(store: NeonStore, files: ImportFile[]) {
+export async function previewFiles(store: LedgerStore, files: ImportFile[]) {
   const told = await store.know();
   const banks = files.map((f) => f.bank ?? detectSource(f.name, f.text, told)?.id ?? null);
   const core = await store.store.load();
@@ -151,11 +150,10 @@ export async function previewFiles(store: NeonStore, files: ImportFile[]) {
  */
 route(importsRoutes, "post", "/import/statement", { ids: [], body: (b) => readFiles({ files: [b] }) }, (c, files) => importStatement(c.env, files[0]!));
 
-export async function importStatement(env: Env, f: ImportFile) {
+export async function importStatement(ctx: LedgerCtx, f: ImportFile) {
   if (!f.bank) throw new Error("bank is required");
   const source = getSource(f.bank)!;
-  // One store for all of it: each step reads what the one before wrote.
-  const deps = ingestDeps(env);
+  const deps = ingestDeps(ctx);
   const { accounts } = deps.store;
   const account = source.currency ? await accounts.nameFor(source.account, source.currency) : source.account;
   const { rows: all, cards } = linesOf({ ...f, bank: f.bank }, await accounts.list(), account);
@@ -186,9 +184,9 @@ route(
   (c, { from }) => finishImport(c.env, from),
 );
 
-export async function finishImport(env: Env, from: string) {
-  const linked = await linkImported(ingestDeps(env), from);
-  await billsNow(env).catch((e) => console.error("bills not checked", e));
+export async function finishImport(ctx: LedgerCtx, from: string) {
+  const linked = await linkImported(ingestDeps(ctx), from);
+  await billsNow(ctx).catch((e) => console.error("bills not checked", e));
   return linked;
 }
 

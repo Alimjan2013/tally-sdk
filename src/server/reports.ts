@@ -1,15 +1,13 @@
-/**
- * Neon side of subscriptions, the net worth curve and monthly reports.
- */
-import { dayOf, daysBefore } from "../util";
-import { fetchRates } from "../balances";
-import { buildMonthlyReport, monthEnd, addMonths, type MonthlyReport } from "../monthly-report";
-import { worthSeries } from "../networth";
-import { summarizeSubscriptions } from "../subscriptions";
-import type { NeonStore } from "./neon-store";
+/** The net worth curve and the monthly report, worked out from the ledger as it is now. */
+import { dayOf, daysBefore } from "../core/util";
+import { fetchRates } from "../core/balances";
+import { buildMonthlyReport, monthEnd, addMonths, type MonthlyReport } from "../core/monthly-report";
+import { worthSeries } from "../core/networth";
+import { summarizeSubscriptions } from "../core/subscriptions";
+import type { LedgerStore } from "../sqlite/ledger";
 
 /** Daily net worth from `from` to `to`: worked out from the balance checks and rows as they are now. */
-export async function loadWorth(store: NeonStore, from: string, to: string, f?: typeof fetch) {
+export async function loadWorth(store: LedgerStore, from: string, to: string, f?: typeof fetch) {
   const [{ snaps, rows }, defs, know] = await Promise.all([store.balances.history(from), store.accounts.list(), store.know()]);
   const rates = await fetchRates(know.currency, defs, f);
   const points = worthSeries(snaps, rows, rates.rates, from, to, defs);
@@ -17,7 +15,7 @@ export async function loadWorth(store: NeonStore, from: string, to: string, f?: 
 }
 
 /** Net worth at the end of the month before and at the end of `month` (or today, while it runs). */
-async function worthForMonth(store: NeonStore, month: string, today: string, f?: typeof fetch) {
+async function worthForMonth(store: LedgerStore, month: string, today: string, f?: typeof fetch) {
   const start = daysBefore(`${month}-01`, 1);
   const end = monthEnd(month) < today ? monthEnd(month) : today;
   const [{ snaps, rows }, defs, know] = await Promise.all([store.balances.history(start), store.accounts.list(), store.know()]);
@@ -28,8 +26,8 @@ async function worthForMonth(store: NeonStore, month: string, today: string, f?:
   return { start: first!.total, end: days.at(-1)!.total, flow: days.reduce((s, p) => s + p.flow, 0) };
 }
 
-/** Works out the report for `month` (not saved). */
-export async function makeMonthlyReport(store: NeonStore, month: string, now = new Date(), f?: typeof fetch): Promise<MonthlyReport> {
+/** Works out the report for `month`. */
+export async function makeMonthlyReport(store: LedgerStore, month: string, now = new Date(), f?: typeof fetch): Promise<MonthlyReport> {
   const know = await store.know();
   const today = dayOf(now, know.timeZone);
   const end = monthEnd(month) < today ? monthEnd(month) : today;
@@ -47,21 +45,3 @@ export async function makeMonthlyReport(store: NeonStore, month: string, now = n
   const subs = summarizeSubscriptions(recurring, upToEnd, end, undefined, know.tags);
   return buildMonthlyReport({ month, rows, subscriptions: subs.items, netWorth, today, know });
 }
-
-export async function saveMonthlyReport(store: NeonStore, report: MonthlyReport) {
-  await store.db.query(
-    `insert into monthly_reports (month, data) values ($1, $2)
-     on conflict (owner_id, month) do update set data = excluded.data, updated_at = now()`,
-    [report.month, JSON.stringify(report)],
-  );
-  return report;
-}
-
-/** The 1st of the month: make and save last month's report. */
-export async function monthlyReportCron(store: NeonStore, now = new Date(), f?: typeof fetch) {
-  const month = addMonths(dayOf(now, (await store.know()).timeZone).slice(0, 7), -1);
-  const report = await makeMonthlyReport(store, month, now, f);
-  await saveMonthlyReport(store, report);
-  return { month, spending: report.totals.spending, story: report.story.length };
-}
-

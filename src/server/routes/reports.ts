@@ -1,10 +1,10 @@
 import { Hono, type Context } from "hono";
-import { loadWorth, makeMonthlyReport } from "../../core/db/reports";
+import { loadWorth, makeMonthlyReport } from "../reports";
 import { reportCsv } from "../../core/monthly-report";
 import { addDays } from "../../core/util";
 import { MONTH, type AppType, st } from "../context";
 import { route } from "../route";
-import { view } from "../views";
+import { view } from "../reads";
 
 export const reportsRoutes = new Hono<AppType>();
 
@@ -21,7 +21,7 @@ route(reportsRoutes, "get", "/net-worth", { ids: [] }, async (c) => {
   let from = ISO_DAY.test(c.req.query("from") ?? "") ? c.req.query("from")! : addDays(to, -183);
   if (Date.parse(to) - Date.parse(from) > 800 * 86_400_000) from = addDays(to, -800);
   if (from > to) throw new Error("from is after to");
-  return loadWorth(st(c), from, to);
+  return loadWorth(st(c), from, to, c.env.fetch);
 });
 
 /** The `:month` of a report route, checked: not in the future. */
@@ -35,13 +35,13 @@ async function monthParam(c: Context<AppType>) {
 /** GET /api/reports/:month -> the report, always worked out from the rows as they are now. */
 route(reportsRoutes, "get", "/reports/:month", { ids: [] }, async (c) => {
   const month = await monthParam(c);
-  return { report: await makeMonthlyReport(st(c), month), saved: false };
+  return { report: await makeMonthlyReport(st(c), month, new Date(), c.env.fetch), saved: false };
 });
 
 /** GET /api/reports/:month/csv -> the report as a CSV file. */
 route(reportsRoutes, "get", "/reports/:month/csv", { ids: [] }, async (c) => {
   const month = await monthParam(c);
-  const report = await makeMonthlyReport(st(c), month);
+  const report = await makeMonthlyReport(st(c), month, new Date(), c.env.fetch);
   return new Response(reportCsv(report), {
     headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="tally-report-${month}.csv"` },
   });

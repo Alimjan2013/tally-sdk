@@ -1,67 +1,75 @@
 /** Getting bank rows into tally: one path for CSV statements and for bank sync. */
-import { aiKey, type AiEnv } from "../core/ai";
-import { homeCurrency } from "../core/currency";
-import { ingest } from "../core/ingest";
-import { dayOf } from "../core/util";
+import { checkBalances, checkBankAccounts, checkBills, checkConnections, checkConversions } from "../core/alerts";
+import { aiKey } from "../core/ai";
 import type { StatementBalance } from "../core/balances";
-import type { RawRow } from "../core/types";
-import { dbFor, storeFor, type StoreEnv } from "../core/store-env";
-import { ebClient, type EbEnv } from "../core/bank/enable-banking";
-import { listConnections, syncBanks } from "../core/bank/sync";
-import { checkBalances, checkBankAccounts, checkBills, checkConnections, checkConversions, listAlerts, recordSteps, saveFound } from "../core/alerts";
-import { countedFetch, type AiLimits } from "../core/db/ai-calls";
-import { dbStore, load } from "../core/db/core";
-import { neonStore } from "../core/db/neon-store";
-import { runPipeline, type StepName } from "../core/pipeline";
+import { ebClient } from "../core/bank/enable-banking";
+import { homeCurrency } from "../core/currency";
 import { aiAsker } from "../core/engine/engine";
+import { runPipeline, type StepName } from "../core/pipeline";
+import type { RawRow } from "../core/types";
+import { dayOf } from "../core/util";
 import { getSource } from "../sources";
+import { useAiCall, type AiUse } from "../sqlite/ai-calls";
+import { listAlerts, recordSteps, saveFound } from "../sqlite/alerts";
+import { listConnections } from "../sqlite/bank";
+import { ingest } from "./bank-rows";
+import { syncBanks } from "./bank-sync";
+import type { LedgerCtx } from "./context";
 
-export type IngestEnv = StoreEnv & EbEnv & AiLimits & AiEnv;
+const limit = (v: string | undefined, otherwise: number) => (v?.trim() && Number.isFinite(Number(v)) ? Math.max(0, Math.floor(Number(v))) : otherwise);
 
-/** How to call the AI model for this env's user: the key, and a fetch that counts against their daily allowance. */
-export const aiFor = (env: IngestEnv) => ({ apiKey: aiKey(env) ?? "", model: env.AI_MODEL, baseUrl: env.AI_BASE_URL, fetch: countedFetch(dbFor(env), env) });
+/** fetch for calls to the AI model: each one is counted first, and past the allowance it is answered here with a 429. */
+const countedFetch = ({ id, store, settings, options, fetch }: LedgerCtx, what: AiUse): typeof fetch =>
+  (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const perDay = limit(settings.AI_CALLS_PER_DAY, 100);
+    const may = (await useAiCall(store.db, what, perDay, what === "scan" ? limit(settings.SHARE_SCANS_PER_DAY, 30) : perDay)) && (await (options.mayCallAi?.(id) ?? true));
+    if (may) return fetch(input, init);
+    return Response.json({ error: { message: "Today's AI reading is used up. It works again tomorrow; everything else does now.", type: "tally_limit", param: null, code: null } }, { status: 429 });
+  }) as typeof fetch;
 
-const aiOf = (env: IngestEnv) => aiAsker({ ...aiFor(env), decisionsModel: env.DECISIONS_MODEL });
+/** How to call the AI model for this ledger: the key, and a fetch that counts against its daily allowance. */
+export const aiFor = (ctx: LedgerCtx, what: AiUse = "own") => ({ apiKey: aiKey(ctx.settings) ?? "", model: ctx.settings.AI_MODEL, baseUrl: ctx.settings.AI_BASE_URL, fetch: countedFetch(ctx, what) });
+
+const aiOf = (ctx: LedgerCtx) => aiAsker({ ...aiFor(ctx), decisionsModel: ctx.settings.DECISIONS_MODEL });
 
 /** The whole pipeline now (rules, transfers of the last 60 days, receipts, settle-up, model, recurring): see core/pipeline.ts. */
-export async function pipelineNow(env: IngestEnv, steps?: readonly StepName[]) {
-  const db = dbFor(env);
-  return recordSteps(db, await runPipeline(dbStore(db), { ask: aiOf(env), steps }));
+export async function pipelineNow(ctx: LedgerCtx, steps?: readonly StepName[]) {
+  return recordSteps(ctx.store.db, await runPipeline(ctx.store.store, { ask: aiOf(ctx), fetch: ctx.fetch, steps }));
 }
 
 /**
  * A receipt was just put on a payment: file the payment by what was bought now, instead of asking until the next sync.
- * Returns the payment as it stands then (from a store of its own: this request's has read it already). You are waiting for the answer, so a slow model isn't waited for: the next sync asks again.
+ * Returns the payment as it stands then. You are waiting for the answer, so a slow model isn't waited for: the next sync asks again.
  */
-export async function fileByReceipt(env: IngestEnv, rowId: string, wait = 10_000) {
+export async function fileByReceipt(ctx: LedgerCtx, rowId: string, wait = 10_000) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<void>((done) => (timer = setTimeout(done, wait)));
-  await Promise.race([pipelineNow(env, ["model"]).catch((e) => console.error("file by receipt", e)), late]);
+  await Promise.race([pipelineNow(ctx, ["model"]).catch((e) => console.error("file by receipt", e)), late]);
   clearTimeout(timer);
-  return storeFor(env).rows.get(rowId);
+  return ctx.store.rows.get(rowId);
 }
 
-/** Imports parsed bank rows the same way for every source (CSV statement or bank sync): see core/ingest.ts. */
-export const ingestDeps = (env: IngestEnv) => ({ store: storeFor(env), ask: aiOf(env) });
+/** Imports parsed bank rows the same way for every source (CSV statement or bank sync): see bank-rows.ts. */
+export const ingestDeps = (ctx: LedgerCtx) => ({ store: ctx.store, ask: aiOf(ctx) });
 
-export const importRaw = (env: IngestEnv, raw: RawRow[], closing: StatementBalance[] = [], dryRun = false) => ingest(ingestDeps(env), raw, { closing, dryRun });
+export const importRaw = (ctx: LedgerCtx, raw: RawRow[], closing: StatementBalance[] = [], dryRun = false) => ingest(ingestDeps(ctx), raw, { closing, dryRun });
 
-/** Bank sync (Enable Banking): new rows and balances from every connected bank. Needs the Neon store. */
-export async function syncNow(env: IngestEnv) {
+/** Bank sync (Enable Banking): new rows and balances from every connected bank. */
+export async function syncNow(ctx: LedgerCtx) {
   return syncBanks({
-    db: dbFor(env),
-    eb: ebClient(env),
-    importRows: (rows) => importRaw(env, rows),
-    saveBalances: (b) => storeFor(env).balances.fromStatement(b),
-    today: await storeFor(env).today(),
+    store: ctx.store,
+    eb: ebClient(ctx.settings, ctx.fetch),
+    importRows: (rows) => importRaw(ctx, rows),
+    saveBalances: (b) => ctx.store.balances.fromStatement(b),
+    today: await ctx.store.today(),
   });
 }
 
 /** Looks again at which of last month's bills are missing: once a day, and right after an import, so the notice goes when they are in. */
-export async function billsNow(env: IngestEnv, now = new Date()) {
-  const store = storeFor(env);
+export async function billsNow(ctx: LedgerCtx, now = new Date()) {
+  const store = ctx.store;
   const found = checkBills(await store.accounts.list(), getSource, dayOf(now, (await store.know()).timeZone));
-  await saveFound(dbFor(env), ["bills_missing"], found);
+  await saveFound(store.db, ["bills_missing"], found);
   return found.length;
 }
 
@@ -70,15 +78,16 @@ export async function billsNow(env: IngestEnv, now = new Date()) {
  * accounts with no balance for weeks, bank connections that failed or are about to end.
  * What it finds shows at the top of the Inbox until it is fixed or you've seen it.
  */
-export async function checksNow(env: IngestEnv, now = new Date()) {
-  const db = dbFor(env);
-  const store = neonStore(db);
+export async function checksNow(ctx: LedgerCtx, now = new Date()) {
+  const { store } = ctx;
+  const { db } = store;
   const today = dayOf(now, (await store.know()).timeZone);
   const [{ snaps, rows, summary }, conns] = await Promise.all([store.balances.summary(today), listConnections(db)]);
   const balances = checkBalances(snaps, rows, today, await store.accounts.list(), summary.rates);
   const banks = checkConnections(conns, now);
   // Lines tally isn't given: bank accounts left out, money converted into a currency it has no lines in.
-  const missing = [...checkBankAccounts(conns), ...checkConversions((await load(db)).core.facts, today, homeCurrency((await load(db)).core.things))];
+  const core = await store.store.load();
+  const missing = [...checkBankAccounts(conns), ...checkConversions(core.facts, today, homeCurrency(core.things))];
   await saveFound(
     db,
     ["balance_gap", "balance_negative", "balance_stale", "bank_expiring", "bank_rows_off", "money_unseen"],
@@ -87,6 +96,6 @@ export async function checksNow(env: IngestEnv, now = new Date()) {
   // Bank sync problems are per connection; other failed jobs (subject without "Bank sync ·") stay as they are.
   const bankSubjects = [...new Set([...conns.map((c) => `Bank sync · ${c.bank}`)])];
   await saveFound(db, ["job_failed"], banks.filter((f) => f.kind === "job_failed"), bankSubjects);
-  const bills = await billsNow(env, now);
+  const bills = await billsNow(ctx, now);
   return { balances: balances.length, banks: banks.length, missing: missing.length, bills, open: (await listAlerts(db)).length };
 }
