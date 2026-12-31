@@ -7,7 +7,6 @@
       "dependencies": {
         "@ai-sdk/openai": "^4.0.127",
         "@modelcontextprotocol/server": "^2.6.0",
-        "@neondatabase/serverless": "^1.2.2",
         "ai": "^7.0.187",
         "hono": "^4.13.23",
         "jose": "^6.3.1",
@@ -17,7 +16,6 @@
       "devDependencies": {
         "@changesets/cli": "^3.2.0",
         "@cloudflare/workers-types": "^5.20261129.1",
-        "@electric-sql/pglite": "^0.6.1",
         "@types/node": "^22.0.0",
         "fallow": "3.56.0",
         "typescript": "^5.8.3",
@@ -71,8 +69,6 @@
 
     "@cloudflare/workers-types": ["@cloudflare/workers-types@5.20261210.1", "", {}, "sha512-Vd0mQBI15mjxeXNt8Md6pALkdVQmVoMzN96TEFQscaku8O//kbYFBQI9KDLMPFNZs2sEFutGhwWgYiS0sfgsGg=="],
 
-    "@electric-sql/pglite": ["@electric-sql/pglite@0.6.3", "", {}, "sha512-iTCYXXUbH81ZxLZ2A79/pOSpVfPlP2lzxmWSCKTfvI6C6MoXuouHPl/PJwSPbvdq9YzJX+Vqp0SmsmykrUAYOQ=="],
-
     "@fallow-cli/darwin-arm64": ["@fallow-cli/darwin-arm64@3.56.0", "", { "os": "darwin", "cpu": "arm64" }, "sha512-W05YDwl/mC0+4riyEVjkwkZ5yvg9sxTXk5fiKvW6z/sVgeqnb1e7P/XMYYDb7vBlNj/cXDKmgHF9df3RMdJGVQ=="],
 
     "@fallow-cli/darwin-x64": ["@fallow-cli/darwin-x64@3.56.0", "", { "os": "darwin", "cpu": "x64" }, "sha512-FwotlKqdJfCpzyKVHmHR9ZsN3FzDfux6gFs+N7OejeweMsh3lh28R9+6jNlJr6psSdpuBTYcmq/Ns/ZZbSHqbw=="],
@@ -104,8 +100,6 @@
     "@modelcontextprotocol/core": ["@modelcontextprotocol/core@2.6.0", "", { "dependencies": { "zod": "^4.2.0" } }, "sha512-FQ6rdYfD52Nn+wQCUYi+QpHNvFfiBobEcWyUYsWCo4gbmwHoaDwaTTjRQccRW7d4MtfQgdG1JlNlkGh5OzR5bA=="],
 
     "@modelcontextprotocol/server": ["@modelcontextprotocol/server@2.6.0", "", { "dependencies": { "@modelcontextprotocol/core": "2.6.0", "@opentelemetry/api": "~1.9.0", "zod": "^4.2.0" } }, "sha512-pNAHpwuJ7EhB70XxG3EQOiRSe7/LMA70OaHzK38xnoUaSl/tVxTlqE2OR3fHDcwJsPyS6wNqLMlT4pvWiG7iFg=="],
-
-    "@neondatabase/serverless": ["@neondatabase/serverless@1.2.2", "", {}, "sha512-Zkq+/V9o34IKntqe8c0JMjxQ+MLF/t695x4IXHMKchHk/rn8rqpC1oZ3qouh1UFMDr/nRlrCtSlcsaxTmeclJg=="],
 
     "@opentelemetry/api": ["@opentelemetry/api@1.9.1", "", {}, "sha512-gLyJlPHPZYdAk1JENA9LeHejZe1Ti77/pTeFm/nMXmQH/HFZlcS/O2XJB+L8fkbrNSqhdtlvjBVjxwUYanNH5Q=="],
 

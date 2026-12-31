@@ -1,3 +1,4 @@
+import { FILE_KEY } from "../core/receipts";
 import type { Files } from "./platform";
 
 /**
@@ -31,8 +32,6 @@ const EXT: Record<string, string> = {
 };
 const TYPE_OF: Record<string, string> = Object.fromEntries(Object.entries(EXT).map(([t, e]) => [e, t]));
 
-/** documents/<ledger>/2026-11-30/<uuid>, or the older documents/2026-11-30/<uuid> and (emails) documents/2026-11-30/<uuid>.eml */
-export const FILE_KEY = /^documents\/([0-9a-f-]{36}\/)?\d{4}-\d{2}-\d{2}\/[0-9a-f-]{36}(\.eml)?$/;
 /** One file inside a document folder (or an older email file). */
 export const FILE_PATH = /^documents\/([0-9a-f-]{36}\/)?\d{4}-\d{2}-\d{2}\/[0-9a-f-]{36}(\.eml|\/[\w.-]{1,80})$/;
 

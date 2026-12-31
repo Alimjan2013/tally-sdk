@@ -117,4 +117,5 @@ export interface UnitOptions {
   mayCallAi?(ledger: string): Promise<boolean>;
   /** For tests. */
   fetch?: typeof fetch;
+  now?: () => Date;
 }

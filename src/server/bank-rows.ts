@@ -8,12 +8,12 @@
  */
 import { daysBefore } from "../core/util";
 import type { StatementBalance } from "../core/balances";
-import type { MerchantRule } from "../core/merchant-rules";
-import { decideBankRow, summarize, type Know } from "../core/rules";
+import { classifyRows } from "../core/importer";
+import { summarize } from "../core/rules";
 import { recordSteps, recordUnread } from "../sqlite/alerts";
 import type { LedgerStore } from "../sqlite/ledger";
 import { runPipeline, type PipelineOptions, type StepName } from "../core/pipeline";
-import type { LedgerRow, RawRow } from "../core/types";
+import type { RawRow } from "../core/types";
 
 export interface IngestDeps {
   store: LedgerStore;
@@ -22,15 +22,6 @@ export interface IngestDeps {
 }
 
 const failed = (e: unknown) => ({ error: (e as Error).message });
-
-/** What your rules would make of these lines (the import preview and the import's summary): the same decision the rules step writes. */
-export function classifyRows(raw: RawRow[], know: Know, rules: MerchantRule[] = []): { rows: LedgerRow[]; applied: number } {
-  const rows = raw.flatMap((r) => {
-    const d = decideBankRow(r, know, rules);
-    return "skip" in d ? [] : [d.sign === -1 ? { ...d.row, amount: -r.amount, amountHome: d.row.amountHome === null ? null : -d.row.amountHome } : d.row];
-  });
-  return { rows, applied: rows.filter((r) => r.byRule).length };
-}
 
 /** First half: save the lines and the statement's closing balances, then decide them by your rules. With dryRun nothing is written. */
 export async function ingestRows(deps: IngestDeps, raw: RawRow[], opts: { closing?: StatementBalance[]; dryRun?: boolean } = {}) {
