@@ -5,7 +5,8 @@ import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "c
 import { describe, expect, it } from "vitest";
 import { objectOf, r2Files, type Bindings } from "../../../src/cloudflare";
 import { newToken } from "../../../src/core/tokens";
-import worker, { ledgerOf, OWNER } from "./worker";
+import { ledgerOf, OWNER } from "./accounts";
+import worker from "./worker";
 
 const env = bound as unknown as Required<Bindings>;
 const call = async (who: Record<string, string>, path: string, method = "GET", body?: unknown) => {

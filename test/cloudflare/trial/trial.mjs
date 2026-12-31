@@ -152,10 +152,11 @@ async function upgrade() {
   }
   const first = await call("b/report");
   const state = await call("b/operator/state");
+  const seen = { steps: [before.steps, state.steps], busyOneChangedAfterSeconds: busy, firstReportMs: first.ms, noted: state.beforeUpgrade.steps };
+  say("upgrade, before going back", seen);
   const back = await call(`b/operator/restore?to=${encodeURIComponent(state.beforeUpgrade.bookmark)}`);
   return {
-    steps: [before.steps, state.steps], busyOneChangedAfterSeconds: busy, restarted: (await call("a/ping")).instance !== instance,
-    firstReportMs: first.ms, noted: state.beforeUpgrade.steps, backToBefore: { ms: back.ms, rows: (await call("b/report")).rows, steps: (await call("b/operator/state")).steps },
+    restarted: (await call("a/ping")).instance !== instance, backToBefore: { ms: back.ms, rows: (await call("b/report")).rows, steps: (await call("b/operator/state")).steps },
   };
 }
 

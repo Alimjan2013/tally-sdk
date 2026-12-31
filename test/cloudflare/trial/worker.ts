@@ -123,7 +123,7 @@ export default workerHandlers<TrialEnv>({
         return res.ok ? timed(await res.json()) : res;
       }
       const to = url.searchParams.get("to");
-      switch (rest[1]) {
+      try { switch (rest[1]) {
         case "state":
           return timed(await object().state());
         case "restore":
@@ -132,6 +132,9 @@ export default workerHandlers<TrialEnv>({
           const file = await shared.files(env).get(url.searchParams.get("key")!);
           return timed(await object().loadBackup(await new Response(file!.body).text(), { replace: url.searchParams.has("replace") }));
         }
+      } } catch (e) {
+        // Cloudflare's own error page doesn't say what it was.
+        return new Response(String((e as Error).stack), { status: 500 });
       }
       return new Response("Not found", { status: 404 });
     },
