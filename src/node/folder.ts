@@ -15,7 +15,6 @@ import { openSqlite } from "../sqlite";
 import type { Db } from "../sqlite/db";
 import { nodeDb } from "./db";
 import { folderFiles } from "./files";
-import { fileName, nameOf } from "./names";
 import { timers, type Timers } from "./timers";
 
 export type Kind = "ledger" | "event";
@@ -24,8 +23,8 @@ export type MakeUnit = (id: string, platform: Platform, options: UnitOptions) =>
 
 export interface Folder {
   /**
-   * The store of one person's ledger, for `createTally` in your own process. An id seen for the first time gets a new,
-   * empty one: pass only an id that comes from a checked sign-in.
+   * The store of one person's ledger, for `createTally` in your own process. The id is a UUID; one seen for the first
+   * time gets a new, empty ledger, so it has to come from a checked sign-in.
    */
   store(id: string): Promise<Store>;
   /** The id of every ledger there is. */
@@ -36,6 +35,8 @@ export interface Folder {
   /** Waits for what is still being done and lets go of the folder. */
   close(): Promise<void>;
 }
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 /** Databases open at a time; the one not used for the longest is closed, and opened again when it is needed. */
 const OPEN = 50;
@@ -50,7 +51,11 @@ export function openFolder(path: string): Folder {
   let clock: Timers | undefined;
   let closed = false;
 
-  const fileOf = (kind: Kind, id: string) => join(path, `${kind}s`, `${fileName(id)}.sqlite`);
+  /** Only a UUID: links and file keys carry these ids, and nothing else can point outside the folder. */
+  function fileOf(kind: Kind, id: string) {
+    if (!UUID.test(id)) throw new Error(`The id of a ledger or an event is a UUID in small letters, not "${id}".`);
+    return join(path, `${kind}s`, `${id}.sqlite`);
+  }
 
   function shut(file: string) {
     open.get(file)?.sqlite.close();
@@ -99,7 +104,7 @@ export function openFolder(path: string): Folder {
       }
       return store;
     },
-    ledgers: () => readdirSync(join(path, "ledgers")).filter((f) => f.endsWith(".sqlite")).map((f) => nameOf(f.slice(0, -".sqlite".length))).filter((id) => id !== null),
+    ledgers: () => readdirSync(join(path, "ledgers")).flatMap((f) => (f.endsWith(".sqlite") && UUID.test(f.slice(0, -7)) ? [f.slice(0, -7)] : [])),
     host(make, options) {
       if (clock) throw new Error("This folder has a host already.");
       const use = async <T>(kind: Kind, id: string, run: (unit: Unit) => Promise<T>): Promise<T> => {
@@ -115,7 +120,10 @@ export function openFolder(path: string): Folder {
           if (!existsSync(file)) units.delete(name);
         }
       };
-      const remote = (kind: Kind) => (id: string) => ({ fetch: (req: Request) => use(kind, id, (unit) => unit.fetch(req)) });
+      const remote = (kind: Kind) => (id: string) => {
+        fileOf(kind, id);
+        return { fetch: (req: Request) => use(kind, id, (unit) => unit.fetch(req)) };
+      };
       const host: Host = { ledger: remote("ledger"), event: remote("event") };
       clock = timers(own, (name) => {
         const cut = name.indexOf("/");
