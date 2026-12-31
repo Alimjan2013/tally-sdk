@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { createTally } from "../src/index";
-import { postgresStore } from "../src/core/db/postgres-store";
 import { project, type Core } from "../src/core/project";
 import { memoryStore, type Change, type Store } from "../src/core/store";
-import { testDb } from "./helpers/pglite";
+import { openSqlite } from "../src/sqlite";
+import { nodeDb } from "../src/node/db";
+import { DatabaseSync } from "node:sqlite";
+
+const sqlite = () => openSqlite(nodeDb(new DatabaseSync(":memory:")));
 
 // The same changes, applied to both stores, must load as the same core (and so project to the same rows).
 const F1 = "11111111-1111-4111-8111-111111111111";
@@ -35,7 +38,6 @@ const steps: Change[][] = [
   [{ op: "undoJudgment", id: J1 }, { op: "removeThing", id: T1 }],
 ];
 
-// Postgres orders judgments by clock time, which can tie inside one transaction; the order isn't part of the contract.
 const byJson = (a: unknown, b: unknown) => JSON.stringify(a).localeCompare(JSON.stringify(b));
 
 /** The core without what each store makes itself (made ids, clock times). */
@@ -47,9 +49,9 @@ function comparable(c: Core) {
   };
 }
 
-describe("store contract: memory and Postgres agree", () => {
+describe("store contract: memory and SQLite agree", () => {
   it("after every step, both load the same core and project the same rows", async () => {
-    const stores: Store[] = [memoryStore(), postgresStore(await testDb({ empty: true }))];
+    const stores: Store[] = [memoryStore(), await sqlite()];
     for (const changes of steps) {
       for (const s of stores) await s.apply(changes);
       const [mem, pg] = await Promise.all(stores.map((s) => s.load()));
@@ -62,7 +64,7 @@ describe("store contract: memory and Postgres agree", () => {
   });
 
   it("a failing change leaves the store as it was", async () => {
-    for (const s of [memoryStore(), postgresStore(await testDb({ empty: true }))]) {
+    for (const s of [memoryStore(), await sqlite()]) {
       await s.apply(steps[0]!);
       const before = await s.load();
       await expect(s.apply([{ op: "judge", judgment: { of: F1, field: "kind", value: "Move", by: "you" } }, steps[0]![2]!])).rejects.toThrow();
