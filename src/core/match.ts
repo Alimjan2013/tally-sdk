@@ -3,7 +3,7 @@ import { matches } from "./rule-engine";
 import { isJoint, shareOf } from "./accounts";
 import { entriesOn } from "./debts";
 import { inSharedEvent } from "./steps/groups";
-import { DAY, toCents } from "./util";
+import { DAY, daysBefore, toCents } from "./util";
 import { bankText, isExpense, isProcessor, isSaving, isTransfer, merchantKey, sameMerchantKey, type Txn } from "./report";
 import type { Account, Kind } from "./types";
 import { knowFrom } from "./know";
@@ -28,6 +28,8 @@ export interface MatchRow {
   settlement?: boolean;
   /** Filed to savings by this step because no other side was there; it can still pair when that side arrives. */
   filed?: boolean;
+  /** Without another side it stays a plain move, not filed and not asked: that side can still arrive, or you said that's what it is. */
+  leave?: boolean;
   /** Transfer to an account in your own name (not the joint account). */
   toSelf?: boolean;
 }
@@ -46,6 +48,9 @@ export interface MatchResult {
    */
   paybacks: string[];
 }
+
+/** How far apart the banks may book the two sides of one transfer. */
+const WINDOW = 4;
 
 const days = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / DAY;
 
@@ -71,7 +76,7 @@ function sameMoney(o: MatchRow, i: MatchRow): boolean {
  * Money arriving in the joint account without a pair is your partner's contribution,
  * so it is never flagged.
  */
-export function matchTransfers(rows: MatchRow[], know?: Pick<Know, "unpaired" | "me" | "partner" | "accounts">, windowDays = 4): MatchResult {
+export function matchTransfers(rows: MatchRow[], know?: Pick<Know, "unpaired" | "me" | "partner" | "accounts">, windowDays = WINDOW): MatchResult {
   const transfers = rows.filter(
     (r) => (isTransfer(r) || r.settlement) && r.amountHome !== null && r.amountHome !== 0,
   );
@@ -103,7 +108,7 @@ export function matchTransfers(rows: MatchRow[], know?: Pick<Know, "unpaired" | 
   // No other side found: your "unpaired" rules say where unimported own money went.
   const savings: MatchResult["savings"] = [];
   for (const r of transfers) {
-    if (used.has(r.id) || r.filed || r.amountHome! >= 0 || r.settlement || !know) continue;
+    if (used.has(r.id) || r.filed || r.leave || r.amountHome! >= 0 || r.settlement || !know) continue;
     const asRaw = { account: r.account ?? "", amount: r.amountHome!, bankType: "", name: r.name, notes: "", currency: "" }; // "": the home currency
     // "Names you" means the row goes to an account in your name (toSelf), as transfer matching worked it out.
     const who = { me: { test: () => !!r.toSelf }, partner: know.partner };
@@ -114,7 +119,7 @@ export function matchTransfers(rows: MatchRow[], know?: Pick<Know, "unpaired" | 
   }
 
   const unmatched = transfers
-    .filter((r) => !used.has(r.id) && !r.filed)
+    .filter((r) => !used.has(r.id) && !r.filed && !r.leave)
     .filter((r) => !(isJoint(r.account, know?.accounts ?? []) && r.amountHome! > 0))
     // A settlement is already counted as a joint expense; missing its other side is fine
     // when that side (e.g. your partner's account) is not imported.
@@ -220,6 +225,8 @@ export function transfersStep(l: Loaded, ctx: StepContext & { from: string }) {
   const paired = new Set(pairedTo.values());
   /** Savings this step filed for want of another side (not you, not a rule). */
   const filed = (t: Txn) => isSaving(t) && l.current("fact", t.id, "to")?.by === "transfer";
+  // One bank books its side days before the other: too early to say there is none. What you said it is, stays.
+  const leave = (t: Txn) => t.date >= daysBefore(ctx.today, WINDOW) || ["kind", "to"].some((f) => l.current("fact", t.id, f)?.by === "you");
   const byId = new Map(l.rows.map((t) => [t.id, t]));
   const feeOf = new Map(l.core.facts.map((f) => [f.id, Number(f.data.fee ?? 0)]));
   const changes: Change[][] = [];
@@ -237,6 +244,7 @@ export function transfersStep(l: Loaded, ctx: StepContext & { from: string }) {
       kind: t.kind,
       to: filed(t) ? null : (t.to ?? null),
       filed: filed(t),
+      leave: leave(t),
       name: t.bankName ?? t.name,
       ...(t.origAmount != null && t.origCurrency && t.origCurrency !== know.currency ? { orig: { amount: t.origAmount, currency: t.origCurrency, fee: feeOf.get(t.id) ?? 0 } } : {}),
       settlement: t.about === "settlement",
