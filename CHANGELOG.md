@@ -1,5 +1,12 @@
 # @is-ali/tally-sdk
 
+## 0.28.0
+
+### Minor Changes
+
+- An AI's change says which subscriptions, receipts and joint payments it answered, also when no money moves. ([#73](https://github.com/Alimjan2013/tally-sdk/pull/73))
+- The MCP `to_do` tool gives the evidence behind each question, so an AI needs far fewer calls to answer. ([#73](https://github.com/Alimjan2013/tally-sdk/pull/73))
+
 ## 0.27.0
 
 ### Minor Changes
