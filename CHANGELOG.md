@@ -1,5 +1,25 @@
 # @is-ali/tally-sdk
 
+## 1.0.0
+
+### Major Changes
+
+- Breaking: backups are one file a ledger, at `/api/backups`; `/backup` and `/backups` are gone. ([#83](https://github.com/Alimjan2013/tally-sdk/pull/83))
+- Breaking: share and upload links carry an id, so older ones stop opening unless `eventOfLink` answers for them. ([#83](https://github.com/Alimjan2013/tally-sdk/pull/83))
+- Breaking: `mirrorToNotion` takes a `Store`, and copies the one ledger you name. It runs at `POST /api/mirror`. ([#83](https://github.com/Alimjan2013/tally-sdk/pull/83))
+- Breaking: the books are kept in SQLite, one database a person. `./postgres` and `openPostgres` are gone. ([#83](https://github.com/Alimjan2013/tally-sdk/pull/83))
+- Breaking: `RECEIPT_SENDERS`, `FORWARD_TO`, `MCP_LIMIT` and `AI_CALLS_PER_DAY_TOTAL` are options now, not settings. ([#83](https://github.com/Alimjan2013/tally-sdk/pull/83))
+- Breaking: no `crons`: each ledger wakes itself for bank sync, checks and backups. The monthly report job is gone. ([#83](https://github.com/Alimjan2013/tally-sdk/pull/83))
+- Breaking: `./worker` and `createWorker` are gone: `./server` runs anywhere, through `./node` or `./cloudflare`. ([#83](https://github.com/Alimjan2013/tally-sdk/pull/83))
+- Breaking: `signIn` says which ledger an account opens. `userForLogin`, `addUser` and `linkLogin` are gone. ([#83](https://github.com/Alimjan2013/tally-sdk/pull/83))
+- Breaking: `API_TOKEN` opens only the ledger you name as `owner`; `/admin/users` and `/admin/logins` are gone. ([#83](https://github.com/Alimjan2013/tally-sdk/pull/83))
+
+### Minor Changes
+
+- `./cloudflare`: each ledger is a Durable Object with its own database and alarm; files and backups go to R2. ([#83](https://github.com/Alimjan2013/tally-sdk/pull/83))
+- `./node`: `openFolder(path)` keeps the books in a folder, `openServer(path)` runs the whole server on it. ([#83](https://github.com/Alimjan2013/tally-sdk/pull/83))
+- `./testing`: the tests an adapter or a store of your own has to pass. ([#83](https://github.com/Alimjan2013/tally-sdk/pull/83))
+
 ## 1.0.0-next.0
 
 ### Major Changes

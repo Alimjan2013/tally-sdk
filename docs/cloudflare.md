@@ -80,7 +80,7 @@ const ledger = () => objectOf(env.LEDGERS, id, "eu");
 const undo = await restore(ledger, new Date("2026-12-30T09:00:00Z")); // or a bookmark
 ```
 
-It returns the bookmark that undoes it. A ledger made moments ago has no history yet, and then `restore` throws and changes nothing. Cloudflare keeps no history on your own computer.
+It returns the bookmark that undoes it. A ledger's first moments can't be reached, nor can a ledger made moments ago go back at all: `restore` then throws and changes nothing. Cloudflare keeps no history on your own computer.
 
 **Older, or into another ledger**: put in one of the nightly backups.
 
