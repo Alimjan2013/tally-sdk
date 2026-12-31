@@ -90,7 +90,7 @@ await folder.close();
 - The time of an old decision becomes the time of the copy. Their order stays.
 - Not copied: bank links (connect the banks again), shared events, the list of AI apps and their changes, notices.
 - Loading a whole tally from hosted Postgres sends a few MB. Copy once, not in a loop.
-- Keep the old database until you have compared. Nothing written after the switch goes back to it.
+- Keep the old database until you have compared. This copy goes one way: what is written after the switch isn't in the old database, unless you write a way back yourself.
 
 ## What people notice
 
