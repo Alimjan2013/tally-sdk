@@ -51,7 +51,8 @@ jobs:
             echo "::error::CHANGELOG.md has no section for $VERSION"
             exit 1
           fi
-          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" --notes-file notes.md
+          case "$VERSION" in *-*) pre=--prerelease ;; *) pre= ;; esac
+          gh release create "v$VERSION" $pre --target "$GITHUB_SHA" --title "v$VERSION" --notes-file notes.md
 
   pull-request:
     if: github.repository == 'Alimjan2013/tally-sdk'

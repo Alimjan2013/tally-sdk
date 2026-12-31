@@ -1,11 +1,10 @@
 /**
  * The seam between deciding and saving. Steps look at the core (facts, judgments, things) and return
  * `Change` values; a `Store` loads the core and applies changes. Steps never see a database, so the same
- * money logic runs on the in-memory store (scripts, tests) and on Postgres (the Worker, PGlite on disk).
+ * money logic runs on the in-memory store and on SQLite.
  *
  * A store is dumb on purpose: each change is one insert or update, in order, all or nothing. Every rule
- * about money lives above it. The two stores must agree; test/store-contract.test.ts runs the same cases
- * on both.
+ * about money lives above it. Every store must agree with the one in memory: storeContract (../testing) checks it.
  */
 import type { Core, Fact, Maker, SubjectType, Thing } from "./project";
 
@@ -77,7 +76,7 @@ export interface Store {
    * Returns what to pass as `seen` next.
    */
   apply(changes: Change[], seen?: Core | Version): Promise<Version | void>;
-  /** Shared events, when the store keeps them (Postgres): read for the "groups" step, and its links written back. */
+  /** Shared events, when the store has them: read for the "groups" step, and its links written back. */
   groups?: GroupsIO;
 }
 

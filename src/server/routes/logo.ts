@@ -4,7 +4,7 @@ import { isBrandDomain } from "../../core/brands";
 /**
  * GET /api/logo/:domain -> the shop's logo (its site icon), for shops listed in core/brands.ts.
  * Public, like any image: it only answers for known shop domains, and nothing about you is sent.
- * The Worker fetches it (Google's favicon service, then DuckDuckGo's) so the browser never talks to
+ * The server fetches it (Google's favicon service, then DuckDuckGo's) so the browser never talks to
  * them, and the edge cache keeps it for 30 days. 404 when there is no logo: the app shows letters.
  */
 export const logoRoutes = new Hono();
