@@ -48,8 +48,9 @@ export const problem = async (store: LedgerStore, e: Error) => (e instanceof Wro
 export async function fromCodes<T>(store: LedgerStore, input: T): Promise<T> {
   if (!JSON.stringify(input ?? null).match(PERSON_CODE)) return input;
   const people = await everyone(store);
+  // Someone joined into another keeps their old code: a chat from before may still use it.
   const personOf = (code: string) => {
-    const found = people.filter((p) => personCode(p.id).toLowerCase() === code.toLowerCase());
+    const found = people.filter((p) => [p.id, ...(p.also ?? []).map((x) => x.id)].some((id) => personCode(id).toLowerCase() === code.toLowerCase()));
     if (found.length !== 1) throw new WrongId(found.length ? `${code} stands for several people. Give the person_id from the people tool.` : `Nobody has the code ${code}.`);
     return found[0]!;
   };

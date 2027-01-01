@@ -254,6 +254,9 @@ describe("people are codes", () => {
     await ask("save_change", { proposal_id: noted.proposal_id });
     expect((await store.rows.get(ids.get("Shoe Shop")!))!.notes).toContain(`a gift for ${WHO}`);
     expect((await ask("check_balance", { account: `${code} pot`, balance: 5, why })).account).toBe(`${code} pot`);
+    const twin = await store.people.create({ name: "Veke", relation: "friend" });
+    await store.people.merge(twin.id, (await store.people.list()).find((p) => p.name === WHO)!.id);
+    for (const c of [code, personCode(twin.id)]) expect((await ask("people", { person: c })).entries.length).toBeGreaterThan(0);
     expect((await ask("people", { person: "Person-BBBBBB" })).error).toBe("Nobody has the code Person-BBBBBB.");
   });
 });
