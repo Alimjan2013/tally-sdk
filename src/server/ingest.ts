@@ -106,6 +106,8 @@ export async function billsNow(ctx: LedgerCtx, now = new Date()) {
 export async function checksNow(ctx: LedgerCtx, now = new Date(), before?: Core) {
   const { store } = ctx;
   const { db } = store;
+  // First: `before` is there only this once, so a check that fails below must not take it along.
+  const jumps = (await jumpsNow(ctx, before)).found;
   const today = dayOf(now, (await store.know()).timeZone);
   const [{ snaps, rows, summary }, conns] = await Promise.all([store.balances.summary(today), listConnections(db)]);
   const balances = checkBalances(snaps, rows, today, await store.accounts.list(), summary.rates);
@@ -122,6 +124,5 @@ export async function checksNow(ctx: LedgerCtx, now = new Date(), before?: Core)
   const bankSubjects = [...new Set([...conns.map((c) => `Bank sync · ${c.bank}`)])];
   await saveFound(db, ["job_failed"], banks.filter((f) => f.kind === "job_failed"), bankSubjects);
   const bills = await billsNow(ctx, now);
-  const jumps = (await jumpsNow(ctx, before)).found;
   return { balances: balances.length, banks: banks.length, missing: missing.length, bills, jumps, open: (await listAlerts(db)).length };
 }
