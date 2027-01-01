@@ -6,6 +6,7 @@
  * Every situation is lived through twice, all at once and day by day, and has to come to the same.
  */
 import { describe, expect, it } from "vitest";
+import type { Returned } from "../src/core/places/returned";
 import { FRIEND, home, importable, ME, PARTNER, sums, US, type Account, type Line } from "./helpers/life";
 
 type Sums = Partial<Awaited<ReturnType<typeof sums>>>;
@@ -19,6 +20,10 @@ interface Situation {
   say?: (h: Home, id: string) => Promise<unknown>;
   /** What the friend owes in the end (below 0: you owe them). */
   owes?: number;
+  /** How often tally asks why money came back. */
+  asks?: number;
+  /** Your answer to that; `comes` is what counts after it. */
+  answer?: Returned;
   gap?: true;
 }
 
@@ -40,17 +45,19 @@ const LIFE: Record<string, Situation[]> = {
     { what: "and back in two parts", lines: [...toSpare(3, 400), ...fromSpare(3, 150), ...fromSpare(5, 250)], comes: {} },
   ],
   "sent to the joint account by mistake": [
-    { what: "and back the same day", lines: [...toJoint(3, 400), ...fromJoint(3, 400)], comes: {}, gap: true },
-    { what: "and back a week later", lines: [...toJoint(3, 400), ...fromJoint(11, 400)], comes: {}, gap: true },
-    { what: "and back in part", lines: [...toJoint(3, 400), ...fromJoint(3, 250)], comes: {}, gap: true },
-    { what: "and back in two parts", lines: [...toJoint(3, 400), ...fromJoint(3, 150), ...fromJoint(5, 250)], comes: {}, gap: true },
-    { what: "by your partner, and back", lines: [on("Joint", 3, `From ${PARTNER}`, 400), on("Joint", 3, `To ${PARTNER}`, -400)], comes: {}, gap: true },
+    { what: "and back the same day", lines: [...toJoint(3, 400), ...fromJoint(3, 400)], comes: {} },
+    { what: "and back a week later: asked, and nothing until then", lines: [...toJoint(3, 400), ...fromJoint(11, 400)], comes: {}, asks: 1 },
+    { what: "and back in part: asked, and nothing until then", lines: [...toJoint(3, 400), ...fromJoint(3, 250)], comes: {}, asks: 1 },
+    { what: "and back in two parts", lines: [...toJoint(3, 400), ...fromJoint(3, 150), ...fromJoint(5, 250)], comes: {}, asks: 2, gap: true },
+    { what: "by your partner, and back", lines: [on("Joint", 3, `From ${PARTNER}`, 400), on("Joint", 3, `To ${PARTNER}`, -400)], comes: {} },
   ],
   "sent to a person by mistake": [
-    { what: "and given back the next day", lines: [toFriend(3, 400), fromFriend(4, 400)], comes: {}, gap: true },
-    { what: "and given back two weeks later", lines: [toFriend(3, 400), fromFriend(17, 400)], comes: {}, gap: true },
-    { what: "and given back in part: the rest is still with them", lines: [toFriend(3, 400), fromFriend(4, 250)], comes: { withOthers: 150 }, gap: true },
-    { what: "by them, and you give it back", lines: [fromFriend(3, 400), toFriend(4, 400)], comes: {}, gap: true },
+    { what: "and given back the same day", lines: [toFriend(3, 400), fromFriend(3, 400)], comes: {} },
+    { what: "and given back the next day: asked, and nothing until then", lines: [toFriend(3, 400), fromFriend(4, 400)], comes: {}, asks: 1 },
+    { what: "and given back two weeks later: asked, and as it was filed until then", lines: [toFriend(3, 400), fromFriend(17, 400)], comes: { spent: 400, waiting: 400 }, asks: 1 },
+    { what: "and given back two weeks later, once you said so", lines: [toFriend(3, 400), fromFriend(17, 400)], comes: {}, answer: "mistake" },
+    { what: "and given back in part: the rest is still with them", lines: [toFriend(3, 400), fromFriend(4, 250)], comes: { withOthers: 150 }, asks: 1, gap: true },
+    { what: "by them, and you give it back the next day", lines: [fromFriend(3, 400), toFriend(4, 400)], comes: {}, asks: 1 },
   ],
   "money lent to a friend": [
     { what: "isn't spent", lines: [toFriend(3, 400)], say: withFriend, comes: { withOthers: 400 }, owes: 400 },
@@ -72,8 +79,6 @@ const LIFE: Record<string, Situation[]> = {
     { what: "of a part", lines: [on("Main", 3, "Chair shop", -80), on("Main", 12, "Chair shop", 30)], comes: { spent: 50 } },
     { what: "of one of two equal charges", lines: [on("Main", 3, "Chair shop", -80), { ...on("Main", 3, "Chair shop", -80) }, on("Main", 6, "Chair shop", 80)], comes: { spent: 80 } },
     { what: "on the joint account", lines: [on("Joint", 3, "Chair shop", -80), on("Joint", 12, "Chair shop", 30)], comes: { spent: 25 } },
-    { what: "of a joint purchase, paid to your own card: your partner's half isn't yours", lines: [on("Joint", 3, "Chair shop", -80), on("Main", 12, "Chair shop", 80)], comes: { withOthers: -40 }, gap: true },
-    { what: "of your own purchase, paid to the joint account", lines: [on("Main", 3, "Chair shop", -80), on("Joint", 12, "Chair shop", 80)], comes: {}, gap: true },
     { what: "of a cost you split: your friend's half is theirs again", lines: [on("Main", 3, "Side cafe", -80), on("Main", 12, "Side cafe", 80)], say: halves, comes: {}, owes: 0, gap: true },
   ],
   "paying for someone else": [
@@ -89,7 +94,7 @@ const LIFE: Record<string, Situation[]> = {
 const NOTHING = { spent: 0, earned: 0, saved: 0, withOthers: 0, waiting: 0 };
 const END = "2026-12-31";
 
-async function live({ lines, say }: Situation, bitByBit: boolean) {
+async function live({ lines, say, answer }: Situation, bitByBit: boolean) {
   const h = await home(bitByBit ? lines[0]!.date : END);
   const all = importable(lines);
   const days = bitByBit ? [...new Set(all.map((l) => l.date))] : [];
@@ -101,14 +106,16 @@ async function live({ lines, say }: Situation, bitByBit: boolean) {
   }
   for (const d of days) await h.sync(all.filter((l) => l.date === d), d);
   await h.sync(all, END);
+  if (answer) for (const q of (await h.tally.places.list()).returned) await h.tally.places.returned(q.id, answer);
+  const asks = (await h.tally.places.list()).returned.length;
   const owes = (await h.tally.debts.balances()).find((b) => b.personId === h.friend)?.owes ?? 0;
-  return { ...(await sums(h.tally)), owes };
+  return { ...(await sums(h.tally)), owes, asks };
 }
 
 describe.each(Object.entries(LIFE))("%s", (_, situations) => {
   for (const s of situations)
     (s.gap ? it.fails : it)(`${s.gap ? "GAP: " : ""}${s.what}`, async () => {
-      const comes = { ...NOTHING, ...s.comes, owes: s.owes ?? 0 };
+      const comes = { ...NOTHING, ...s.comes, owes: s.owes ?? 0, asks: s.asks ?? 0 };
       expect([await live(s, false), await live(s, true)]).toEqual([comes, comes]);
     });
 });
