@@ -86,6 +86,7 @@ The `settings` of `openServer`, or of `createFront` and each ledger:
 | `SHARE_ORIGINS`, `SHARE_SCANS_PER_DAY` | the shared-event page's host; receipt scans a day for all links of one person (30) |
 | `MCP_URL` | the address of the [MCP server](#an-ai-that-keeps-your-tally-mcp). Leave it out and there is none |
 | `UPLOAD_PAGE` | your page for files an AI asks for (below) |
+| `PERSON_PAGE`, `PAYMENT_PAGE` | your pages of one person and one payment, up to the code or id, for an AI to link to (below) |
 
 What needs more than a text is an option:
 
@@ -171,7 +172,9 @@ A client brings a bearer token; the app's cookie is never enough.
 - `API_TOKEN`: for the `owner`'s own scripts and clients.
 - An access token from your accounts' OAuth server: `signIn`'s `bearer` says whose it is, and `issuer` tells a client where to sign in, through `/.well-known/oauth-protected-resource/mcp`. The server needs a sign-in and a consent page of yours.
 
-**What the AI's company gets to see.** People, shops, amounts, dates and notes, because the questions are about them. Card, account and phone numbers, emails and addresses are left out (a long number keeps its last four characters); this goes by their shape, so an unusual one can get through. Say so on your consent page.
+**What the AI's company gets to see.** Shops, amounts, dates and notes, because the questions are about them. People's names are left out: each person has a code ("Person-BCDFGH", `personCode(id)`), the same in every answer, and a tool takes the code or a name the user types. With `PERSON_PAGE` and `PAYMENT_PAGE` set, answers link to your own pages (`PERSON_PAGE` + code, `PAYMENT_PAGE` + the first eight characters of the id), so the user can see there who is meant; your pages have to find both. Card, account and phone numbers, emails and addresses are left out too (a long number keeps its last four characters).
+
+This goes by the list of people and by shapes, so a name tally has never met, a given name alone in Chinese, a nickname or an unusual address can get through. What the user types to the AI is theirs to say, and an answer about a name they typed ties it to its code. The change card gets codes as well: what it shows passes through the AI's company. Say so on your consent page.
 
 ## Shared events
 

@@ -91,6 +91,9 @@ export interface Settings {
   MCP_URL?: string;
   /** The address of your upload page. Leave it out and no AI can give out upload links. */
   UPLOAD_PAGE?: string;
+  /** Your pages of one person and one payment, up to the code or id: "https://money.example/people/", "https://money.example/payments?id=". An AI links to them. */
+  PERSON_PAGE?: string;
+  PAYMENT_PAGE?: string;
   /** Origins of the shared-event page, comma-separated, for CORS on /share. */
   SHARE_ORIGINS?: string;
 }

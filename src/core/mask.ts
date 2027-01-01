@@ -54,7 +54,8 @@ const STREETS = [
   /\d{1,4}(?:栋|幢|号楼)(?:\d{1,3}单元)?\d{0,5}室?/g,
 ];
 
-const OUR_ID = /([\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12})/i;
+/** An id of ours, or a person's code. */
+const KEPT = /([\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}|\bPerson-[B-DF-HJ-NP-TV-XZ]{6}(?![a-z]))/i;
 
 const digits = (s: string) => s.replace(/\D/g, "").length;
 /** 2026-11-02, 02-11-2026, 20261102 (and a time run on to it): a day the answer needs. */
@@ -145,26 +146,86 @@ export function masker(names: string[]) {
   };
 }
 
+/** What an AI connected over MCP calls someone: the same every time, and it says nothing about them. Letters only, so nothing takes it for a number. */
+export function personCode(id: string): string {
+  const LETTERS = "BCDFGHJKLMNPQRSTVWXZ";
+  let n = parseInt(id.replace(/-/g, "").slice(0, 12), 16);
+  let code = "";
+  for (let i = 0; i < 6; i++, n = Math.floor(n / LETTERS.length)) code += LETTERS[n % LETTERS.length];
+  return `Person-${code}`;
+}
+export const PERSON_CODE = /\bPerson-[B-DF-HJ-NP-TV-XZ]{6}(?![a-z])/gi;
+
+/** What stands where the user's own name was, and where a name is that could be several people or nobody tally knows. */
+const YOU = "[the user]";
+const SOMEONE = "[person]";
+
+export interface Codes {
+  names: string[];
+  codeOf: (name: string) => string;
+}
+
 /**
- * For a reader whose answer can't be put back (an AI connected over MCP): emails, phone numbers and addresses go and
- * a long number keeps only its last four characters. People keep their names: "who owes me" is about them. It goes by the
- * same shapes as the masker, so what that can't tell gets through here too.
+ * The code for every way each of these people may be named. `words`: what the user calls their accounts and categories;
+ * a part of a name only the bank gives ("Travel") doesn't hide those.
  */
-export function withoutNumbers<T>(v: T): T {
-  const m = masker([]);
+export function codesFor(people: Pick<Person, "id" | "name" | "aliases" | "relation" | "also">[], words: string[] = []): Codes {
+  const key = (s: string) => s.normalize("NFKD").replace(/\p{M}/gu, "").replace(/\s+/g, " ").trim().toLowerCase();
+  const kept = new Set(words.flatMap((w) => key(w).split(/[^\p{L}]+/u)));
+  const whole = new Map<string, string>();
+  const parts = new Map<string, string>();
+  const names = new Set<string>();
+  const add = (to: Map<string, string>, name: string, code: string) => {
+    const had = to.get(key(name));
+    to.set(key(name), had && had !== code ? SOMEONE : code);
+    names.add(name);
+  };
+  for (const p of people) {
+    const code = p.relation === "me" ? YOU : personCode(p.id);
+    for (const name of [p.name, ...p.aliases, ...(p.also ?? []).flatMap((x) => [x.name, ...x.aliases])]) {
+      add(whole, name, code);
+      const own = name.split(/[^\p{L}'’-]+/u).filter(Boolean);
+      // Banks print the last name first as often as not.
+      if (own.length === 2) add(whole, `${own[1]} ${own[0]}`, code);
+      // What only a bank calls a person can be a few words of its own: a part of that hides nothing the user named, and only what is written like a name.
+      const part = (w: string) => w.length > 2 && (p.relation !== "other" || (/^\p{Lu}/u.test(w) && own.length < 5 && !kept.has(key(w))));
+      if (own.length > 1) for (const w of own.filter(part)) add(parts, w, code);
+    }
+  }
+  return {
+    names: [...names],
+    codeOf: (name) => {
+      const k = key(name);
+      const known = whole.get(k) ?? parts.get(k);
+      if (known) return known;
+      // "Recipient: Liisa M. Esimerkki": someone known, if all that is known in it is one person.
+      const found = new Set(k.split(/[^\p{L}'’-]+/u).flatMap((w) => parts.get(w) ?? whole.get(w) ?? []));
+      return found.size === 1 ? [...found][0]! : SOMEONE;
+    },
+  };
+}
+
+/**
+ * For a reader whose answer can't be put back (an AI connected over MCP): a person becomes their code, emails, phone
+ * numbers and addresses go, and a long number keeps only its last four characters. It goes by the same lists and shapes
+ * as the masker, so what that can't tell gets through here too.
+ */
+export function forOutsideAi<T>(v: T, people: Codes): T {
+  const m = masker(people.names);
   const left = (placeholder: string, kind: Kind) => {
     const value = m.restore(placeholder);
-    if (value === placeholder || kind === "PERSON") return value;
+    if (value === placeholder) return value;
+    if (kind === "PERSON") return people.codeOf(value);
     if (kind !== "NUMBER" || new RegExp(`^${ID_NUMBER.source}$`).test(value)) return `[${kind.toLowerCase()}]`;
     const plain = value.replace(/[^\p{L}\d]/gu, "");
     // The end of a short one (a booking's six letters) is most of it.
     return plain.length > 8 ? `…${plain.slice(-4)}` : "[number]";
   };
-  // Twice: an address or a name can hold a detail that was swapped before it.
-  const one = (s: string) => m.mask(s).replace(PLACEHOLDER, left).replace(PLACEHOLDER, left);
-  // An id of ours inside a text ("no payment has the id ...") is what the next question needs.
-  const clean = (s: string) => s.split(OUR_ID).map((x, i) => (i % 2 ? x : one(x))).join("");
+  const one = (s: string) => m.mask(s).replace(PLACEHOLDER, left);
+  // An id of ours inside a text ("no payment has the id ...") is what the next question needs, and a code is done already.
+  const clean = (s: string) => s.split(KEPT).map((x, i) => (i % 2 ? x : one(x))).join("");
+  // A key can be a name the user chose (a category); the ones a tool writes are small letters and underscores.
   const walk = (x: unknown): unknown =>
-    typeof x === "string" ? clean(x) : Array.isArray(x) ? x.map(walk) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([k, y]) => [k, walk(y)])) : x;
+    typeof x === "string" ? clean(x) : Array.isArray(x) ? x.map(walk) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([k, y]) => [/^[a-z][a-zA-Z_]*$/.test(k) ? k : clean(k), walk(y)])) : x;
   return walk(v) as T;
 }
