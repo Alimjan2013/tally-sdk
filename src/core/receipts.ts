@@ -23,7 +23,7 @@ export const ReceiptSchema = z.object({
   store: z.string().describe("Store or chain name as printed, e.g. 'Lidl Central'"),
   date: z.string().nullable().describe("Purchase date as YYYY-MM-DD, or null if it can't be read"),
   currency: z.string().describe("ISO currency code of the amounts"),
-  total: z.number().nullable().describe("The amount actually paid (YHTEENSÄ / total), or null if not visible"),
+  total: z.number().nullable().describe("The printed total (YHTEENSÄ / total), before paidOtherwise comes off, or null if not visible"),
   reference: z.string().nullable().describe("Invoice number, payment reference or booking reference, or null"),
   dueDate: z.string().nullable().describe("Due date of an invoice as YYYY-MM-DD, or null"),
   items: z.array(
@@ -35,10 +35,19 @@ export const ReceiptSchema = z.object({
       subCategory: z.enum(SUB_CATEGORIES),
     }),
   ),
+  paidOtherwise: z
+    .array(
+      z.object({
+        item: z.string().describe("Short English line, e.g. 'Paid with loyalty points', 'Paid with a gift card'"),
+        original: z.string().describe("The line exactly as printed"),
+        amount: z.number().describe("How much of the total it paid, always positive"),
+      }),
+    )
+    .describe("Parts of the total paid with something other than a bank card or bank transfer; empty for most documents"),
 });
 type Read = z.infer<typeof ReceiptSchema>;
-/** What the model returns, with the two optional-in-practice fields left out-able (demo and test receipts). */
-export type Receipt = Omit<Read, "reference" | "dueDate"> & { reference?: string | null; dueDate?: string | null };
+/** What the model returns, with the optional-in-practice fields left out-able (demo and test receipts). `tidy` turns `paidOtherwise` into lines. */
+export type Receipt = Omit<Read, "reference" | "dueDate" | "paidOtherwise"> & { reference?: string | null; dueDate?: string | null; paidOtherwise?: Read["paidOtherwise"] };
 
 const SYSTEM = `You read payment documents and turn them into structured data. Many are grocery receipts in any language, but they can also be invoice or top-up emails (OpenAI, Apple, Spotify), bank transfer details, hotel / flight / event bookings, or anything else that shows a payment.
 
@@ -53,12 +62,14 @@ store: the shop, company, or the other person / account for a transfer.
 Items:
 - Receipts: one entry per purchased line. Translate each item to clear English and describe the type of product, not the brand ("oat milk", not "Oatly iKaffe"). If a line shows quantity × unit price, use the line total.
 - Discounts (e.g. ALENNUS, PLUSSA-ETU, KAMPANJA, Rabatt, "-" lines) are their own entries with a negative price and discount = true. Bottle deposits (e.g. PANTTI, Pfand) are positive lines in Drinks; deposit refunds are negative.
-- Skip subtotals, VAT tables, payment card lines, bonus/loyalty summaries and change.
+- Skip subtotals, VAT tables, payment card lines, bonus/loyalty summaries and change. What was paid with points, a gift card and the like is no item either: it goes in paidOtherwise.
 - Invoices, bookings, transfers and other documents: one entry per charged line, or a single entry for the whole amount (e.g. "API credits", "Hotel, 9 nights", "Transfer to Mikko").
 - Keep the original line text in "original". price is in the document currency; items add up to total.
 - subCategory: Dairy (milk, cheese, yoghurt, eggs, butter), Meat & fish, Fruit & veg, Bakery (bread, pastries), Snacks & sweets, Drinks (incl. coffee, tea, deposits), Household (cleaning, toiletries, paper, bags), Travel (hotels, flights, trains, taxis, tickets), Services (software, subscriptions, API credits, phone, fees, transfers), Other (ready meals, pasta, rice, spices, anything else).
 
-total is the amount paid (Total, Charged, Amount, YHTEENSÄ, Summe, ...). currency is the ISO code of that amount ($ is USD).
+paidOtherwise: how a receipt was paid is printed below its total. List each part that no bank will show: loyalty points or bonus money (e.g. "Maksettu Plussa-rahalla", "Bonuksella maksettu"), a gift card or voucher (lahjakortti, Gutschein), store credit, a meal or sports benefit card (Edenred, ePassi, Smartum), a bottle-return slip, or cash (less the change). Example: total 30.00, "Paid with points 10.00", "Visa 20.00" gives one entry of 10.00. Never list a debit or credit card, mobile pay or bank transfer. Points earned, a points balance and a discount that already came off the total are not payments. Usually it is empty.
+
+total is the printed total (Total, Charged, Amount, YHTEENSÄ, Summe, ...). currency is the ISO code of that amount ($ is USD).
 date is the payment or booking date as YYYY-MM-DD (not the travel dates). Many countries write dates as DD.MM.YYYY. If only a time like "2:30 PM" is shown, date is null.
 reference: for invoices the invoice number or payment reference, for bookings the booking reference; null for shop receipts or when none is printed.
 dueDate: an invoice's due date as YYYY-MM-DD, otherwise null.
@@ -145,17 +156,39 @@ export function tidy(r: Receipt, now = Date.now()): Receipt {
   const flip = !!r.incoming && (r.total ?? sum) > 0;
   const incoming = flip || (r.total ?? sum) < 0;
   const sign = flip ? -1 : 1;
+  const { paidOtherwise, ...rest } = r;
+  const items = r.items.map((i) => ({ ...i, item: i.item.trim(), price: r2(sign * i.price), discount: i.discount || (i.price < 0 && /alennus|etu|kampanja|discount/i.test(i.original)) }));
   return {
-    ...r,
+    ...rest,
     date,
     incoming,
     summary: (r.summary ?? "").trim().slice(0, 300),
     reference: r.reference?.trim().slice(0, 80) || null,
     dueDate: isDay(r.dueDate) ? r.dueDate : null,
     currency: (r.currency || "").toUpperCase().replace("$", "USD").replace("€", "EUR").slice(0, 3),
-    total: r.total == null ? null : r2(sign * r.total),
-    items: r.items.map((i) => ({ ...i, item: i.item.trim(), price: r2(sign * i.price), discount: i.discount || (i.price < 0 && /alennus|etu|kampanja|discount/i.test(i.original)) })),
+    ...fromTheBank(r.total == null ? null : r2(sign * r.total), items, paidOtherwise ?? []),
   };
+}
+
+/**
+ * What the bank shows of a receipt partly paid with points, a gift card or cash: each such part becomes a line of its
+ * own and comes off the total, so the total is the payment's amount and the lines still add up to it. With nothing left
+ * for a bank to show, the receipt stays as printed: there is no payment to fit it to.
+ */
+function fromTheBank(total: number | null, items: Receipt["items"], parts: Read["paidOtherwise"]): Pick<Receipt, "total" | "items"> {
+  const dir = (total ?? 0) < 0 ? 1 : -1;
+  const same = (a: number, b: number) => Math.abs(a - b) < 0.005;
+  const lines = parts
+    .map((p) => ({ item: p.item.trim() || "Paid another way", original: p.original, price: r2(dir * Math.abs(p.amount)), discount: true, subCategory: "Other" as const }))
+    // The model listed it among the items after all.
+    .filter((p) => p.price && !items.some((i) => same(i.price, p.price) && i.original.trim() === p.original.trim()));
+  if (total == null || !lines.length) return { total, items };
+  const off = r2(lines.reduce((a, l) => a + l.price, 0));
+  const sum = r2(items.reduce((a, i) => a + i.price, 0));
+  // The model may have given what the card paid as the total already.
+  if (!same(sum, total) && same(r2(sum + off), total)) return { total, items: [...items, ...lines] };
+  const left = r2(total + off);
+  return left * total > 0 ? { total: left, items: [...items, ...lines] } : { total, items };
 }
 
 // ---------- matching a receipt to its bank row ----------
@@ -455,6 +488,7 @@ export function demoReceipt(date: string): Receipt {
     reference: null,
     dueDate: null,
     total: 23.47,
+    paidOtherwise: [],
     items: [
       { item: "Oat milk 1 l", original: "KAURAJUOMA 1L", price: 1.89, discount: false, subCategory: "Dairy" },
       { item: "Rye bread", original: "RUISLEIPÄ 500G", price: 2.49, discount: false, subCategory: "Bakery" },
