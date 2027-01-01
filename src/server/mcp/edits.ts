@@ -335,9 +335,9 @@ export const EDIT_TOOLS: EditTool[] = [
     input: {
       shop: z.string().min(1).max(100),
       date: DAY,
-      total: z.number(),
+      total: z.number().describe("What the bank card or transfer paid: the printed total less what points, a gift card or cash paid. The items add up to it."),
       currency: z.string().regex(/^[A-Z]{3}$/).optional().describe("Default: the home currency."),
-      items: z.array(z.strictObject({ name: z.string().min(1).max(200), price: z.number().describe("For the whole line. Below 0: a discount."), type: z.enum(SUB_CATEGORIES).optional() })).min(1).max(150),
+      items: z.array(z.strictObject({ name: z.string().min(1).max(200), price: z.number().describe("For the whole line. Below 0: a discount, or a part paid with points, a gift card or cash."), type: z.enum(SUB_CATEGORIES).optional() })).min(1).max(150),
       kind: z.enum(["receipt", "invoice", "booking"]).optional(),
       due: DAY.optional().describe("An invoice's due date."),
       payment_id: ID.optional(),
