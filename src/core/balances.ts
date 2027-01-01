@@ -57,6 +57,25 @@ export interface BalanceRow {
   names?: string | null;
   /** It changes what you owe a bank (places/credit.ts), by `amount` in the row's currency: above 0 is more. `moved`: the row's own account moved too. */
   owes?: { to: string | null; amount: number; moved: boolean };
+  /** On an account that files feed: money from an account of yours outside it (arrivals). */
+  arrived?: true;
+}
+
+/**
+ * An account several files feed (a wallet and its bank) is one pot: a move between its parts often has only one side
+ * there, so it changes nothing. Money from your accounts elsewhere does: its line says it came from abroad, or an
+ * account of yours sent about this much in the same currency within a few days. Marks those.
+ */
+export function arrivals(rows: BalanceRow[], accounts: AccountDef[]): BalanceRow[] {
+  const pots = new Set(accounts.filter((a) => a.countsFrom !== undefined).map((a) => a.name));
+  const sent = rows.filter((r) => isMove(r) && r.amount < 0 && r.account && !pots.has(r.account) && (!r.to || r.to === r.account || pots.has(r.to)));
+  const used = new Set<BalanceRow>();
+  return rows.map((r) => {
+    if (!isMove(r) || r.amount <= 0 || !pots.has(r.account!) || r.owes || (r.to && r.to !== r.account)) return r;
+    const s = sent.find((x) => !used.has(x) && x.currency === r.currency && Math.abs(daysBetween(x.date, r.date)) <= 4 && Math.abs(x.amount + r.amount) <= r.amount * 0.03);
+    if (s) used.add(s);
+    return s || /跨境|境外/.test(`${r.name} ${r.bankNotes ?? ""}`) ? { ...r, arrived: true as const } : r;
+  });
 }
 
 
@@ -78,8 +97,7 @@ export function movements(r: BalanceRow, accounts: AccountDef[], rates: Record<s
   const own = accounts.find((a) => a.name === r.account);
   // Bought with a card: only what you owe changes, until it is paid off.
   if (r.owes && !r.owes.moved) return owed(r, accounts, rates);
-  // An account several files feed (a wallet and its bank) is one pot: money between its parts has often only one side there.
-  if (!r.owes && own?.countsFrom !== undefined && isMove(r) && (!r.to || r.to === r.account)) return out;
+  if (!r.owes && !r.arrived && own?.countsFrom !== undefined && isMove(r) && (!r.to || r.to === r.account)) return out;
   // Only rows in the account's own currency, never another product of the statement (a pocket, a fund),
   // and never a fee line split from a conversion (it is already inside the conversion's amount).
   if (own && own.ledger && own.balance && own.source !== "deposits" && !r.importId.endsWith("|fee")) {
@@ -99,6 +117,8 @@ export function movements(r: BalanceRow, accounts: AccountDef[], rates: Record<s
   // count toward another (`balanceAs`).
   if (out.length && r.kind === "Move" && r.to && r.to !== r.account) {
     const def = accounts.find((a) => a.name === r.to);
+    // Its own files say what arrived there.
+    if (def?.countsFrom !== undefined) return out;
     const key = def?.balance ? def.name : (def?.balanceAs ?? null);
     const into = accounts.find((a) => a.name === key)?.currency;
     // Which way it went is the bank's sign, whatever a rule made of the row; what it is worth is in your currency.

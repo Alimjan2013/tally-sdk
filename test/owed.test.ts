@@ -139,3 +139,35 @@ it("net worth before the first number is worked back: only what was spent lowere
   const points = worthSeries(snaps, rows, { EUR: 1 }, "2026-10-31", "2026-12-31", await tally.accounts.list());
   expect([points[0]!.total, points.at(-1)!.total]).toEqual([-1000, -1500]);
 });
+
+describe("an account that files feed", () => {
+  const fed = async () => {
+    const x = await start();
+    await x.tally.accounts.open("Pot", "EUR");
+    await x.tally.accounts.save({ name: "Pot", countsFrom: "2026-01-01" } as never);
+    await x.tally.balances.addSnapshot({ account: "Pot", balance: 0, date: "2026-10-31" });
+    await x.tally.balances.addSnapshot({ account: "Wallet", balance: 1000, date: "2026-10-31" });
+    let n = 0;
+    const put = async (account: string, date: string, name: string, amount: number, notes = "") => {
+      await x.tally.import([{ importId: `p${n++}`, account, date, name, amount, currency: "EUR", fee: 0, bankType: "", notes }]);
+      await x.tally.run();
+    };
+    return { ...x, put };
+  };
+
+  it("grows by what you sent there from elsewhere, and not by what moves inside it", async () => {
+    const { put, balance, summary } = await fed();
+    await put("Wallet", "2026-11-01", "Robin Example", -500);
+    await put("Pot", "2026-11-02", "Robin Example", 497);
+    await put("Pot", "2026-11-03", "Robin Example", 80);
+    await put("Pot", "2026-11-20", "Robin Example", 60, "跨境收款");
+    expect([await balance("Pot"), await balance("Wallet"), (await summary()).netWorthHome]).toEqual([557, 500, 1057]);
+  });
+
+  it("sent before its check and arrived after it is still there", async () => {
+    const { put, balance } = await fed();
+    await put("Wallet", "2026-10-30", "Robin Example", -200);
+    await put("Pot", "2026-11-01", "Robin Example", 200);
+    expect(await balance("Pot")).toBe(200);
+  });
+});

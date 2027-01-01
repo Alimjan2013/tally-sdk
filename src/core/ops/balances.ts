@@ -1,14 +1,14 @@
 /** Accounts and balance checks. */
 import { homeCurrency } from "../currency";
 import { acc, accountData, accountWith, rowBalanceNames, type AccountDef, type AccountInput } from "../accounts";
-import { fetchRates, makeSnapshot, oldestBase, summarize, type BalanceRow, type Snapshot, type StatementBalance } from "../balances";
+import { arrivals, fetchRates, makeSnapshot, oldestBase, summarize, type BalanceRow, type Snapshot, type StatementBalance } from "../balances";
 import { accountsFrom, knowFrom } from "../know";
 import { creditLines, LENDER, withLenders, type CreditLine, type LenderSaid } from "../places/credit";
 import { bankText } from "../report";
 import { namedSavings } from "../rule-engine";
 import type { Ledger } from "../view";
 import { bankNotesOf, judge, thingInsert } from "../view";
-import { fromCents, r2, UUID } from "../util";
+import { addDays, fromCents, r2, UUID } from "../util";
 
 /** What an account held at the end of a day. Only the account and the balance are needed. */
 export interface BalanceReading extends Partial<Omit<Snapshot, "id" | "created">> {
@@ -52,13 +52,15 @@ export function balanceOps(io: Ledger, o: { fetch?: typeof fetch; today: () => P
     const bankNotes = bankNotesOf(l);
     const know = knowFrom(l.things);
     const owes = new Map((await owing()).map((x) => [x.id, x]));
-    return l.rows
-      .filter((t) => t.date > from && t.account && (names.has(t.account) || owes.has(t.id)))
+    // What arrived just after `from` may have left just before it.
+    const rows = l.rows
+      .filter((t) => t.date > addDays(from, -7) && t.account && (names.has(t.account) || owes.has(t.id)))
       .map((t) => {
         const x = facts.get(t.id)!;
         const o = owes.get(t.id);
         return { date: t.date, account: t.account!, name: t.name, amount: x.data.origAmount ?? x.amount ?? t.amountHome ?? 0, currency: t.origCurrency ?? x.currency, fee: Number(x.data.fee ?? 0), importId: x.externalId ?? "", kind: t.kind, to: t.to ?? null, bankNotes: bankNotes(t.id), amountHome: t.amountHome, home: x.currency, names: namedSavings(bankText(t), know), ...(o ? { owes: { to: o.lender, amount: fromCents(o.cents), moved: o.moved } } : {}) };
       }) as BalanceRow[];
+    return arrivals(rows, accountsFrom(l.things)).filter((r) => r.date > from);
   }
 
   /** Today's rates, for money moved into an account in another currency. */
