@@ -35,6 +35,7 @@ export type { Balance, Debt, RowSplit, SplitInput } from "./core/debts";
 export type { JointQuestion, Whose } from "./core/joint";
 export type { BillQuestion, StartPreview } from "./core/start-account";
 export type { PersonEntry, PersonMoney, PlaceAnswer, PlaceQuestion, PlacesView } from "./core/ops/places";
+export type { Returned, ReturnQuestion } from "./core/places/returned";
 export type { AutoDecision, Recurring, Suggestion } from "./core/ops/decisions";
 export type { HistoryChange, HistoryQuery, HistoryRow } from "./core/ops/history";
 export type { AiAccess, AiApp, AiChange } from "./sqlite/ai-apps";

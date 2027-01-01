@@ -4,6 +4,7 @@
  * none, and `undo` takes it back whole. There is no tool for what can't be undone: linking a bank, deleting an account or
  * an original, sign-in.
  */
+import { RETURNS } from "../../core/places/returned";
 import { z } from "zod";
 import { PROPOSAL_DAYS, undoAiChange } from "../../sqlite/ai-apps";
 import { createUpload, UPLOAD_MINUTES } from "../../sqlite/uploads";
@@ -150,7 +151,7 @@ export const EDIT_TOOLS: EditTool[] = [
     title: "Answer what tally asks",
     card: true,
     description:
-      "Settle what to_do lists. money_with_people: what payments to or from a person were. joint_payments: whose cost a joint payment was. receipts: which payment a waiting receipt belongs to. subscriptions: whether a repeating payment is one. Answer only what the user said or the evidence settles, and say which in `why`.",
+      "Settle what to_do lists. money_with_people: what payments to or from a person were. joint_payments: whose cost a joint payment was. money_that_came_back: why. receipts: which payment a waiting receipt belongs to. subscriptions: whether a repeating payment is one. Answer only what the user said or the evidence settles, and say which in `why`.",
     input: {
       money_with_people: z
         .array(
@@ -166,11 +167,15 @@ export const EDIT_TOOLS: EditTool[] = [
         .max(50)
         .optional(),
       joint_payments: z.array(z.strictObject({ payment_id: ID, whose: z.enum(["shared", "me", "partner"]) })).max(50).optional(),
+      money_that_came_back: z
+        .array(z.strictObject({ payment_id: ID, was: z.enum(RETURNS).describe("mistake: sent to the wrong place, or a test. loan: someone had it for a while; not for the joint account. payback: the first payment was a real cost.") }))
+        .max(50)
+        .optional(),
       receipts: z.array(z.strictObject({ receipt_id: z.string(), payment_id: ID })).max(50).optional(),
       subscriptions: z.array(z.strictObject({ id: ID, answer: z.enum(["yes", "no", "price_seen"]) })).max(50).optional(),
     },
     async run(tally, q) {
-      if (![q.money_with_people, q.joint_payments, q.receipts, q.subscriptions].some((x) => x?.length)) throw new Error("No answer given.");
+      if (![q.money_with_people, q.joint_payments, q.money_that_came_back, q.receipts, q.subscriptions].some((x) => x?.length)) throw new Error("No answer given.");
       for (const a of q.money_with_people ?? []) {
         await knownCategory(tally, a.category);
         const as = { still_with_them: "owed", settles_older_debt: "mine", ask_later: "later", not_answered: "unsaid" } as const;
@@ -180,6 +185,7 @@ export const EDIT_TOOLS: EditTool[] = [
         );
       }
       for (const a of q.joint_payments ?? []) await tally.joint.answer(a.payment_id, a.whose);
+      for (const a of q.money_that_came_back ?? []) await tally.places.returned(a.payment_id, a.was);
       for (const a of q.receipts ?? []) await tally.receipts.link(a.receipt_id, a.payment_id);
       for (const a of q.subscriptions ?? []) await tally.recurring.set(a.id, a.answer === "price_seen" ? { seen: true } : { status: a.answer === "yes" ? "active" : "dismissed" });
     },

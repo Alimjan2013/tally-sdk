@@ -1,5 +1,5 @@
 ---
-"@is-ali/tally-sdk": patch
+"@is-ali/tally-sdk": minor
 ---
 
-Your own money into the joint account and back is a move, not a shared cost; totals with such a pair change.
+`places.list().returned`: money that came back is a mistake, a loan or a payback; answer with `places.returned`.
