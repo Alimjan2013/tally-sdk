@@ -1,5 +1,16 @@
 # @is-ali/tally-sdk
 
+## 3.0.0
+
+### Major Changes
+
+- Breaking: AI apps get rules only when asked; tally's own model no longer gets accounts, dates or people as examples. ([#112](https://github.com/Alimjan2013/tally-sdk/pull/112))
+- Breaking: free-text habits are gone; an AI now remembers by making shop rules, the same ones tally files by. ([#112](https://github.com/Alimjan2013/tally-sdk/pull/112))
+
+### Patch Changes
+
+- A shop that glues an order number to its name ("Domainshop#4711") can have a rule. ([#112](https://github.com/Alimjan2013/tally-sdk/pull/112))
+
 ## 2.5.0
 
 ### Minor Changes
