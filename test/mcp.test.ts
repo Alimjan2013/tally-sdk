@@ -225,6 +225,15 @@ it("what is owed to a bank is told apart, and a bank nobody gave a number for is
   expect((await post("/balances/owed/undo", { saved: [{ snapshot: again.saved[0].snapshot, missed: ids.get("Shoe Shop") }] })).status).toBe(400);
   expect((await post("/balances/owed/undo", again)).body).toEqual({ removed: 1 });
   expect([await store.rows.get(again.saved[0].missed), (await ask("accounts")).accounts.find((a: any) => a.name === "浦发银行").balance]).toEqual([null, -300]);
+  // An account without a balance, in the same call; one wrong name and nothing is saved.
+  await store.accounts.save({ name: "Pot", ledger: true, balance: false });
+  expect((await post("/balances/owed", { banks: [{ bank: "浦发银行", owed: 1 }], held: [{ account: "Nowhere", balance: 5 }] })).status).toBe(400);
+  expect((await post("/balances/owed", { banks: [{ bank: "Pot", owed: 1 }] })).status).toBe(400);
+  const held = (await post("/balances/owed", { banks: [], held: [{ account: "Pot", balance: 50 }] })).body;
+  const balanceOf = async (name: string) => (await ask("accounts")).accounts.find((a: any) => a.name === name).balance;
+  expect([await balanceOf("Pot"), await balanceOf("浦发银行")]).toEqual([50, -300]);
+  expect((await post("/balances/owed/undo", held)).status).toBe(200);
+  expect(await balanceOf("Pot")).toBeNull();
   const id = (await store.rows.list())[0]!.id;
   const { body } = await post("/balances/paid-to", { ids: [id], bank: "浦发银行" });
   expect((await app.request(`https://tally.test/api/places/${body.batch}`, { method: "DELETE", headers: { authorization: "Bearer t" } })).status).toBe(200);
