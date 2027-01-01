@@ -40,6 +40,8 @@ const ADDRESS_LINE = /((?:address|ship(?:ping)? to|deliver(?:y)? to|osoite|adres
 /** The same, with the name and address on the lines under it: up to four, ending at an empty line, a label or a price. */
 const ADDRESS_BLOCK = /((?:address|ship(?:ping)? to|deliver(?:y)? to|osoite|adresse|adress|dirección|indirizzo|地址)[ \t]*[:：]?[ \t]*\n)((?:(?![^\n]*(?:[:：]|\d[.,]\d{2}))[^\n]*\S[^\n]*(?:\n|$)){1,4})/giu;
 const PERSON_LINE = /((?:recipient|receiver|cardholder|passenger|guest name|customer name|full name|vastaanottaja|empfänger|destinataire|收货人|收件人|联系人|姓名|乘客)\s*[:：]\s*)(\p{L}[\p{L} .'’-]{0,40}[\p{L}.])/giu;
+/** Whom a Chinese payment app names in its own words: "发给Liisa (li)", "来自LIISA ESIMERKKI". A bank or a shop is written in Chinese there. */
+const SENT = /((?:发给|转给)\s*)(?![你我])([^\s·|，。,;；:：()（）]{1,20}(?:\s?[(（][^)）\n]{1,20}[)）])?)|(来自\s*)([A-Za-z][A-Za-z .'-]{1,40}[A-Za-z])/gu;
 const GREETING = /(?<!\p{L})((?:Hi|Hello|Dear|Hei|Moi|Hej|Hallo|Bonjour|Hola)\s+)(?!Customer|Guest|there)(\p{Lu}[\p{L}'’-]+(?: \p{Lu}[\p{L}'’-]+){0,2})(?=\s*[,!:\n])/gu;
 const STREETS = [
   // Mannerheimintie 12 B 34, Hauptstraße 5, Esimerkkiaukio 1, 00100 Helsinki
@@ -79,14 +81,17 @@ export function namesOf(people: Pick<Person, "name" | "aliases" | "relation">[])
 const NOT_NAMES = new Set(["person", "email", "phone", "number", "address", "me", "you", "partner", "friend", "family", "other", "the", "and", "from", "payment", "transfer"]);
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+const plain = (n: string) => n.normalize("NFKD").replace(/\p{M}/gu, "").normalize("NFKC");
+/** A letter with or without its marks, and "ae" for "ä": banks print MAKINEN, MAEKINEN and Mäkinen for one person. */
+const LETTER: Record<string, string> = { a: "[aàáâãäåā]", c: "[cçćč]", e: "[eèéêëēę]", i: "[iìíîïı]", n: "[nñń]", o: "[oòóôõöøō]", s: "[sśšş]", u: "[uùúûüūů]", y: "[yýÿ]", z: "[zźżž]" };
+const anyMarks = (n: string) => n.replace(/ä|ö|ü|[aou]e|./gu, (x) => (x.length > 1 || /[äöü]/.test(x) ? `${LETTER[plain(x)[0]!]}e?` : (LETTER[plain(x)] ?? escape(x))));
+
 /** The names as one pattern, longest first; Chinese has no spaces between words, so there a name is found anywhere. */
 function nameRule(names: string[]): RegExp | null {
-  const plain = (n: string) => n.normalize("NFKD").replace(/\p{M}/gu, "");
-  // Banks often leave the dots out: "MAKINEN".
-  const list = [...new Set(names.flatMap((n) => [n, plain(n)]).map((n) => n.trim().toLowerCase()))].filter((n) => n.length > 1 && /\p{L}/u.test(n) && !NOT_NAMES.has(n)).sort((a, b) => b.length - a.length);
+  const list = [...new Set(names.map((n) => n.normalize("NFC").trim().toLowerCase()))].filter((n) => n.length > 1 && /\p{L}/u.test(n) && !NOT_NAMES.has(n)).sort((a, b) => b.length - a.length);
   if (!list.length) return null;
   const one = (n: string) => {
-    const s = escape(n).replace(/\s+/g, "\\s+");
+    const s = n.split(/\s+/).map(anyMarks).join("\\s+");
     return /\p{Script=Han}/u.test(n) ? s : `(?<![\\p{L}\\d])${s}(?![\\p{L}\\d])`;
   };
   return new RegExp(list.map(one).join("|"), "giu");
@@ -117,6 +122,7 @@ export function masker(names: string[]) {
     s = s.replace(EMAIL, (m) => swap("EMAIL", m));
     s = s.replace(ADDRESS_BLOCK, (_, before: string, lines: string) => before + lines.replace(/\S[^\n]*/g, (l) => swap("ADDRESS", l)));
     s = s.replace(ADDRESS_LINE, label("ADDRESS")).replace(PERSON_LINE, label("PERSON")).replace(GREETING, label("PERSON"));
+    s = s.replace(SENT, (_, to: string | undefined, whom: string, from: string, who: string) => (to ? to + swap("PERSON", whom) : from + swap("PERSON", who)));
     for (const street of STREETS) s = s.replace(street, (m) => swap("ADDRESS", m));
     if (people) s = s.replace(people, (m) => swap("PERSON", m));
     s = s.replace(IBAN, (m) => (digits(m) >= 8 ? swap("NUMBER", m) : m));
@@ -157,8 +163,15 @@ export function personCode(id: string): string {
 export const PERSON_CODE = /\bPerson-[B-DF-HJ-NP-TV-XZ]{6}(?![a-z])/gi;
 
 /** What stands where the user's own name was, and where a name is that could be several people or nobody tally knows. */
+const HAN = /\p{Script=Han}/u;
+
 const YOU = "[the user]";
 const SOMEONE = "[person]";
+
+const ONE = "(Person-[A-Z]{6}|\\[the user\\])";
+/** "Liisa Anna Esimerkki" where only the first and the last name are known, and what is left of "Liisa E.". */
+const AGAIN = new RegExp(`${ONE}(?: (?:\\p{Lu}[\\p{L}'’-]* ){0,2}\\1)+`, "gu");
+const INITIAL = new RegExp(`${ONE} \\p{Lu}\\.?(?![\\p{L}\\d.'’-])`, "gu");
 
 export interface Codes {
   names: string[];
@@ -167,10 +180,11 @@ export interface Codes {
 
 /**
  * The code for every way each of these people may be named. `words`: what the user calls their accounts and categories;
- * a part of a name only the bank gives ("Travel") doesn't hide those.
+ * a part of a name only the bank gives ("Travel") doesn't hide those. `isName`: whether a bank's name for someone is a
+ * person's; of any other ("Clean App") the parts are just words.
  */
-export function codesFor(people: Pick<Person, "id" | "name" | "aliases" | "relation" | "also">[], words: string[] = []): Codes {
-  const key = (s: string) => s.normalize("NFKD").replace(/\p{M}/gu, "").replace(/\s+/g, " ").trim().toLowerCase();
+export function codesFor(people: Pick<Person, "id" | "name" | "aliases" | "relation" | "also">[], words: string[] = [], isName: (name: string) => boolean = () => true): Codes {
+  const key = (s: string) => plain(s).replace(/\s+/g, " ").trim().toLowerCase().replace(/([aou])e/g, "$1");
   const kept = new Set(words.flatMap((w) => key(w).split(/[^\p{L}]+/u)));
   const whole = new Map<string, string>();
   const parts = new Map<string, string>();
@@ -188,8 +202,8 @@ export function codesFor(people: Pick<Person, "id" | "name" | "aliases" | "relat
       // Banks print the last name first as often as not.
       if (own.length === 2) add(whole, `${own[1]} ${own[0]}`, code);
       // What only a bank calls a person can be a few words of its own: a part of that hides nothing the user named, and only what is written like a name.
-      const part = (w: string) => w.length > 2 && (p.relation !== "other" || (/^\p{Lu}/u.test(w) && own.length < 5 && !kept.has(key(w))));
-      if (own.length > 1) for (const w of own.filter(part)) add(parts, w, code);
+      const part = (w: string) => w.length > (HAN.test(w) ? 1 : 2) && (p.relation !== "other" || ((/^\p{Lu}/u.test(w) || HAN.test(w)) && own.length < 5 && !kept.has(key(w))));
+      if (own.length > 1 && isName(name)) for (const w of own.filter(part)) add(parts, w, code);
     }
   }
   return {
@@ -221,7 +235,7 @@ export function forOutsideAi<T>(v: T, people: Codes): T {
     // The end of a short one (a booking's six letters) is most of it.
     return plain.length > 8 ? `…${plain.slice(-4)}` : "[number]";
   };
-  const one = (s: string) => m.mask(s).replace(PLACEHOLDER, left);
+  const one = (s: string) => m.mask(s).replace(PLACEHOLDER, left).replace(AGAIN, "$1").replace(INITIAL, "$1");
   // An id of ours inside a text ("no payment has the id ...") is what the next question needs, and a code is done already.
   const clean = (s: string) => s.split(KEPT).map((x, i) => (i % 2 ? x : one(x))).join("");
   // A key can be a name the user chose (a category); the ones a tool writes are small letters and underscores.
