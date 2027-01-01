@@ -261,7 +261,7 @@ export const READ_TOOLS: Tool[] = [
     name: "to_do",
     title: "What waits for the user",
     description:
-      "Everything tally wants an answer to, with its own best guess: payments it couldn't file, money with people that nothing explains, joint payments, receipts without a payment, new subscriptions, subscriptions that should have been charged by now, bills that are due and problems it found. What each question rests on is in here (`last_charges`, `payments`, `fits`), and an empty list means nothing of that kind waits: go straight to an answer, and search only for what is still unclear. Judge what the evidence settles and ask the user only about the rest, the biggest amounts first.",
+      "Everything tally wants an answer to, with its own best guess: payments it couldn't file, money with people that nothing explains, joint payments, money that came back, receipts without a payment, new subscriptions, subscriptions that should have been charged by now, bills that are due and problems it found. What each question rests on is in here (`last_charges`, `payments`, `fits`), and an empty list means nothing of that kind waits: go straight to an answer, and search only for what is still unclear. Judge what the evidence settles and ask the user only about the rest, the biggest amounts first.",
     input: { limit: z.number().int().min(1).max(100).optional().describe("Payments to list. Default 40.") },
     async run(store, { limit }) {
       const [subscriptions, today, inbox, alerts, places, open, events] = await Promise.all([
@@ -285,6 +285,7 @@ export const READ_TOOLS: Tool[] = [
         ...(left_out ? { payments_left_out: left_out } : {}),
         money_with_people: places.questions.map((q) => ({ name: q.who, ...(q.card ? { is_a_card: true } : {}), unexplained: q.amount, payments: q.ids.map((id) => ((e) => ({ id, ...(e ? { date: e.date, amount: e.line, ...(e.message ? { message: e.message } : {}) } : {}) }))(between.get(id))) })),
         joint_payments: inbox.joint,
+        money_that_came_back: places.returned.map((q) => ({ payment_id: q.id, name: q.who, ...(q.joint ? { through_the_joint_account: true } : {}), went: q.first, came_back: q.back, likely: q.likely })),
         receipts_without_payment: inbox.documents.map((d) => ({ id: d.receiptId, date: d.date, shop: d.store, total: d.total, currency: d.currency, kind: d.kind, due: d.dueDate, fits: d.candidates.slice(0, 3).map((c) => ({ payment_id: c.id, date: c.date, name: c.name, amount: c.amountHome, ...(c.exact ? { same_amount: true } : {}) })) })),
         subscriptions_to_confirm: inbox.recurring.map((r) => {
           const i = charged.get(r.id);

@@ -4,7 +4,8 @@ import { cancelled } from "../places/came-back";
 import { debtJudgment } from "../debts";
 import { setRow } from "../row-change";
 import { evenPlan } from "../places/even";
-import { answerOn, messageOf, openBy, PLACE, readLines, type Even, type Said } from "../places/read";
+import { answerOn, messageOf, openBy, PLACE, readAll, readLines, type Even, type Said } from "../places/read";
+import { RETURNED, RETURNS, returnQuestions, type Returned, type ReturnedSaid, type ReturnQuestion } from "../places/returned";
 import type { Line, Part } from "../places/places";
 import { bankPeople, notAPerson, withPeople } from "../everyone";
 import type { Fact } from "../project";
@@ -69,6 +70,8 @@ export interface PlacesView {
   total: number;
   people: PersonMoney[];
   questions: PlaceQuestion[];
+  /** Money that went and came back: a mistake, a loan, or a cost paid back? Answer with `returned`. */
+  returned: ReturnQuestion[];
   /** Two names whose open payments all cancel out: probably one person. */
   same: { a: string; b: string }[];
 }
@@ -87,7 +90,7 @@ const saidOf = (a: Exclude<PlaceAnswer, { as: "later" }>): Said | null => {
 const byAmount = (a: { amount: number }, b: { amount: number }) => Math.abs(b.amount) - Math.abs(a.amount);
 
 export function placesOf(l: Loaded, today: string): PlacesView {
-  const lines = readLines(l);
+  const { lines, rounds } = readAll(l);
   const least = about(ASK_FROM, homeCurrency(l.things));
   const people = everyone(l, lines, least);
   const month = today.slice(0, 7);
@@ -107,7 +110,7 @@ export function placesOf(l: Loaded, today: string): PlacesView {
   const same = sameNames(lines, least);
   // Two names that may be one person are one question: the answer to the bigger settles the other, or brings it up next.
   const first = questions.filter((q, i) => !questions.slice(0, i).some((x) => same.some((s) => (s.a === q.who && s.b === x.who) || (s.b === q.who && s.a === x.who))));
-  return { total: fromCents(people.reduce((s, p) => s + Math.round(p.amount * 100), 0)), people, questions: first, same };
+  return { total: fromCents(people.reduce((s, p) => s + Math.round(p.amount * 100), 0)), people, questions: first, returned: returnQuestions(rounds), same };
 }
 
 function everyone(l: Loaded, lines: Line[], least: number): PersonMoney[] {
@@ -197,6 +200,22 @@ export function placeOps(io: Ledger, today: () => Promise<string>) {
       return { batch };
     },
     /**
+     * Why money came back (`id`: PlacesView.returned). "mistake": it was never anyone else's. "loan": it was with them
+     * in between. "payback": the first payment was a real cost, and this takes it off. `batch` undoes it.
+     */
+    async returned(id: string, was: Returned): Promise<{ batch: string }> {
+      if (!RETURNS.includes(was)) throw new Error("was must be mistake, loan or payback.");
+      const l = await io.load();
+      const r = readAll(l).rounds.find((x) => x.back.id === id);
+      if (!r) throw new Error("No such question.");
+      if (r.joint && was === "loan") throw new Error("Money through the joint account is a mistake or a payback.");
+      const batch = crypto.randomUUID();
+      const say = (on: string, field: string, value: unknown) => judge({ id: on, field, value, by: "you", batch });
+      const settled = [r.first, r.back].filter((t) => t.needsReview);
+      await io.write([say(id, RETURNED, { was, first: r.first.id } satisfies ReturnedSaid), ...settled.map((t) => say(t.id, "review", null))]);
+      return { batch };
+    },
+    /**
      * You and this person are even: the little that is left (`small`) counts as spent when they still had it, as earned
      * when you did, in `category`, on the payment it was part of (PersonMoney.even). It closes the payments behind it, so
      * what comes later starts from nothing. `batch` undoes it.
@@ -229,7 +248,7 @@ export function placeOps(io: Ledger, today: () => Promise<string>) {
     /** Takes an answer back. */
     async undo(batch: string) {
       const l = await io.load();
-      if (!l.core.judgments.some((j) => j.batch === batch && (j.field === PLACE || j.field === LATER || (j.field === "debt" && j.value?.kind === "forgiven")) && !j.undone)) throw new Error("No such answer.");
+      if (!l.core.judgments.some((j) => j.batch === batch && (j.field === PLACE || j.field === LATER || j.field === RETURNED || (j.field === "debt" && j.value?.kind === "forgiven")) && !j.undone)) throw new Error("No such answer.");
       // Renaming its category wrote it down again.
       const again = l.core.facts.filter((f) => evenAnswer(l, f.id)?.batch === batch && l.current("fact", f.id, PLACE)!.batch !== batch);
       await io.write([undoBatch(batch), ...again.map((f) => judge({ id: f.id, field: PLACE, value: null, by: "you" }))]);
