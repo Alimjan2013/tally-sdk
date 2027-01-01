@@ -56,7 +56,7 @@ const LIFE: Record<string, Situation[]> = {
     { what: "and given back the next day: asked, and nothing until then", lines: [toFriend(3, 400), fromFriend(4, 400)], comes: {}, asks: 1 },
     { what: "and given back two weeks later: asked, and as it was filed until then", lines: [toFriend(3, 400), fromFriend(17, 400)], comes: { spent: 400, waiting: 400 }, asks: 1 },
     { what: "and given back two weeks later, once you said so", lines: [toFriend(3, 400), fromFriend(17, 400)], comes: {}, answer: "mistake" },
-    { what: "and given back in part: the rest is still with them", lines: [toFriend(3, 400), fromFriend(4, 250)], comes: { withOthers: 150 }, asks: 1, gap: true },
+    { what: "and given back in part on another day: looks like their share of a cost, so both lines wait for you", lines: [toFriend(3, 400), fromFriend(4, 250)], comes: { spent: 400, waiting: 250 } },
     { what: "by them, and you give it back the next day", lines: [fromFriend(3, 400), toFriend(4, 400)], comes: {}, asks: 1 },
   ],
   "money lent to a friend": [
@@ -80,6 +80,12 @@ const LIFE: Record<string, Situation[]> = {
     { what: "of one of two equal charges", lines: [on("Main", 3, "Chair shop", -80), { ...on("Main", 3, "Chair shop", -80) }, on("Main", 6, "Chair shop", 80)], comes: { spent: 80 } },
     { what: "on the joint account", lines: [on("Joint", 3, "Chair shop", -80), on("Joint", 12, "Chair shop", 30)], comes: { spent: 25 } },
     { what: "of a cost you split: your friend's half is theirs again", lines: [on("Main", 3, "Side cafe", -80), on("Main", 12, "Side cafe", 80)], say: halves, comes: {}, owes: 0, gap: true },
+  ],
+  "cash": [
+    { what: "is spent when you take it out", lines: [on("Main", 3, "ATM withdrawal", -60)], comes: { spent: 60 } },
+  ],
+  "something of yours you sold": [
+    { what: "is earned, once you say so", lines: [on("Main", 3, "Someone Else", 60)], say: (h, id) => h.tally.rows.update(id, { kind: "Earn", needsReview: false }), comes: { earned: 60 } },
   ],
   "paying for someone else": [
     { what: "a dinner split in two: the other half is still with them", lines: [on("Main", 3, "Side cafe", -80)], say: halves, comes: { spent: 40, withOthers: 40 }, owes: 40 },
