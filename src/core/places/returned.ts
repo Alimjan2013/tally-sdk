@@ -13,7 +13,7 @@ import { accountsFrom, knowFrom } from "../know";
 import { about, homeCurrency } from "../currency";
 import { isJoint } from "../accounts";
 import { entriesOn } from "../debts";
-import { ownOutflows, topUpsBy } from "../joint";
+import { ownOutflows, whoPutIn } from "../joint";
 import { namedOn } from "../names";
 import { bankText, isExchange, isExpense, isPayback, isSaving, isTransfer, isWithPerson, paidToPerson, type Txn } from "../report";
 import { inSharedEvent } from "../steps/groups";
@@ -115,7 +115,7 @@ function jointRounds({ l, accounts, free, said, answers, saidSince, least }: Ctx
   const topUps = joint.filter((t) => cents(t) > 0 && isTransfer(t));
   const backs = joint.filter((t) => cents(t) < 0 && t.about === "settlement" && (isExpense(t) || answers.has(t.id)));
   if (!topUps.length || !backs.length) return [];
-  const by = topUpsBy(topUps, l.people, ownOutflows(l));
+  const { by } = whoPutIn(topUps, l.people, ownOutflows(l));
   const byId = new Map(l.rows.map((t) => [t.id, t]));
   const sideOf = new Map<string, Txn>();
   for (const t of l.rows) {

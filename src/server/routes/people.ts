@@ -31,7 +31,7 @@ const settleAfter = (store: LedgerStore) => store.step("settle").catch((e: Error
  *   people,     every person (you, partner, friends, family, and who the bank names) with the bank names that mean them
  *   balances,   what each person owes you (> 0) or you owe them (< 0), with every entry behind it
  *   trips,      every trip (a tag) with total, your part by category, who you split it with, and rows from its dates not tagged yet
- *   joint       who topped up the Revolut Joint account, by month (last 12 months)
+ *   joint       who put what into the joint account, and what it spent, by month (last 12 months)
  * }
  */
 peopleRoutes.get("/people", async (c) => c.json(await view(st(c), "people")));
