@@ -30,6 +30,7 @@ export type { Core, Fact, Judgment, Maker, SubjectType, Thing } from "./core/pro
 
 // Shapes the API returns.
 export type { Alert, MissingBill } from "./core/alerts";
+export type { Jump, JumpDetail, JumpRow, Total } from "./core/jumps";
 export type { BalanceSummary } from "./core/balances";
 export type { Balance, Debt, RowSplit, SplitInput } from "./core/debts";
 export type { JointQuestion, Whose } from "./core/joint";

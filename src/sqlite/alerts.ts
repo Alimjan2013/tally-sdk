@@ -25,6 +25,9 @@ export async function saveFound(db: Db, kinds: AlertKind[], found: Found[], subj
   return { found: found.length };
 }
 
+/** Closes these: what they were about is over. */
+export const resolveAlerts = (db: Db, ids: string[]) => db.batch(ids.map((id): Statement => ({ text: "update alerts set status = 'resolved', resolved_at = ? where id = ?", params: [now(), id] })));
+
 /** Runs a job and keeps its alert: failures open (or count up) "<job> failed", a success resolves it. */
 export async function recordJob<T>(db: Db, job: string, fn: () => Promise<T>): Promise<T> {
   try {

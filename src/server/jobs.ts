@@ -45,9 +45,10 @@ const JOBS: Record<string, Job> = {
     at: [{ hour: 4 }, { hour: 16 }],
     has: (ctx) => ctx.id !== DEMO,
     async run(ctx) {
+      const before = await ctx.store.store.load();
       if (ebReady(ctx.settings)) await part(ctx, JOB.sync, () => syncNow(ctx));
       await part(ctx, JOB.engine, () => pipelineNow(ctx));
-      await part(ctx, JOB.check, () => checksNow(ctx));
+      await part(ctx, JOB.check, () => checksNow(ctx, undefined, before));
     },
   },
   backup: {

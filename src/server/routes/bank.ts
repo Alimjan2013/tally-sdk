@@ -5,7 +5,7 @@ import { JOB } from "../../core/alerts";
 import { recordJob } from "../../sqlite/alerts";
 import { ledgerTargetsFor, listConnections, removeConnection, saveSession, setAccountTargets } from "../../sqlite/bank";
 import { readState, signState } from "../bank-state";
-import { syncNow } from "../ingest";
+import { syncNow, watched } from "../ingest";
 import { st, type AppType } from "../context";
 import { route } from "../route";
 
@@ -57,7 +57,7 @@ bankRoutes.post("/bank/connect", async (c) => {
 });
 
 /** POST /api/bank/sync -> fetch new rows and balances now (also runs at set times, see jobs.ts). */
-route(bankRoutes, "post", "/bank/sync", { ids: [] }, (c) => recordJob(st(c).db, JOB.sync, () => syncNow(c.env)));
+route(bankRoutes, "post", "/bank/sync", { ids: [] }, (c) => recordJob(st(c).db, JOB.sync, () => watched(c.env, () => syncNow(c.env))));
 
 /** PATCH /api/bank/accounts/:uid {ledgerAccount, balanceAccount} -> where this bank account's rows and balance go. */
 route(bankRoutes, "patch", "/bank/accounts/:uid", { ids: [], body: (b) => b ?? {} }, async (c, body) => {
@@ -86,7 +86,7 @@ bankFinish.get("/bank/finish", async (c) => {
   try {
     const session = await ebClient(c.env.settings, c.env.fetch).createSession(code);
     await saveSession(st(c).db, session, null, await st(c).accounts.list());
-    c.env.later(syncNow(c.env).then((r) => console.log("bank sync after connect", JSON.stringify(r)), (e) => console.error("bank sync failed", e)));
+    c.env.later(watched(c.env, () => syncNow(c.env)).then((r) => console.log("bank sync after connect", JSON.stringify(r)), (e) => console.error("bank sync failed", e)));
     return backFromBank(`connected:${session.aspsp.name}`);
   } catch (e) {
     console.error("bank connect failed", e);

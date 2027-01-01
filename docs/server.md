@@ -45,7 +45,7 @@ for (const c of dbContract(() => myDb())) it(c.name, c.run);
 
 | When | What |
 |---|---|
-| 04 and 16 | bank sync, the pipeline, and the checks behind the Inbox's notices |
+| 04 and 16 | bank sync, the pipeline, and the checks behind the Inbox's notices (also when the sync changed a month's totals by a lot, and by which payments) |
 | 02 | a backup, when files are kept |
 | Monday 03 | the Notion copy, for the one ledger that has it |
 
