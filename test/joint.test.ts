@@ -123,6 +123,50 @@ describe("a shared cost you paid yourself", () => {
   });
 });
 
+describe("your own money into the joint account and back", () => {
+  const back = (day: string, amount: number): Line[] => [["Joint", day, "To Matti Meikalainen", -amount], ["Main", day, `From ${US}`, amount]];
+
+  it("is a move on both sides, not a shared cost paid back", async () => {
+    const { spent, row, tally } = await household(["Main", "04", "Groceries", -12], ...iPutIn("05", 1200), ...back("05", 1200));
+    expect(await spent()).toBe(12);
+    for (const name of ["To Matti Meikalainen", `From ${US}`]) expect(await row(name)).toMatchObject({ kind: "Move", needsReview: false, matched: true });
+    expect((await tally.run()).changed).toEqual([]);
+  });
+
+  it("some days later is a move too, but still asked", async () => {
+    const { spent, row } = await household(...iPutIn("05", 1200), ...back("08", 1200));
+    expect([await spent(), (await row("To Matti Meikalainen")).needsReview]).toEqual([0, true]);
+  });
+
+  it("stays a payback when you had paid a purchase of that amount, or both of you put it in", async () => {
+    const bought = await household(["Main", "04", "Groceries", -100], ...iPutIn("05", 100), ...back("05", 100));
+    expect(await bought.spent()).toBe(50);
+    const both = await household(...iPutIn("05", 50), ["Joint", "05", "From Liisa Laine", 50], ...back("06", 50));
+    expect(await both.row("To Matti Meikalainen")).toMatchObject({ kind: "Spend", needsReview: true });
+    const before = await household(["Main", "04", "Groceries", -100], ...back("05", 100), ...iPutIn("06", 100));
+    expect(await before.spent()).toBe(50);
+  });
+
+  it("puts right what was filed as a payback before", async () => {
+    const { tally, spent, row } = await household(...back("05", 1200));
+    expect((await row(`From ${US}`)).kind).toBe("Spend");
+    await tally.import(iPutIn("05", 1200).map(([account, date, name, amount], i): ImportRow => ({ importId: `later-${i}`, account, date: `2026-11-${date}`, name, amount, currency: "EUR", fee: 0, bankType: "", notes: "" })));
+    await tally.run();
+    expect([await spent(), (await row(`From ${US}`)).kind]).toEqual([0, "Move"]);
+  });
+
+  it("what you said a side is stays, and the other side follows a joint one you called a move", async () => {
+    const { tally, spent, row } = await household(...back("05", 300));
+    await tally.rows.update((await row("To Matti Meikalainen")).id, { kind: "Move" });
+    await tally.run();
+    expect([await spent(), (await row(`From ${US}`)).kind]).toEqual([0, "Move"]);
+    const own = await household(...back("05", 300));
+    await own.tally.rows.update((await own.row(`From ${US}`)).id, { kind: "Move" });
+    await own.tally.run();
+    expect((await own.row(`From ${US}`)).kind).toBe("Move");
+  });
+});
+
 describe("money back into the joint account", () => {
   it("from a shop it paid is a refund, whole or in part", async () => {
     const { spent, row } = await household(["Joint", "05", "Chair shop", -60], ["Joint", "06", "Chair shop", 60], ["Joint", "07", "Lamp shop", -40], ["Joint", "09", "Lamp shop", 10]);

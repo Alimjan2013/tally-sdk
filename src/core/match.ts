@@ -2,9 +2,10 @@ import type { Know } from "./rules";
 import { matches } from "./rule-engine";
 import { isJoint, shareOf } from "./accounts";
 import { entriesOn } from "./debts";
+import { ownOutflows, topUpsBy } from "./joint";
 import { inSharedEvent } from "./steps/groups";
 import { DAY, daysBefore, toCents } from "./util";
-import { bankText, isExpense, isProcessor, isSaving, isTransfer, merchantKey, sameMerchantKey, type Txn } from "./report";
+import { bankText, isExpense, isPayback, isProcessor, isSaving, isTransfer, merchantKey, sameMerchantKey, type Txn } from "./report";
 import { PERSON, type Account, type Kind } from "./types";
 import { knowFrom } from "./know";
 import { setRow } from "./row-change";
@@ -26,6 +27,10 @@ export interface MatchRow {
   orig?: { amount: number; currency: string; fee: number };
   /** Joint account paying back a shared purchase: an expense, but its other side is an own-account inflow. */
   settlement?: boolean;
+  /** That settlement turned out to be a plain move (your own money back, or you said so): its other side is one too. */
+  moved?: boolean;
+  /** You said what this row is: matching links it and leaves the rest as it is. */
+  said?: boolean;
   /** Filed to savings by this step because no other side was there; it can still pair when that side arrives. */
   filed?: boolean;
   /** Without another side it stays a plain move, not filed and not asked: that side can still arrive, or you said that's what it is. */
@@ -106,7 +111,7 @@ export function matchTransfers(rows: MatchRow[], know?: Pick<Know, "unpaired" | 
     used.add(o.id);
     used.add(i.id);
     pairs.push([o.id, i.id]);
-    if (o.settlement && isTransfer(i)) paybacks.push(i.id);
+    if (o.settlement && !o.moved && !i.said && isTransfer(i)) paybacks.push(i.id);
   }
 
   // No other side found: your "unpaired" rules say where unimported own money went.
@@ -154,10 +159,10 @@ export function planMatch(rows: MatchCandidate[], know?: Know) {
   const toFlag = unmatched.filter((id) => !open.find((r) => r.id === id)!.reviewed);
   // Settlements linked earlier whose other side is still counted as a plain transfer.
   for (const r of rows)
-    if (r.settlement)
+    if (r.settlement && !r.moved)
       for (const to of r.linkedTo) {
         const other = rows.find((x) => x.id === to);
-        if (other && isTransfer(other) && !paybacks.includes(other.id)) paybacks.push(other.id);
+        if (other && !other.said && isTransfer(other) && !paybacks.includes(other.id)) paybacks.push(other.id);
       }
   const name = (id: string) => {
     const r = rows.find((x) => x.id === id)!;
@@ -200,6 +205,32 @@ function jointRefunds(l: Loaded, know: Know, from: string): { row: Txn; cost: Tx
     out.push({ row, cost });
   }
   return out;
+}
+
+const ROUND_TRIP_NOTE = "Your own money: into the joint account and back";
+
+/**
+ * Joint payments to you that only give back what you had just put in: nothing was bought. Not when both of you put in
+ * that amount (how the account is filled), nor when you paid a purchase of that amount yourself: that is being paid back.
+ */
+function roundTrips(l: Loaded, know: Know, from: string): { row: Txn; sameDay: boolean }[] {
+  const joint = l.rows.filter((t) => isJoint(t.account, know.accounts) && t.amountHome);
+  const back = joint.filter((t) => t.date >= from && t.about === "settlement" && isExpense(t) && t.amountHome! < 0 && l.current("fact", t.id, "kind")?.by !== "you" && know.me.test(bankText(t)) && !know.partner.test(bankText(t)) && !entriesOn(l, t.id).length);
+  if (!back.length) return [];
+  const topUps = joint.filter((t) => t.amountHome! > 0 && isTransfer(t));
+  const by = topUpsBy(topUps, l.people, ownOutflows(l));
+  const same = (a: Txn, b: Txn) => a.account === b.account && Math.abs(toCents(a.amountHome!)) === Math.abs(toCents(b.amountHome!));
+  const bothPutIn = (u: Txn) => topUps.some((o) => by.get(o.id) !== "me" && same(o, u) && days(o.date, u.date) <= 2);
+  const fronted = (s: Txn) => l.rows.some((t) => t.account && !isJoint(t.account, know.accounts) && isExpense(t) && Math.abs(toCents(t.amountHome ?? 0) - toCents(s.amountHome!)) <= 5 && days(t.date, s.date) <= 7);
+  const used = new Set<string>();
+  return back.flatMap((row) => {
+    const put = topUps
+      .filter((u) => !used.has(u.id) && by.get(u.id) === "me" && same(u, row) && u.date <= row.date && days(u.date, row.date) <= WINDOW && !bothPutIn(u))
+      .sort((a, b) => b.date.localeCompare(a.date))[0];
+    if (!put || fronted(row)) return [];
+    used.add(put.id);
+    return [{ row, sameDay: put.date === row.date }];
+  });
 }
 
 /** Joint payments to you with no other side after a week, and the very cost they pay back. */
@@ -273,6 +304,18 @@ export function transfersStep(l: Loaded, ctx: StepContext & { from: string }) {
   const refunds = jointRefunds(l, know, ctx.from);
   for (const { row, cost } of refunds) dec(row.id, { kind: "Spend", to: null, category: cost.category, share: cost.share, review: null, notes: JOINT_REFUND_NOTE }, `Money back from ${cost.name}`);
   const refunded = new Set(refunds.map((r) => r.row.id));
+  const asMove = { kind: "Move", to: null, category: know.tags?.answers?.move ?? null, notes: ROUND_TRIP_NOTE };
+  const trips = roundTrips(l, know, ctx.from);
+  // Back the same day is certain; some days later it is the likelier reading, so you are still asked.
+  for (const { row, sameDay } of trips) dec(row.id, { ...asMove, review: sameDay ? null : true }, ROUND_TRIP_NOTE);
+  const tripped = new Set(trips.map((t) => t.row.id));
+  /** A joint payment to you that only moved money. */
+  const moved = (t: Txn) => t.about === "settlement" && (tripped.has(t.id) || isTransfer(t));
+  // Its other side was taken for a payback before that was known.
+  for (const t of l.rows) {
+    const other = t.date >= ctx.from && moved(t) ? byId.get(pairedTo.get(t.id) ?? "") : undefined;
+    if (other && isPayback(other) && l.current("fact", other.id, "kind")?.by === "transfer") dec(other.id, { ...asMove, review: null }, ROUND_TRIP_NOTE);
+  }
   const cands: MatchCandidate[] = l.rows
     .filter((t) => t.date >= ctx.from && !refunded.has(t.id) && ((t.kind === "Move" && (!t.to || filed(t))) || t.about === "settlement"))
     .map((t) => ({
@@ -280,13 +323,15 @@ export function transfersStep(l: Loaded, ctx: StepContext & { from: string }) {
       account: t.account,
       date: t.date,
       amountHome: t.amountHome,
-      kind: t.kind,
+      kind: tripped.has(t.id) ? "Move" : t.kind,
       to: filed(t) ? null : (t.to ?? null),
       filed: filed(t),
       ...known(t),
       name: t.bankName ?? t.name,
       ...(t.origAmount != null && t.origCurrency && t.origCurrency !== know.currency ? { orig: { amount: t.origAmount, currency: t.origCurrency, fee: feeOf.get(t.id) ?? 0 } } : {}),
       settlement: t.about === "settlement",
+      moved: moved(t),
+      said: l.current("fact", t.id, "kind")?.by === "you",
       linked: pairedTo.has(t.id) || paired.has(t.id),
       linkedTo: pairedTo.has(t.id) ? [pairedTo.get(t.id)!] : [],
       // What was answered once stays answered: a longer look back, as after a first import, doesn't ask it again.
@@ -310,7 +355,7 @@ export function transfersStep(l: Loaded, ctx: StepContext & { from: string }) {
   for (const id of plan.paybacks) dec(id, { kind: "Spend", to: null, category: know.tags?.answers?.payback ?? null, notes: PAYBACK_NOTE }, PAYBACK_NOTE);
   // Paid back into an account you don't import: the cost you fronted is shared, and the joint side only moved money.
   const seen = new Set(plan.pairs.flat());
-  for (const { settlement, cost } of paidBackElsewhere(l, know, ctx, (t) => seen.has(t.id) || pairedTo.has(t.id) || paired.has(t.id))) {
+  for (const { settlement, cost } of paidBackElsewhere(l, know, ctx, (t) => tripped.has(t.id) || seen.has(t.id) || pairedTo.has(t.id) || paired.has(t.id))) {
     const o = { batch: ctx.id(), confidence: 1, reason: `Paid you back for ${cost.name}` };
     changes.push([...setRow(l, settlement, { kind: "Move", to: null, category: know.tags?.answers?.move ?? null, review: null }, "transfer", o), ...setRow(l, cost, { share: shareOf(settlement.account, know.accounts) }, "transfer", o)]);
   }
