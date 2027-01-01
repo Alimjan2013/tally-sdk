@@ -12,7 +12,7 @@ import type { RawRow } from "../core/types";
 import { dayOf } from "../core/util";
 import { getSource } from "../sources";
 import { useAiCall, type AiUse } from "../sqlite/ai-calls";
-import { listAlerts, recordJob, recordSteps, resolveAlerts, saveFound } from "../sqlite/alerts";
+import { copyDue, listAlerts, recordJob, recordSteps, resolveAlerts, saveFound } from "../sqlite/alerts";
 import { listConnections } from "../sqlite/bank";
 import { ingest } from "./bank-rows";
 import { syncBanks } from "./bank-sync";
@@ -124,5 +124,6 @@ export async function checksNow(ctx: LedgerCtx, now = new Date(), before?: Core)
   const bankSubjects = [...new Set([...conns.map((c) => `Bank sync · ${c.bank}`)])];
   await saveFound(db, ["job_failed"], banks.filter((f) => f.kind === "job_failed"), bankSubjects);
   const bills = await billsNow(ctx, now);
+  await copyDue(db, today);
   return { balances: balances.length, banks: banks.length, missing: missing.length, bills, jumps, open: (await listAlerts(db)).length };
 }

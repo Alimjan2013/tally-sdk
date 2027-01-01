@@ -71,7 +71,7 @@ export async function trySaveFiles(to: Files | undefined, files: StoredFile[], l
   }
 }
 
-const typeOf = (key: string, stored?: string) => stored || TYPE_OF[key.split(".").pop()?.toLowerCase() ?? ""] || "application/octet-stream";
+export const typeOf = (key: string, stored?: string) => stored || TYPE_OF[key.split(".").pop()?.toLowerCase() ?? ""] || "application/octet-stream";
 
 /** The files of one document, in the order they were saved. */
 export async function listFiles(files: Files, fileKey: string): Promise<DocumentFile[]> {

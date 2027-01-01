@@ -99,7 +99,7 @@ import { whoIsCalling } from "@is-ali/tally-sdk/auth";
 if ((await whoIsCalling(env, request))?.by !== "token") return new Response("Not found", { status: 404 });
 ```
 
-Backups are in the same account as the ledgers. Keep a copy somewhere else too.
+Backups are in the same account as the ledgers. Keep a copy somewhere else too: `GET /api/copy` ([server](server.md#what-it-serves)).
 
 ## New versions
 
