@@ -1,5 +1,16 @@
 # @is-ali/tally-sdk
 
+## 1.1.0
+
+### Minor Changes
+
+- `places.list().returned`: money that came back is a mistake, a loan or a payback; answer with `places.returned`. ([#88](https://github.com/Alimjan2013/tally-sdk/pull/88))
+
+### Patch Changes
+
+- Money sent and back the same day, also through a joint account, counts as nothing: such months change. ([#88](https://github.com/Alimjan2013/tally-sdk/pull/88))
+- A kind you gave your side of a joint payment stays when transfers are matched again. ([#88](https://github.com/Alimjan2013/tally-sdk/pull/88))
+
 ## 1.0.0
 
 ### Major Changes
