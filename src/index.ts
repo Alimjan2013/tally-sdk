@@ -45,6 +45,7 @@ export type { Answered, Effect } from "./core/together";
 export type { ScoredRow } from "./core/engine/receipt-match";
 export type { SavedReceipt } from "./core/receipts";
 export type { RuleItem, RuleList } from "./core/know";
+export { patternWords } from "./core/know";
 export type { Person, Relation } from "./core/people";
 export type { JointSplit } from "./core/places/joint-split";
 export type { Subscription, SubscriptionSummary, UpcomingCharge } from "./core/subscriptions";
