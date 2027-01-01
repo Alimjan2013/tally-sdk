@@ -21,8 +21,10 @@ export function countedRows(l: Loaded): Txn[] {
   const rows = l.rows.map((t) => {
     const x = lines.get(t.id);
     // Money in nobody has explained waits; what nobody has filed is a question, not a move.
-    const open = !x?.answered && (isWaiting(t) || t.kind === null);
-    return x && !open ? counted(t, x, accounts) : t;
+    const open = !x?.answered && !x?.returned && (isWaiting(t) || t.kind === null);
+    if (!x || open) return t;
+    // It is asked as one question, with the payment it gives back (PlacesView.returned), or not at all.
+    return counted(x.returned && t.needsReview ? { ...t, needsReview: false } : t, x, accounts);
   });
   kept.set(l, rows);
   return rows;

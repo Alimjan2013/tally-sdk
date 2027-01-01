@@ -3,6 +3,7 @@ import type { LedgerStore } from "../../sqlite/ledger";
 import { validatePerson } from "../../core/people";
 import { validateTrip } from "../../core/trips";
 import type { PlaceAnswer } from "../../core/ops/places";
+import { RETURNS, type Returned } from "../../core/places/returned";
 import type { SplitInput } from "../../core/debts";
 import { fail, UUID_RE, type AppType, st } from "../context";
 import { route } from "../route";
@@ -133,7 +134,7 @@ route(peopleRoutes, "delete", "/debts/:id", {}, (c, _in, id) => st(c).debts.remo
 
 // ---------- money that is with other people ----------
 
-/** GET /api/places -> {total, people, questions, same}: who has money of yours, and what to ask about it. */
+/** GET /api/places -> {total, people, questions, returned, same}: who has money of yours, and what to ask about it. */
 route(peopleRoutes, "get", "/places", {}, (c) => st(c).places.list());
 
 function placeAnswer(raw: any): { ids: string[]; answer: PlaceAnswer } | string {
@@ -147,6 +148,9 @@ function placeAnswer(raw: any): { ids: string[]; answer: PlaceAnswer } | string 
 
 /** POST /api/places {ids, as, category?, personId?} -> what these payments with a person were; `batch` undoes it. */
 route(peopleRoutes, "post", "/places", { body: placeAnswer }, (c, { ids, answer }) => st(c).places.answer(ids, answer));
+
+/** POST /api/places/returned/:id {was: "mistake" | "loan" | "payback"} -> why money came back; `batch` undoes it, as an answer. */
+route(peopleRoutes, "post", "/places/returned/:id", { body: (raw: any) => (RETURNS.includes(raw?.was) ? { was: raw.was as Returned } : "was must be mistake, loan or payback") }, (c, { was }, id) => st(c).places.returned(id, was));
 
 /** POST /api/people/:id/even {category?} -> the little left between you counts as spent or earned, and is closed; `batch` undoes it, as an answer. */
 route(peopleRoutes, "post", "/people/:id/even", {
