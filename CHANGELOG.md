@@ -1,5 +1,11 @@
 # @is-ali/tally-sdk
 
+## 3.1.1
+
+### Patch Changes
+
+- Names are masked in more spellings: with or without accents, "ae" for "ä", WeChat's name in brackets, middle names. ([#116](https://github.com/Alimjan2013/tally-sdk/pull/116))
+
 ## 3.1.0
 
 ### Minor Changes
