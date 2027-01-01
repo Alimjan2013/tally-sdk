@@ -71,7 +71,7 @@ it("a part that fails is an alert, and the rest still runs", async () => {
   app = await testApp({ files, now, mirror: broken });
   await get("/api/me");
   expect(Object.keys(await jobs()).sort()).toEqual(["backup", "books", "mirror"]);
-  clock = new Date("2027-01-04T05:00:00Z"); // Monday
+  clock = new Date("2027-01-01T05:00:00Z"); // the 1st
   await app.unit("ledger", OWNER).wake();
   const alerts = await listAlerts(app.db("ledger", OWNER));
   expect(alerts.filter((a) => a.kind === "job_failed").map((a) => a.text)).toEqual(["The other side is down."]);
@@ -79,6 +79,21 @@ it("a part that fails is an alert, and the rest still runs", async () => {
   // Nobody else has the copy.
   await app.request("/api/me", { headers: { cookie: "session=bea" } });
   expect((await app.db("ledger", ledgerOf("bea")).query("select name from jobs order by name")).map((j) => j.name)).toEqual(["backup", "books"]);
+});
+
+it("the copy runs on the 1st, and goes on the next day while it isn't finished", async () => {
+  const answers = [false, true];
+  const mirror: Mirror = { ledger: OWNER, run: async () => ({ writes: 1, done: answers.shift()!, tables: {} }) };
+  app = await testApp({ files, now, mirror });
+  await get("/api/me");
+  const due = async () => (await jobs()).mirror.due_at.slice(0, 13);
+  const seen = [await due()];
+  for (let i = 0; i < 2; i++) {
+    clock = new Date((await jobs()).mirror.due_at);
+    await app.unit("ledger", OWNER).wake();
+    seen.push(await due());
+  }
+  expect(seen).toEqual(["2027-01-01T03", "2027-01-02T03", "2027-02-01T03"]);
 });
 
 it("each ledger has a minute of its own, and `watch` starts one whose alarm was lost", async () => {

@@ -13,17 +13,17 @@ import { DEMO } from "./platform";
 
 interface Time {
   hour: number;
-  /** Only on this day of the week (0 is Sunday). */
-  weekday?: number;
+  /** Only on this day of the month. */
+  day?: number;
 }
 
 /** The next of these times after a moment. Each ledger has a minute of its own, so not all of them call the banks at once. */
 export function nextOf(times: Time[], id: string, after: Date): Date {
   const minute = [...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 60, 7);
-  const next = times.map(({ hour, weekday }) => {
+  const next = times.map(({ hour, day }) => {
     const at = new Date(after);
     at.setUTCHours(hour, minute, 0, 0);
-    while (at <= after || (weekday !== undefined && at.getUTCDay() !== weekday)) at.setUTCDate(at.getUTCDate() + 1);
+    while (at <= after || (day !== undefined && at.getUTCDate() !== day)) at.setUTCDate(at.getUTCDate() + 1);
     return at.getTime();
   });
   return new Date(Math.min(...next));
@@ -33,6 +33,7 @@ interface Job {
   at: Time[];
   /** Whether this ledger has it at all. */
   has(ctx: LedgerCtx): boolean;
+  /** "unfinished": the rest is for tomorrow, whatever day `at` says. */
   run(ctx: LedgerCtx): Promise<unknown>;
 }
 
@@ -57,9 +58,17 @@ const JOBS: Record<string, Job> = {
     run: (ctx) => part(ctx, JOB.backup, () => saveBackup(ctx.files!, ctx.id, ctx.store.db, ctx.now())),
   },
   mirror: {
-    at: [{ hour: 3, weekday: 1 }],
+    at: [{ hour: 3, day: 1 }],
     has: (ctx) => ctx.options.mirror?.ledger === ctx.id,
-    run: (ctx) => part(ctx, JOB.mirror, () => ctx.options.mirror!.run(ctx.store.store, { maxWrites: 700 })),
+    async run(ctx) {
+      let finished = true;
+      await part(ctx, JOB.mirror, async () => {
+        const r = await ctx.options.mirror!.run(ctx.store.store, { maxWrites: 700 });
+        finished = r.done;
+        return r;
+      });
+      return finished ? undefined : "unfinished";
+    },
   },
   demo: { at: [{ hour: 4 }], has: (ctx) => ctx.id === DEMO, run: (ctx) => ctx.resetDemo() },
 };
@@ -90,8 +99,13 @@ export async function runDue(ctx: LedgerCtx): Promise<void> {
     const job = JOBS[name]!;
     // Written down first: when this is cut off halfway, it is tried again a while later, not at once and for ever.
     const [{ tries }] = await db.query<{ tries: number }>("update jobs set due_at = ?, tries = tries + 1 where name = ? returning tries", [new Date(ctx.now().getTime() + 30 * MINUTE).toISOString(), name]);
-    const error = tries > 3 ? "It was cut off three times." : await job.run(ctx).then(() => null, (e) => (console.error("job", name, ctx.id, e), (e as Error).message));
-    await done(db, name, nextOf(job.at, ctx.id, ctx.now()), error, ctx.now());
+    let times = job.at;
+    const ran = (r: unknown) => {
+      if (r === "unfinished") times = times.map(({ hour }) => ({ hour }));
+      return null;
+    };
+    const error = tries > 3 ? "It was cut off three times." : await job.run(ctx).then(ran, (e) => (console.error("job", name, ctx.id, e), (e as Error).message));
+    await done(db, name, nextOf(times, ctx.id, ctx.now()), error, ctx.now());
   }
 }
 
