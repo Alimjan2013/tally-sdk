@@ -1,7 +1,7 @@
 /**
  * What an AI connected over MCP can ask. A tool is a job ("why does this person owe me"), not a route: the fewer there
  * are, the better a model picks. They read through the same saved views as the app, so the numbers are the app's, and
- * everything they return goes through `withoutNumbers` (server.ts).
+ * everything they return goes through `forOutsideAi` (people.ts).
  */
 import { z } from "zod";
 import { addMonths, monthEnd } from "../../core/monthly-report";
@@ -221,7 +221,7 @@ export const READ_TOOLS: Tool[] = [
     title: "Money between you and people",
     description:
       "Who has money of the user and whose money the user has. Without `person`: everyone's balance, with the latest entries of those where it isn't 0. With `person`: every entry behind it, and what nothing explains yet; the entries' `amount`s add up to the balance, so list them to explain it. A balance above 0 means they owe the user.",
-    input: { person: z.string().min(1).max(100).optional().describe("A name or part of one, or a person_id.") },
+    input: { person: z.string().min(1).max(100).optional().describe("A code (Person-BCDFGH), a name the user said or part of one, or a person_id.") },
     async run(store, { person }) {
       const { total, people, questions, same } = await store.places.list();
       const { currency } = await view(store, "settings");

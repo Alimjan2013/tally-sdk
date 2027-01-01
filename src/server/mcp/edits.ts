@@ -20,14 +20,14 @@ import { cut, DAY } from "./shared";
 const IDS = z.array(ID).min(1).max(200);
 const KIND = z.enum(["Spend", "Earn", "Move"]);
 const CATEGORY = z.string().min(1).max(100);
-const PERSON = z.string().min(1).max(100).describe("A name, or a person_id from the people tool.");
+const PERSON = z.string().min(1).max(100).describe("A code (Person-BCDFGH), a name the user said, or a person_id from the people tool.");
 /** Every tool that proposes a change takes this. */
 const always = {
   why: z.string().min(3).max(200).describe("Why, for the user, in their language: what it rests on. It is kept with the change."),
 };
 
-/** What `withoutNumbers` puts in place of a number or an address: written back, it would replace the real one. */
-const CUT_OUT = /\[(?:number|phone|email|address)\]|…[\p{L}\d]{4}(?![\p{L}\d])/iu;
+/** What `forOutsideAi` puts in place of a number, an address or a name: written back, it would replace the real one. */
+const CUT_OUT = /\[(?:number|phone|email|address|person|the user)\]|…[\p{L}\d]{4}(?![\p{L}\d])/iu;
 function whole(...texts: (string | undefined)[]) {
   if (texts.some((x) => x && CUT_OUT.test(x))) throw new Error('Leave out the parts tally hid ("[number]", "…1234"): written back they would replace the real ones.');
 }

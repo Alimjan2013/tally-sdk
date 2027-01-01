@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { askChoices } from "../src/core/ai";
 import { aiAsker } from "../src/core/engine/engine";
-import { masker, namesOf, withoutNumbers } from "../src/core/mask";
+import { codesFor, forOutsideAi, masker, namesOf, personCode } from "../src/core/mask";
 import { runStep } from "../src/core/pipeline";
 import type { LedgerRow } from "../src/core/types";
 import { chatReply } from "./helpers/openai";
@@ -149,11 +149,36 @@ describe("what the AI model gets", () => {
   });
 });
 
-describe("withoutNumbers: for a reader whose answer can't be put back", () => {
-  it("keeps names, dates, amounts and ids, and the end of a long number", () => {
-    const kept = { id: "0b8a5b2e-55d9-4f43-9a3c-7d7f1f6f9e10", at: "2026-11-30T10:15:20.123Z", day: "2026-11-30", name: "Liisa Esimerkki", price: "¥1,234.50", n: 12345678901234, none: null, yes: true };
-    expect(withoutNumbers(kept)).toEqual(kept);
-    expect(withoutNumbers("Hotel Example, ref QWXZKV")).toBe("Hotel Example, ref [number]");
-    expect(withoutNumbers(["card 4111 1111 1111 1234", { to: "liisa@example.test" }])).toEqual(["card …1234", { to: "[email]" }]);
+describe("forOutsideAi: for a reader whose answer can't be put back", () => {
+  const id = (n: number) => `${n}b8a5b2e-55d9-4f43-9a3c-7d7f1f6f9e10`;
+  const person = (n: number, name: string, relation: "me" | "friend" | "other" = "friend", aliases: string[] = []) => ({ id: id(n), name, relation, aliases });
+  const people = codesFor([person(1, "Liisa Esimerkki", "friend", ["LIISA M ESIMERKKI"]), person(2, "Matti Esimerkki"), person(3, "Olli Omistaja", "me"), person(4, "Nordic Travel", "other"), person(5, "王小明")], ["Travel"]);
+  const [liisa, matti, , nordic, ming] = [1, 2, 3, 4, 5].map((n) => personCode(id(n)));
+  const out = <T>(v: T) => forOutsideAi(v, people);
+
+  it("keeps shops, dates, amounts and ids, and the end of a long number", () => {
+    const kept = { id: id(0), at: "2026-11-30T10:15:20.123Z", day: "2026-11-30", name: "Corner Foods", price: "¥1,234.50", n: 12345678901234, none: null, yes: true };
+    expect(out(kept)).toEqual(kept);
+    expect(out("Hotel Example, ref QWXZKV")).toBe("Hotel Example, ref [number]");
+    expect(out(["card 4111 1111 1111 1234", { to: "liisa@example.test" }])).toEqual(["card …1234", { to: "[email]" }]);
+  });
+
+  it("a person is one code, however they are written", () => {
+    expect(liisa).toMatch(/^Person-[A-Z]{6}$/);
+    for (const name of ["Liisa Esimerkki", "ESIMERKKI LIISA", "liisa m esimerkki", "Liisa"]) expect(out(`Dinner with ${name}!`)).toBe(`Dinner with ${liisa}!`);
+    expect(out("给王小明的红包")).toBe(`给${ming}的红包`);
+    expect(out(`To Liisa Esimerkki FI00 1111 1111 1111 11`)).toBe(`To ${liisa} …1111`);
+    expect(out(out("Liisa"))).toBe(liisa);
+    expect(out({ by_category: { "Gifts for Matti": 1 } })).toEqual({ by_category: { [`Gifts for ${matti}`]: 1 } });
+  });
+
+  it("the user, a name two people share, and one nobody knows", () => {
+    expect(out("From Olli Omistaja")).toBe("From [the user]");
+    expect(out("Esimerkki family")).toBe("[person] family");
+    expect(out("Recipient: Aino Tuntematon")).toBe("Recipient: [person]");
+  });
+
+  it("a word of a name only the bank gives doesn't hide a category", () => {
+    expect(out(["Travel", "Nordic Travel", "Nordic"])).toEqual(["Travel", nordic, nordic]);
   });
 });

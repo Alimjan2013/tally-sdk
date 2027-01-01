@@ -13,7 +13,7 @@ export const ID = z.string().regex(/^[\da-fA-F]{8}(?:-[\da-fA-F]{4}){3}-[\da-fA-
 const TAKES = new Set(["id", "payment_id", "payment_ids", "event", "receipt_id", "entry_id", "like_payment", "change_id", "proposal_id", "person", "other"]);
 const NAMES = new Set(["person", "other"]);
 
-const walk = (v: unknown, f: (s: string, key: string) => string, key = ""): unknown =>
+export const walk = (v: unknown, f: (s: string, key: string) => string, key = ""): unknown =>
   typeof v === "string" ? f(v, key) : Array.isArray(v) ? v.map((x) => walk(x, f, key)) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, f, k)])) : v;
 
 /** Every id in an answer, short. Only a text that is nothing but an id. */

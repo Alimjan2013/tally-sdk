@@ -1,4 +1,5 @@
 /** What an AI connected over MCP can change (src/server/mcp/edits.ts): who may, what it does, and taking it back whole. */
+import { personCode } from "../src/core/mask";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CLAUDE, ledgerOf, OWNER, testApp, tokenFor, type TestApp } from "./helpers/app";
 import { line } from "./helpers/rows";
@@ -299,13 +300,15 @@ describe("changing payments", () => {
 });
 
 describe("with people", () => {
+  const codeOf = async (name: string) => personCode((await now().people.list()).find((p) => p.name === name)!.id);
+  const liisa = () => codeOf("Liisa Esimerkki");
   it("a split changes what they owe and what it cost you; splitting again and undoing brings the first split back", async () => {
     const start = await books();
     const first = await make("split_payments", { payment_ids: [id("Big Lunch")], with: [{ person: "liisa esimerkki", parts: 1 }], my_parts: 1, why });
-    expect(first.changed.balances).toEqual([{ name: "Liisa Esimerkki", was: 0, now: 45 }]);
+    expect(first.changed.balances).toEqual([{ name: await liisa(), was: 0, now: 45 }]);
     const before = await books();
     const second = await make("split_payments", { payment_ids: [id("Big Lunch")], with: [{ person: "Liisa Esimerkki", parts: 60 }, { person: "Kaveri", parts: 10 }], my_parts: 20, new_people: true, why });
-    expect(second.changed.balances).toEqual(expect.arrayContaining([{ name: "Liisa Esimerkki", was: 45, now: 60 }, { name: "Kaveri", was: 0, now: 10 }]));
+    expect(second.changed.balances).toEqual(expect.arrayContaining([{ name: await liisa(), was: 45, now: 60 }, { name: await codeOf("Kaveri"), was: 0, now: 10 }]));
     // The later split took the first one's place, so that one can't go first.
     expect((await ask("undo", { change_id: first.change_id })).error).toMatch(/changed again since/);
     await ask("undo", { change_id: second.change_id });
@@ -317,7 +320,7 @@ describe("with people", () => {
   it("filing can't be undone from under a split made since", async () => {
     const r = await make("change_payments", { changes: [{ payment_ids: [id("Taxi")], kind: "Spend", category: "Other", share: 0.8 }], why });
     await make("split_payments", { payment_ids: [id("Taxi")], with: [{ person: "Liisa Esimerkki", parts: 1 }], my_parts: 1, why });
-    expect((await ask("undo", { change_id: r.change_id })).error).toMatch(/split with Liisa/);
+    expect((await ask("undo", { change_id: r.change_id })).error).toContain(`split with ${await liisa()}`);
   });
 
   it("writes down, takes off, joins and renames, each undone to the letter", async () => {
@@ -336,7 +339,7 @@ describe("with people", () => {
     const entry = (await ask("people", { person: "Liisa" })).entries[0];
     await make("settle_person", { person: "Liisa Esimerkki", do: "remove_entry", entry_id: entry.id, why });
     expect((await now().places.list()).people.find((p) => p.who === "Liisa Esimerkki")?.amount ?? 0).toBe(0);
-    expect((await make("settle_person", { person: "Liis", do: "rename", name: "X", why })).error).toMatch(/Do you mean Liisa Esimerkki/);
+    expect((await make("settle_person", { person: "Liis", do: "rename", name: "X", why })).error).toContain(`Do you mean ${await liisa()}?`);
   });
 
   it("answers what a payment with a person was", async () => {

@@ -2,6 +2,7 @@
 import type { LedgerStore } from "../src/sqlite/ledger";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ISSUER, OWNER, testApp, tokenFor, type TestApp } from "./helpers/app";
+import { personCode } from "../src/core/mask";
 import { line } from "./helpers/rows";
 
 let app: TestApp;
@@ -180,10 +181,11 @@ describe("what it answers", () => {
   it("a person's balance is the sum of the entries it lists", async () => {
     const p = await store.people.create({ name: "Robin", relation: "friend", aliases: [] });
     await store.debts.split(ids.get("Corner Foods")!, { people: [{ personId: p.id, weight: 1 }], myWeight: 1 } as any);
-    expect((await ask("people")).people.find((x: any) => x.name === "Robin").latest).toEqual([expect.objectContaining({ name: "Corner Foods" })]);
+    const code = personCode(p.id);
+    expect((await ask("people")).people.find((x: any) => x.name === code).latest).toEqual([expect.objectContaining({ name: "Corner Foods" })]);
     const all = await ask("people");
     const one = await ask("people", { person: "robin" });
-    expect(all.people).toContainEqual(expect.objectContaining({ name: "Robin", balance: one.balance }));
+    expect(all.people).toContainEqual(expect.objectContaining({ name: code, balance: one.balance }));
     expect(one.balance).toBeGreaterThan(0);
     expect(one.entries.reduce((s: number, e: any) => s + e.amount, 0)).toBeCloseTo(one.balance, 2);
     expect((await ask("people", { person: "nobody" })).error).toMatch(/Nobody/);
@@ -201,11 +203,61 @@ describe("what it answers", () => {
     expect(accounts.find((a: any) => a.name === "Everyday")).toMatchObject({ last_payment: "2026-11-21", bank_sync: null });
   });
 
-  it("keeps names and leaves out numbers, emails and phones", async () => {
+  it("leaves out numbers, emails and phones, and has a code for a name", async () => {
+    const p = await store.people.create({ name: "Liisa Esimerkki", relation: "friend" });
     const { payments } = await ask("find_payments", { text: "liisa", to: "2026-12-01" });
-    expect(payments[0].name).toBe("To Liisa Esimerkki …1111");
+    expect(payments[0].name).toBe(`To ${personCode(p.id)} …1111`);
     expect(payments[0].notes).toBe("call [phone], [email]");
     expect(payments[0]).toMatchObject({ id: ids.get(`To Liisa Esimerkki ${IBAN}`)!.slice(0, 8), date: "2026-11-21", amount: -55.5 });
+  });
+});
+
+describe("people are codes", () => {
+  const WHO = "Veikko Salanimi";
+  let code: string;
+  beforeEach(async () => {
+    app.settings.PERSON_PAGE = "https://tally.test/people/";
+    app.settings.PAYMENT_PAGE = "https://tally.test/transactions?row=";
+    const p = await store.people.create({ name: WHO, relation: "friend", aliases: ["SALANIMI VEIKKO"] });
+    code = personCode(p.id);
+    await store.import([
+      line("p1", "2026-11-22", -25, { name: "To SALANIMI VEIKKO", bankType: "TRANSFER", notes: "for Veikko's cake" }),
+      line("p2", "2026-11-23", -14, { name: "Transfer to Tuula Uusi", bankType: "TRANSFER", kind: "Move", category: "Transfers", to: "person" }),
+    ]);
+    await store.trips.create({ name: "Cabin with Veikko", start: "2026-11-01", end: "2026-11-03" } as any);
+    await store.accounts.save({ name: "Veikko pot", ledger: true, balance: true });
+    await store.debts.split(ids.get("Corner Foods")!, { people: [{ personId: p.id, weight: 1 }], myWeight: 1 } as any);
+  });
+
+  it("no tool lets a name out, whoever tally or only the bank knows", async () => {
+    const all = [];
+    for (const [name, args] of [["month_overview", { month: "2026-11", compare_to: "2026-10" }], ["people", {}], ["people", { person: WHO }], ["to_do", {}], ["accounts", {}], ["net_worth", { from: "2026-11-01" }], ["subscriptions", {}], ["setup", { rules: true }], ["find_payments", {}], ["history", { month: "2026-11", since: "2026-01-01" }], ["history", { payment_id: ids.get("Corner Foods") }], ["split_payments", { payment_ids: [ids.get("Shoe Shop")], with: [{ person: WHO, parts: 1 }], my_parts: 1, why: "Veikko said so" }]] as const) all.push(await ask(name, args));
+    const text = JSON.stringify(all);
+    expect(text).not.toMatch(/veikko|salanimi|tuula|uusi/i);
+    expect(text).toContain(`Cabin with ${code}`);
+  });
+
+  it("says where the user can see who it is", async () => {
+    const r = await ask("people", { person: code });
+    expect(r).toMatchObject({ name: code, who_is_who: { [code]: `https://tally.test/people/${code}` }, see_a_payment: "https://tally.test/transactions?row=<its id>" });
+    expect(await ask("find_payments", { text: "corner" })).not.toHaveProperty("who_is_who");
+  });
+
+  it("a tool takes the code: to search, to split, in a text and as an account's name", async () => {
+    expect((await ask("find_payments", { text: code, to: "2026-12-01" })).payments.map((p: any) => p.amount)).toEqual([-25]);
+    expect((await ask("find_payments", { account: `${code} pot` })).error).toBeUndefined();
+    const why = `lunch with ${code}`;
+    const { proposal_id } = await ask("split_payments", { payment_ids: [ids.get("Shoe Shop")], with: [{ person: code, parts: 1 }], my_parts: 1, why });
+    await ask("save_change", { proposal_id });
+    expect((await store.debts.list()).filter((d) => d.txnId === ids.get("Shoe Shop"))).toHaveLength(1);
+    const noted = await ask("change_payments", { changes: [{ payment_ids: [ids.get("Shoe Shop")], add_note: `a gift for ${code}` }], why });
+    await ask("save_change", { proposal_id: noted.proposal_id });
+    expect((await store.rows.get(ids.get("Shoe Shop")!))!.notes).toContain(`a gift for ${WHO}`);
+    expect((await ask("check_balance", { account: `${code} pot`, balance: 5, why })).account).toBe(`${code} pot`);
+    const twin = await store.people.create({ name: "Veke", relation: "friend" });
+    await store.people.merge(twin.id, (await store.people.list()).find((p) => p.name === WHO)!.id);
+    for (const c of [code, personCode(twin.id)]) expect((await ask("people", { person: c })).entries.length).toBeGreaterThan(0);
+    expect((await ask("people", { person: "Person-BBBBBB" })).error).toBe("Nobody has the code Person-BBBBBB.");
   });
 });
 

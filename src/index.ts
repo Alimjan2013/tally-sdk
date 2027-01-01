@@ -16,6 +16,7 @@ export {
   bankText, categoryParts, isExchange, isExpense, isPayback, isSaving, isTransfer, merchantKey, myAmount, paidToPerson, sameMerchantKey,
   type CategoryPart, type CategoryTags, type MonthReport, type Report, type Txn,
 } from "./core/report";
+export { personCode } from "./core/mask";
 export { namedOn } from "./core/names";
 export { rowNameFor } from "./core/row-name";
 export { createTally, type Tally, type TallyOptions, type Telling } from "./core/tally";
