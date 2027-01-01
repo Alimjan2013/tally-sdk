@@ -13,17 +13,15 @@ import { DEMO } from "./platform";
 
 interface Time {
   hour: number;
-  /** Only on this day of the month. */
-  day?: number;
 }
 
 /** The next of these times after a moment. Each ledger has a minute of its own, so not all of them call the banks at once. */
 export function nextOf(times: Time[], id: string, after: Date): Date {
   const minute = [...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 60, 7);
-  const next = times.map(({ hour, day }) => {
+  const next = times.map(({ hour }) => {
     const at = new Date(after);
     at.setUTCHours(hour, minute, 0, 0);
-    while (at <= after || (day !== undefined && at.getUTCDate() !== day)) at.setUTCDate(at.getUTCDate() + 1);
+    if (at <= after) at.setUTCDate(at.getUTCDate() + 1);
     return at.getTime();
   });
   return new Date(Math.min(...next));
@@ -33,7 +31,6 @@ interface Job {
   at: Time[];
   /** Whether this ledger has it at all. */
   has(ctx: LedgerCtx): boolean;
-  /** "unfinished": the rest is for tomorrow, whatever day `at` says. */
   run(ctx: LedgerCtx): Promise<unknown>;
 }
 
@@ -58,33 +55,26 @@ const JOBS: Record<string, Job> = {
     run: (ctx) => part(ctx, JOB.backup, () => saveBackup(ctx.files!, ctx.id, ctx.store.db, ctx.now())),
   },
   mirror: {
-    at: [{ hour: 3, day: 1 }],
+    at: [{ hour: 3 }],
     has: (ctx) => ctx.options.mirror?.ledger === ctx.id,
-    async run(ctx) {
-      let finished = true;
-      await part(ctx, JOB.mirror, async () => {
-        const r = await ctx.options.mirror!.run(ctx.store.store, { maxWrites: 700 });
-        finished = r.done;
-        return r;
-      });
-      return finished ? undefined : "unfinished";
-    },
+    // What doesn't fit in one run is for the next day.
+    run: (ctx) => part(ctx, JOB.mirror, () => ctx.options.mirror!.run(ctx.store.store, { maxWrites: 700 })),
   },
   demo: { at: [{ hour: 4 }], has: (ctx) => ctx.id === DEMO, run: (ctx) => ctx.resetDemo() },
 };
 
 const MINUTE = 60_000;
 
-/** When this ledger has something to do next. A job it has since this version, or this setting, is put on the list; one it no longer has comes off. */
+/** When this ledger has something to do next. A job it has since this version, or this setting, is put on the list, one that now runs more often comes forward, and one it no longer has comes off. */
 export async function planned(ctx: LedgerCtx): Promise<Date | null> {
   const { db } = ctx.store;
   const mine = Object.entries(JOBS).filter(([, job]) => job.has(ctx));
   const names = mine.map(([name]) => name);
   const there = new Map((await db.query<{ name: string; due_at: string }>("select name, due_at from jobs")).map((r) => [r.name, r.due_at]));
-  const missing = mine.filter(([name]) => !there.has(name)).map(([name, job]) => [name, nextOf(job.at, ctx.id, ctx.now()).toISOString()] as const);
-  if (missing.length || there.size + missing.length > names.length)
+  const missing = mine.map(([name, job]) => [name, nextOf(job.at, ctx.id, ctx.now()).toISOString()] as const).filter(([name, at]) => !(there.get(name)! <= at));
+  if (missing.length || [...there.keys()].some((name) => !names.includes(name)))
     await db.batch([
-      ...missing.map((m) => ({ text: "insert into jobs (name, due_at) values (?, ?) on conflict (name) do nothing", params: [...m] })),
+      ...missing.map((m) => ({ text: "insert into jobs (name, due_at) values (?, ?) on conflict (name) do update set due_at = excluded.due_at where excluded.due_at < jobs.due_at", params: [...m] })),
       { text: `delete from jobs where name not in (${marks(names)})`, params: names },
     ]);
   const due = [...[...there].filter(([name]) => names.includes(name)).map(([, at]) => at), ...missing.map(([, at]) => at)].sort();
@@ -99,13 +89,8 @@ export async function runDue(ctx: LedgerCtx): Promise<void> {
     const job = JOBS[name]!;
     // Written down first: when this is cut off halfway, it is tried again a while later, not at once and for ever.
     const [{ tries }] = await db.query<{ tries: number }>("update jobs set due_at = ?, tries = tries + 1 where name = ? returning tries", [new Date(ctx.now().getTime() + 30 * MINUTE).toISOString(), name]);
-    let times = job.at;
-    const ran = (r: unknown) => {
-      if (r === "unfinished") times = times.map(({ hour }) => ({ hour }));
-      return null;
-    };
-    const error = tries > 3 ? "It was cut off three times." : await job.run(ctx).then(ran, (e) => (console.error("job", name, ctx.id, e), (e as Error).message));
-    await done(db, name, nextOf(times, ctx.id, ctx.now()), error, ctx.now());
+    const error = tries > 3 ? "It was cut off three times." : await job.run(ctx).then(() => null, (e) => (console.error("job", name, ctx.id, e), (e as Error).message));
+    await done(db, name, nextOf(job.at, ctx.id, ctx.now()), error, ctx.now());
   }
 }
 
