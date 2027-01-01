@@ -6,7 +6,7 @@ What you owe a bank is a balance now, and nobody is asked about a card at the en
 
 | Gone or changed | Now |
 |---|---|
-| `card` on a question of `places.list()` (`GET /api/places`) | no such questions. Show `summary.unknown` and let people give the number with `balances.owe` (`POST /api/balances/owed`) |
+| `card` on a question of `places.list()` (`GET /api/places`) | no such questions. Show `summary.unknown` and let people give the number with `balances.owe` (`POST /api/balances/owed`, taken back with `/owed/undo`) |
 | the answer `unseen` for a repayment | still read: the repayment is a move, as if you had answered `mine`. Use `missed` of `balances.owe` for what no bill showed |
 | `AccountKind` was `cash`, `savings`, `invested` | also `owed`: a bank you owe, below 0. Leave it out where you list money people have |
 | `summary.missing` | also names banks you owe and accounts fed by files that have no number yet; `summary.unknown` says which is which |

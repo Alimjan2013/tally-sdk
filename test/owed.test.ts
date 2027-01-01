@@ -165,9 +165,13 @@ describe("an account that files feed", () => {
   });
 
   it("sent before its check and arrived after it is still there", async () => {
-    const { put, balance } = await fed();
+    const x = await fed();
+    const { put, balance } = x;
     await put("Wallet", "2026-10-30", "Robin Example", -200);
     await put("Pot", "2026-11-01", "Robin Example", 200);
     expect(await balance("Pot")).toBe(200);
+    // Files leave gaps: an old number or one below zero is no alarm.
+    const { snaps, rows, summary } = await x.tally.balances.summary();
+    expect(checkBalances(snaps, rows, "2027-06-01", await x.tally.accounts.list(), summary.rates).filter((a) => a.subject === "Pot")).toEqual([]);
   });
 });

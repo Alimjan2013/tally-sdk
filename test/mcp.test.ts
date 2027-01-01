@@ -220,6 +220,11 @@ it("what is owed to a bank is told apart, and a bank nobody gave a number for is
   const r = await ask("accounts");
   expect(r.not_in_worth_yet).toEqual([{ name: "建设银行", currency: "EUR", owed_to_a_bank: true }]);
   expect(r.accounts.find((a: any) => a.name === "浦发银行")).toMatchObject({ balance: -300, owed_to_a_bank: true });
+  const again = (await post("/balances/owed", { banks: [{ bank: "浦发银行", owed: 320, missed: { name: "Interest", category: "Fees" } }], date: "2026-12-10" })).body;
+  expect((await store.rows.get(again.saved[0].missed))?.amountHome).toBe(-20);
+  expect((await post("/balances/owed/undo", { saved: [{ snapshot: again.saved[0].snapshot, missed: ids.get("Shoe Shop") }] })).status).toBe(400);
+  expect((await post("/balances/owed/undo", again)).body).toEqual({ removed: 1 });
+  expect([await store.rows.get(again.saved[0].missed), (await ask("accounts")).accounts.find((a: any) => a.name === "浦发银行").balance]).toEqual([null, -300]);
   const id = (await store.rows.list())[0]!.id;
   const { body } = await post("/balances/paid-to", { ids: [id], bank: "浦发银行" });
   expect((await app.request(`https://tally.test/api/places/${body.batch}`, { method: "DELETE", headers: { authorization: "Bearer t" } })).status).toBe(200);

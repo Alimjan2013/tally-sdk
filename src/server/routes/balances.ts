@@ -47,10 +47,24 @@ route(balancesRoutes, "post", "/balances/owed", { body: readOwed }, async (c, { 
   return { saved };
 });
 
+/** POST /api/balances/owed/undo  body: { saved } as the save answered: takes those numbers back, and what they booked as spent. */
+route(balancesRoutes, "post", "/balances/owed/undo", { body: readSaved }, async (c, { snapshots, missed }) => {
+  const owed = new Set((await st(c).accounts.list()).filter((a) => a.kind === "owed").map((a) => a.name));
+  for (const id of missed) if (!owed.has((await st(c).rows.get(id))?.account ?? "")) throw new HTTPException(400, { message: "that was not booked with what you owe" });
+  if (missed.length) await st(c).rows.remove(missed);
+  for (const id of snapshots) await st(c).balances.archiveSnapshot(id, true);
+  return { removed: snapshots.length };
+});
+
 /** POST /api/balances/paid-to  body: { ids, bank }: which bank these repayments paid; null: none. Undo: DELETE /api/places/:batch. */
 route(balancesRoutes, "post", "/balances/paid-to", {
   body: (b) => (Array.isArray(b?.ids) && b.ids.length && b.ids.every((x: unknown) => typeof x === "string") && (b.bank === null || typeof b.bank === "string") ? { ids: b.ids as string[], bank: b.bank as string | null } : "body must be { ids, bank }"),
 }, async (c, { ids, bank }) => st(c).balances.paidTo(ids, bank));
+
+function readSaved(b: any): { snapshots: string[]; missed: string[] } | string {
+  const ok = Array.isArray(b?.saved) && b.saved.length && b.saved.length <= 50 && b.saved.every((x: any) => typeof x?.snapshot?.id === "string" && (x.missed === null || typeof x.missed === "string"));
+  return ok ? { snapshots: b.saved.map((x: any) => x.snapshot.id), missed: b.saved.flatMap((x: any) => x.missed ?? []) } : "body must be { saved }, as the save answered";
+}
 
 interface Owed {
   banks: { bank: string; owed: number; missed?: { name: string; category: string } }[];
