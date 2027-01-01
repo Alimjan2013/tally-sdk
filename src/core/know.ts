@@ -57,6 +57,27 @@ export interface RuleItem {
   when: string;
   then: string;
   why: string;
+  /** Row and unpaired rules: the rule itself, to say in your own words or language. */
+  rule?: Pick<Rule, "when" | "then">;
+  /** Category and savings rules: the patterns it looks for, one by one, and the category or account they mean. */
+  words?: string[];
+  into?: string;
+}
+
+/** A pattern's alternatives ("kiosk|corner (shop|store)" is two): only a | outside brackets parts them. */
+export function patternWords(pattern: string): string[] {
+  const out = [""];
+  let depth = 0;
+  for (const [part] of pattern.matchAll(/\\.|\[(?:\\.|[^\]\\])*\]|[^]/g)) {
+    if (part === "|" && !depth) {
+      out.push("");
+      continue;
+    }
+    if (part === "(") depth++;
+    if (part === ")") depth--;
+    out[out.length - 1] += part;
+  }
+  return out.filter(Boolean);
 }
 
 const LISTS: RuleList[] = ["row", "unpaired", "category", "savings"];
@@ -101,6 +122,7 @@ export function ruleItems(things: Thing[]): RuleItem[] {
       const d = t.data;
       const [when, then] =
         d.list === "category" ? [`text matches /${d.pattern}/`, `category ${d.category}`] : d.list === "savings" ? [`text matches /${d.pattern}/`, `savings account ${d.account}`] : [describeWhen(d.when ?? {}), describeThen(d.then ?? {})];
-      return { id: t.id, list: d.list, order: d.order ?? 0, on: !t.archived, when, then, why: d.why ?? "" };
+      const parts = d.list === "category" || d.list === "savings" ? { words: patternWords(d.pattern), into: d.category ?? d.account } : { rule: { when: d.when ?? {}, then: d.then } };
+      return { id: t.id, list: d.list, order: d.order ?? 0, on: !t.archived, when, then, why: d.why ?? "", ...parts };
     });
 }

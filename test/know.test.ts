@@ -117,6 +117,34 @@ describe("Settings › Rules", () => {
   });
 });
 
+describe("the words of a category rule", () => {
+  const tellWords = async (pattern: string) => {
+    const tally = createTally({ store: memoryStore(), today: () => "2026-11-30" });
+    await tally.tell({ accounts: [{ name: "Main" }], categoryRules: [{ pattern, category: "Groceries" }], rules: [{ id: "shop", when: {}, then: { kind: "Spend", category: "@merchant", review: "noCategory" } }] });
+    return tally;
+  };
+
+  it("come one by one, with what the rule means, and a row rule comes with its parts", async () => {
+    const tally = await tellWords("kiosk|corner (shop|store)|[a|b]x\\|y");
+    const [row, words] = await tally.rules.items();
+    expect(row).toMatchObject({ rule: { when: {}, then: { kind: "Spend", category: "@merchant" } } });
+    expect(words).toMatchObject({ into: "Groceries", words: ["kiosk", "corner (shop|store)", "[a|b]x\\|y"] });
+  });
+
+  it("can be taken out and put back: new lines follow, and one that would match everything is refused", async () => {
+    const tally = await tellWords("kiosk|greengrocer");
+    const id = (await tally.rules.items()).find((r) => r.words)!.id;
+    const of = async (name: string) => classify(raw(name, -5), await tally.know());
+    await tally.rules.setItem(id, { words: ["greengrocer"] });
+    expect(await of("Kiosk")).toMatchObject({ category: null, needsReview: true });
+    expect(await of("Greengrocer")).toMatchObject({ category: "Groceries", needsReview: false });
+    await tally.rules.setItem(id, { words: ["kiosk", "greengrocer"] });
+    expect(await of("Kiosk")).toMatchObject({ category: "Groceries" });
+    for (const words of [[], [" "], ["a|b"], ["x*"], ["(a"]]) await expect(tally.rules.setItem(id, { words }), words.join()).rejects.toThrow();
+    await expect(tally.rules.setItem((await tally.rules.items()).find((r) => !r.words)!.id, { words: ["a"] })).rejects.toThrow("Only a category");
+  });
+});
+
 describe("telling tally your rules again", () => {
   it("replaces your list, and leaves the rules and answers of an account a bill brought", async () => {
     const tally = createTally({ store: memoryStore(), today: () => "2026-11-30" });

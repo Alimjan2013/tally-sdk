@@ -37,14 +37,19 @@ route(rulesRoutes, "post", "/rules/decline", {
 /** GET /api/rule-items -> every rule, in its list's order, with what it does in words. */
 rulesRoutes.get("/rule-items", async (c) => c.json(await view(st(c), "rule-items")));
 
-function validateRuleItem(b: any): { on?: boolean; move?: "up" | "down" } | string {
-  const out: { on?: boolean; move?: "up" | "down" } = {};
+function validateRuleItem(b: any): { on?: boolean; move?: "up" | "down"; words?: string[] } | string {
+  const out: { on?: boolean; move?: "up" | "down"; words?: string[] } = {};
   if ("on" in (b ?? {})) { if (typeof b.on !== "boolean") return "on must be true or false"; out.on = b.on; }
   if ("move" in (b ?? {})) { if (b.move !== "up" && b.move !== "down") return "move must be up or down"; out.move = b.move; }
-  return Object.keys(out).length ? out : "say on or move";
+  if ("words" in (b ?? {})) {
+    if (!Array.isArray(b.words) || b.words.length > 500 || b.words.some((w: unknown) => typeof w !== "string" || w.length > 200)) return "words must be a list of texts";
+    if ("move" in b) return "say words or move, not both";
+    out.words = b.words;
+  }
+  return Object.keys(out).length ? out : "say on, move or words";
 }
 
-/** PATCH /api/rule-items/:id {on?, move?} -> turns a rule on or off, or moves it one place in its list. New lines are decided by the new order. */
+/** PATCH /api/rule-items/:id {on?, move?, words?} -> turns a rule on or off, moves it one place in its list, or gives a category or savings rule other words. New lines are decided by the new order. */
 route(rulesRoutes, "patch", "/rule-items/:id", { body: validateRuleItem }, async (c, set, id) => {
   const rule = await st(c).rules.setItem(id, set);
   return rule ? { rule } : c.json({ error: "no such rule" }, 404);

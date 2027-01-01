@@ -1,6 +1,7 @@
 /** What you told tally: categories, merchant rules, rule things. */
 import { merchantRulesOf, type MerchantRule } from "../merchant-rules";
-import { knowFrom, ruleItems, type RuleItem } from "../know";
+import { knowFrom, patternWords, ruleItems, type RuleItem } from "../know";
+import { checkPattern } from "../rule-engine";
 import type { CategoryAnswer } from "../report";
 import { PLACE } from "../places/read";
 import type { Judgment } from "../project";
@@ -109,12 +110,27 @@ export function settingsOps(io: Ledger) {
     async listRuleItems() {
       return ruleItems((await io.load()).things);
     },
-    /** Turns a rule on or off, or moves it one place up or down in its list. Null when there is no such rule. */
-    async setRuleItem(id: string, set: { on?: boolean; move?: "up" | "down" }): Promise<RuleItem | null> {
+    /**
+     * Turns a rule on or off, moves it one place up or down in its list, or gives a category or savings rule other
+     * words (each a pattern). Null when there is no such rule.
+     */
+    async setRuleItem(id: string, set: { on?: boolean; move?: "up" | "down"; words?: string[] }): Promise<RuleItem | null> {
       const items = ruleItems((await io.load()).things);
       const cur = items.find((r) => r.id === id);
       if (!cur) return null;
       const stmts: Change[] = [];
+      if (set.words) {
+        if (!cur.words) throw new Error("Only a category or savings rule has words.");
+        const words = [...new Set(set.words.map((w) => w.trim()).filter(Boolean))];
+        // An empty pattern would match every line.
+        if (!words.length) throw new Error("A rule needs at least one word: turn it off instead.");
+        for (const w of words) {
+          checkPattern(w, `Rule for ${cur.into}`);
+          if (patternWords(w).length !== 1 || new RegExp(w, "i").test("")) throw new Error(`"${w}" is not one word to look for.`);
+        }
+        const data = (await io.load()).things.find((t) => t.id === id)!.data;
+        stmts.push(thingUpdate(id, { data: { ...data, pattern: words.join("|") } }));
+      }
       if (set.on !== undefined) stmts.push(thingUpdate(id, { archived: !set.on }));
       if (set.move) {
         // Renumber the list 0..n in its shown order, with this rule swapped with its neighbour.
