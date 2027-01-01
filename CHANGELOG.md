@@ -1,5 +1,11 @@
 # @is-ali/tally-sdk
 
+## 2.5.0
+
+### Minor Changes
+
+- `rules.moveWord` gives one word of a category rule another category. ([#110](https://github.com/Alimjan2013/tally-sdk/pull/110))
+
 ## 2.4.0
 
 ### Minor Changes
