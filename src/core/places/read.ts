@@ -12,6 +12,7 @@ import { daysBetween, halfEven, toCents } from "../util";
 import { bankNotesOf, type Loaded } from "../view";
 import { cancelled } from "./came-back";
 import { creditLines, unseen } from "./credit";
+import { isPaybackByTransfer, roundsOf, type Round } from "./returned";
 import { partsTotal, type Line, type Part } from "./places";
 
 /** What you said about a line with a person (the judged field "place"). */
@@ -53,7 +54,20 @@ export function answerOn(l: Pick<Loaded, "current">, id: string): Said | null {
   return said?.value && !(kind?.by === "you" && kind.created > said.created) ? (said.value as Said) : null;
 }
 
-export function readLines(l: Loaded): Line[] {
+const read = new WeakMap<Loaded, { lines: Line[]; rounds: Round[] }>();
+
+export const readLines = (l: Loaded): Line[] => readAll(l).lines;
+
+/** The lines, and the cases of money that went and came back that they were read with. */
+export function readAll(l: Loaded): { lines: Line[]; rounds: Round[] } {
+  const known = read.get(l);
+  if (known) return known;
+  const now = readNow(l);
+  read.set(l, now);
+  return now;
+}
+
+function readNow(l: Loaded): { lines: Line[]; rounds: Round[] } {
   const know = knowFrom(l.things);
   const notesOf = bankNotesOf(l);
   const facts = new Map(l.core.facts.map((f) => [f.id, f]));
@@ -169,8 +183,53 @@ export function readLines(l: Loaded): Line[] {
     const evenWith = answer && "even" in answer && nameOf.get(answer.personId);
     return { id: t.id, date: t.date, cents, ...(answer ? { answered: true as const } : {}), ...(extra ? { unseen: { cents: extra, lender: hidden.get(t.id)!.lender } } : {}), ...(evenWith ? { who: evenWith } : person ? { who: whoOf(t) } : {}), paid: { cents: toCents(t.origAmount ?? t.amountHome!), currency: t.origCurrency ?? know.currency }, parts };
   });
+  const rounds = roundsOf(l, whoOf);
+  cameRound(l, lines, rounds);
   settle(lines);
-  return lines;
+  return { lines, rounds };
+}
+
+/** Puts money that went and came back where it was all along: yours after a mistake, with them while it was lent. */
+function cameRound(l: Loaded, lines: Line[], rounds: Round[]) {
+  const by = new Map(lines.map((x) => [x.id, x]));
+  const set = (t: Txn | undefined, place: Part["place"], why: Part["why"], state: Line["returned"]) => {
+    const x = t && by.get(t.id);
+    if (x) Object.assign(x, { parts: [{ cents: x.cents, place, why }], returned: state });
+  };
+  for (const r of rounds) {
+    if (!r.was && !r.held) continue;
+    const state = r.was ? "settled" : "asked";
+    if (r.joint) {
+      if (r.was === "payback") continue;
+      set(r.back, { in: "mine" }, "came-back", state);
+      if (r.side && l.current("fact", r.side.id, "kind")?.by !== "you") set(r.side, { in: "mine" }, "came-back", state);
+      continue;
+    }
+    const first = by.get(r.first.id);
+    const back = by.get(r.back.id);
+    if (!first || !back) continue;
+    first.who ??= r.who;
+    back.who ??= r.who;
+    if (r.was === "payback") {
+      // It takes off what the first one cost (or earned), in the month it came back.
+      const was = first.parts.find((p) => p.place.in === "outside")?.place;
+      if (was) set(r.back, was, "said", state);
+    } else if (r.was === "mistake") {
+      const kept = first.cents + back.cents;
+      const rest = first.parts.find((p) => p.place.in === "outside")?.place ?? { in: "with" as const, who: r.who };
+      set(r.back, { in: "mine" }, "came-back", state);
+      // Only some of it came back: the rest is what it was filed as.
+      set(r.first, { in: "mine" }, "came-back", state);
+      if (kept && r.first.origCurrency === r.back.origCurrency && Math.abs(first.paid.cents) !== Math.abs(back.paid.cents)) first.parts = [{ cents: -back.cents, place: { in: "mine" }, why: "came-back" }, { cents: kept, place: rest, why: "said" }];
+    } else {
+      const why = r.was ? "said" : undefined;
+      set(r.first, { in: "with", who: r.who }, why, state);
+      set(r.back, { in: "with", who: r.who }, why, state);
+    }
+  }
+  // You called the joint side a move: the side on your own account is one too.
+  const moved = new Set(l.rows.filter((t) => t.about === "settlement" && isTransfer(t) && l.current("fact", t.id, "kind")?.by === "you").map((t) => l.current("fact", t.id, "transfer")?.value).filter(Boolean));
+  for (const t of l.rows) if (moved.has(t.id) && isPaybackByTransfer(l, t)) set(t, { in: "mine" }, "came-back", "settled");
 }
 
 /** Marks what came back, person by person. */

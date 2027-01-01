@@ -123,6 +123,70 @@ describe("a shared cost you paid yourself", () => {
   });
 });
 
+describe("money into the joint account and back", () => {
+  const back = (day: string, amount: number): Line[] => [["Joint", day, "To Matti Meikalainen", -amount], ["Main", day, `From ${US}`, amount]];
+  const later = (lines: Line[]): ImportRow[] => lines.map(([account, date, name, amount], i) => ({ importId: `later-${i}`, account, date: `2026-11-${date}`, name, amount, currency: "EUR", fee: 0, bankType: "", notes: "" }));
+  const asked = async (h: Awaited<ReturnType<typeof household>>) => (await h.tally.places.list()).returned;
+
+  it("the same day was a mistake: no cost on either side, and nothing to answer", async () => {
+    const h = await household(["Main", "04", "Groceries", -12], ...iPutIn("05", 1200), ...back("05", 1200));
+    expect([await h.spent(), await asked(h)]).toEqual([12, []]);
+    for (const name of ["To Matti Meikalainen", `From ${US}`]) expect(await h.row(name)).toMatchObject({ kind: "Move", needsReview: false });
+    const partner = await household(["Joint", "05", "From Liisa Laine", 300], ["Joint", "05", "To Liisa Laine", -300]);
+    expect([await partner.spent(), await asked(partner)]).toEqual([0, []]);
+  });
+
+  it("some days later it is asked, and counts as nothing until then", async () => {
+    const h = await household(...iPutIn("05", 1200), ...back("08", 1200));
+    const [q, ...more] = await asked(h);
+    expect(q).toMatchObject({ who: "Matti", joint: true, first: { amount: 1200, date: "2026-11-05" }, back: { amount: -1200, date: "2026-11-08" }, likely: "mistake" });
+    expect([await h.spent(), more, (await h.row("To Matti Meikalainen")).needsReview]).toEqual([0, [], false]);
+    await expect(h.tally.places.returned(q!.id, "loan")).rejects.toThrow("joint account");
+    // A payback of something tally can't see: half of it is yours, and all of it came back.
+    const { batch } = await h.tally.places.returned(q!.id, "payback");
+    expect([await h.spent(), await asked(h)]).toEqual([-600, []]);
+    await h.tally.places.undo(batch);
+    expect([await h.spent(), (await asked(h)).length]).toEqual([0, 1]);
+    await h.tally.places.returned(q!.id, "mistake");
+    await h.tally.run();
+    expect([await h.spent(), await asked(h)]).toEqual([0, []]);
+  });
+
+  it("is asked when only some of it came back, or in parts", async () => {
+    const h = await household(...iPutIn("05", 1200), ...back("05", 1000), ...back("05", 200));
+    expect([await h.spent(), (await asked(h)).map((q) => q.back.amount)]).toEqual([0, [-1000, -200]]);
+  });
+
+  it("is a payback as before when you had paid a purchase of that amount, both of you put it in, or the top-up came after", async () => {
+    const bought = await household(["Main", "04", "Groceries", -100], ...iPutIn("05", 100), ...back("05", 100));
+    expect([await bought.spent(), await asked(bought)]).toEqual([50, []]);
+    const both = await household(...iPutIn("05", 50), ["Joint", "05", "From Liisa Laine", 50], ...back("06", 50));
+    expect([await asked(both), (await both.row("To Matti Meikalainen")).needsReview]).toEqual([[], true]);
+    const before = await household(...back("05", 100), ...iPutIn("06", 100));
+    expect(await asked(before)).toEqual([]);
+  });
+
+  it("is put right when the money in arrives in a later sync", async () => {
+    const h = await household(...back("05", 1200));
+    expect((await h.row(`From ${US}`)).kind).toBe("Spend");
+    await h.tally.import(later(iPutIn("05", 1200)));
+    await h.tally.run();
+    expect([await h.spent(), (await h.row(`From ${US}`)).kind]).toEqual([0, "Move"]);
+  });
+
+  it("what you said a side is stays after the next run, and your own side follows a joint one you called a move", async () => {
+    const h = await household(...back("05", 300));
+    await h.tally.rows.update((await h.row("To Matti Meikalainen")).id, { kind: "Move" });
+    expect(await h.spent()).toBe(0);
+    await h.tally.run();
+    expect([await h.spent(), (await h.row(`From ${US}`)).kind]).toEqual([0, "Move"]);
+    const own = await household(...back("05", 300));
+    await own.tally.rows.update((await own.row(`From ${US}`)).id, { kind: "Move" });
+    await own.tally.run();
+    expect((await own.row(`From ${US}`)).kind).toBe("Move");
+  });
+});
+
 describe("money back into the joint account", () => {
   it("from a shop it paid is a refund, whole or in part", async () => {
     const { spent, row } = await household(["Joint", "05", "Chair shop", -60], ["Joint", "06", "Chair shop", 60], ["Joint", "07", "Lamp shop", -40], ["Joint", "09", "Lamp shop", 10]);

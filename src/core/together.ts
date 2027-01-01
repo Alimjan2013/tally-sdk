@@ -14,6 +14,7 @@ import { buildReport, myAmount, type Txn } from "./report";
 import { priceChanged, recurringOf } from "./ops/decisions";
 import { LATER, placesOf } from "./ops/places";
 import { answerOn } from "./places/read";
+import { RETURNED } from "./places/returned";
 import { applyTo, type Change, type Store } from "./store";
 import { keepsDebts } from "./undo";
 import { fromCents, toCents } from "./util";
@@ -189,7 +190,7 @@ type Shown = Pick<Txn, "name" | "kind" | "category" | "share" | "notes"> & { to:
 
 /** Something tally asks, and what it was told. `null`: not answered. */
 export interface Answered {
-  about: "subscription" | "new_price" | "receipt" | "joint_payment" | "money_with_person";
+  about: "subscription" | "new_price" | "receipt" | "joint_payment" | "money_with_person" | "money_came_back";
   /** Of the subscription, the receipt or the payment. */
   id: string;
   name: string;
@@ -234,6 +235,7 @@ function answersIn(l: Loaded) {
   const people = new Map(l.things.map((t) => [t.id, t.name]));
   for (const r of countedRows(l)) {
     add({ about: "joint_payment", ...factOf(r) }, whoseOf(l, r.id));
+    add({ about: "money_came_back", ...factOf(r) }, l.current("fact", r.id, RETURNED)?.value?.was ?? null);
     const a = answerOn(l, r.id);
     // Called even: the balance says it.
     if (a && "even" in a) continue;

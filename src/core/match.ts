@@ -26,6 +26,8 @@ export interface MatchRow {
   orig?: { amount: number; currency: string; fee: number };
   /** Joint account paying back a shared purchase: an expense, but its other side is an own-account inflow. */
   settlement?: boolean;
+  /** You said what this row is: matching links it and leaves the rest as it is. */
+  said?: boolean;
   /** Filed to savings by this step because no other side was there; it can still pair when that side arrives. */
   filed?: boolean;
   /** Without another side it stays a plain move, not filed and not asked: that side can still arrive, or you said that's what it is. */
@@ -106,7 +108,7 @@ export function matchTransfers(rows: MatchRow[], know?: Pick<Know, "unpaired" | 
     used.add(o.id);
     used.add(i.id);
     pairs.push([o.id, i.id]);
-    if (o.settlement && isTransfer(i)) paybacks.push(i.id);
+    if (o.settlement && !i.said && isTransfer(i)) paybacks.push(i.id);
   }
 
   // No other side found: your "unpaired" rules say where unimported own money went.
@@ -157,7 +159,7 @@ export function planMatch(rows: MatchCandidate[], know?: Know) {
     if (r.settlement)
       for (const to of r.linkedTo) {
         const other = rows.find((x) => x.id === to);
-        if (other && isTransfer(other) && !paybacks.includes(other.id)) paybacks.push(other.id);
+        if (other && !other.said && isTransfer(other) && !paybacks.includes(other.id)) paybacks.push(other.id);
       }
   const name = (id: string) => {
     const r = rows.find((x) => x.id === id)!;
@@ -287,6 +289,7 @@ export function transfersStep(l: Loaded, ctx: StepContext & { from: string }) {
       name: t.bankName ?? t.name,
       ...(t.origAmount != null && t.origCurrency && t.origCurrency !== know.currency ? { orig: { amount: t.origAmount, currency: t.origCurrency, fee: feeOf.get(t.id) ?? 0 } } : {}),
       settlement: t.about === "settlement",
+      said: l.current("fact", t.id, "kind")?.by === "you",
       linked: pairedTo.has(t.id) || paired.has(t.id),
       linkedTo: pairedTo.has(t.id) ? [pairedTo.get(t.id)!] : [],
       // What was answered once stays answered: a longer look back, as after a first import, doesn't ask it again.
