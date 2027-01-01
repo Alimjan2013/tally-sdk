@@ -24,6 +24,43 @@ export function lineKey(importId: string): string {
 }
 
 /**
+ * China Merchants Bank prints the account's number in full on one statement and hides most of it on the next, so the
+ * ids of one account's lines (cmb|<number>|<date>|<currency>|<cents>|<balance after it>, parsers/cmb.ts) can differ in
+ * the number alone. Which of `ids` are the same line as one of `known` under another number: id -> known id.
+ *
+ * You may have two accounts there, and a line of each can look the same. So two numbers are one account only when more
+ * lines are the same, to the balance after each, than are missing on one side though they fall inside the other's days.
+ * A statement can stop in the middle of a day, so its first and last day prove nothing.
+ */
+export function otherNumber(ids: string[], known: string[]): Map<string, string> {
+  const read = (list: string[]) => {
+    const numbers = new Map<string, Map<string, string>>();
+    for (const id of list.filter((id) => id.startsWith("cmb|"))) {
+      const [, number, ...line] = id.split("|");
+      numbers.set(number!, (numbers.get(number!) ?? new Map<string, string>()).set(line.join("|"), id));
+    }
+    return numbers;
+  };
+  const dayOf = (line: string) => line.slice(0, 10);
+  /** How many of `a`'s lines should be among `b`'s, by their day, and aren't. */
+  const missing = (a: string[], b: Map<string, string>) => {
+    const days = [...b.keys()].map(dayOf).sort();
+    return a.filter((line) => !b.has(line) && dayOf(line) > days[0]! && dayOf(line) < days.at(-1)!).length;
+  };
+  const [mine, theirs] = [read(ids), read(known)];
+  const out = new Map<string, string>();
+  for (const [number, lines] of mine)
+    for (const [other, then] of theirs) {
+      if (other === number) continue;
+      const same = [...lines.keys()].filter((line) => then.has(line));
+      // A line known under its own number came with another statement: it says nothing about this one.
+      const fresh = [...lines.keys()].filter((line) => !theirs.get(number)?.has(line));
+      if (same.length > missing(fresh, then) + missing([...then.keys()], lines)) for (const line of same) out.set(lines.get(line)!, then.get(line)!);
+    }
+  return out;
+}
+
+/**
  * Drops bank rows that are already in tally from a CSV or screenshot import: the same Wise reference,
  * or the same account, amount and currency within 3 days (a statement may show the purchase day, the bank API the
  * booking day). Each statement row stands in for one bank row, the closest in date.
