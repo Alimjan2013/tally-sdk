@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { expectedAt, makeSnapshot, validateCalibrate } from "../../core/balances";
+import { expectedAt, makeSnapshot, validateCalibrate, type Snapshot } from "../../core/balances";
 import { addDays, isDay } from "../../core/util";
 import { st, type AppType } from "../context";
 import { route } from "../route";
@@ -38,12 +38,18 @@ route(balancesRoutes, "delete", "/balances/:id", {}, async (c, _, id) => ({ snap
 route(balancesRoutes, "post", "/balances/:id/restore", {}, async (c, _, id) => ({ snapshot: await st(c).balances.archiveSnapshot(id, false), removed: false }));
 
 /**
- * POST /api/balances/owed  body: { banks: [{ bank, owed, missed?: { name, category } }], date? }
- * What you still owe each bank in all, as a number above 0. `missed` books what you owe beyond what tally expected as spent.
+ * POST /api/balances/owed  body: { banks: [{ bank, owed, missed?: { name, category } }], held?: [{ account, balance }], date? }
+ * What you still owe each bank in all, as a number above 0, and what accounts hold that had no balance yet (`summary.unknown`). `missed` books what you owe beyond what tally expected as spent.
  */
-route(balancesRoutes, "post", "/balances/owed", { body: readOwed }, async (c, { banks, date }) => {
-  const saved = [];
+route(balancesRoutes, "post", "/balances/owed", { body: readOwed }, async (c, { banks, held, date }) => {
+  // All of it is looked at before anything is written.
+  const kinds = new Map((await st(c).accounts.list()).map((a) => [a.name, a.kind]));
+  const wrong = banks.find((b) => (kinds.get(b.bank) ?? "owed") !== "owed")?.bank;
+  if (wrong) throw new HTTPException(400, { message: `"${wrong}" is an account of yours, not a bank you owe.` });
+  if (held.some((h) => (kinds.get(h.account) ?? "owed") === "owed")) throw new HTTPException(400, { message: "unknown balance account" });
+  const saved: { snapshot: Snapshot; missed: string | null }[] = [];
   for (const b of banks) saved.push(await st(c).balances.owe({ ...b, date }));
+  for (const h of held) saved.push({ snapshot: await st(c).balances.addSnapshot({ ...h, date }), missed: null });
   return { saved };
 });
 
@@ -62,18 +68,23 @@ route(balancesRoutes, "post", "/balances/paid-to", {
 }, async (c, { ids, bank }) => st(c).balances.paidTo(ids, bank));
 
 function readSaved(b: any): { snapshots: string[]; missed: string[] } | string {
-  const ok = Array.isArray(b?.saved) && b.saved.length && b.saved.length <= 50 && b.saved.every((x: any) => typeof x?.snapshot?.id === "string" && (x.missed === null || typeof x.missed === "string"));
+  const ok = Array.isArray(b?.saved) && b.saved.length && b.saved.length <= 100 && b.saved.every((x: any) => typeof x?.snapshot?.id === "string" && (x.missed === null || typeof x.missed === "string"));
   return ok ? { snapshots: b.saved.map((x: any) => x.snapshot.id), missed: b.saved.flatMap((x: any) => x.missed ?? []) } : "body must be { saved }, as the save answered";
 }
 
 interface Owed {
   banks: { bank: string; owed: number; missed?: { name: string; category: string } }[];
+  held: { account: string; balance: number }[];
   date?: string;
 }
 function readOwed(b: any): Owed | string {
   const text = (s: unknown) => typeof s === "string" && !!s.trim() && s.length <= 100;
-  const ok = (x: any) => text(x?.bank) && typeof x.owed === "number" && Number.isFinite(x.owed) && Math.abs(x.owed) <= 1e9 && (x.missed === undefined || (text(x.missed?.name) && text(x.missed?.category)));
-  if (!Array.isArray(b?.banks) || !b.banks.length || b.banks.length > 50 || !b.banks.every(ok)) return "banks must be a list of { bank, owed }, owed a number";
+  const sum = (n: unknown) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= 1e9;
+  const ok = (x: any) => text(x?.bank) && sum(x.owed) && (x.missed === undefined || (text(x.missed?.name) && text(x.missed?.category)));
+  const held = b?.held ?? [];
+  if (!Array.isArray(b?.banks) || b.banks.length > 50 || !b.banks.every(ok)) return "banks must be a list of { bank, owed }, owed a number";
+  if (!Array.isArray(held) || held.length > 50 || !held.every((x: any) => text(x?.account) && sum(x.balance))) return "held must be a list of { account, balance }, balance a number";
+  if (!b.banks.length && !held.length) return "banks must be a list of { bank, owed }, owed a number";
   if (b.date !== undefined && !isDay(b.date)) return "date must be a day that exists, as YYYY-MM-DD";
-  return { banks: b.banks.map((x: any) => ({ bank: x.bank.trim(), owed: x.owed, ...(x.missed ? { missed: { name: x.missed.name.trim(), category: x.missed.category } } : {}) })), ...(b.date ? { date: b.date } : {}) };
+  return { banks: b.banks.map((x: any) => ({ bank: x.bank.trim(), owed: x.owed, ...(x.missed ? { missed: { name: x.missed.name.trim(), category: x.missed.category } } : {}) })), held: held.map((x: any) => ({ account: x.account, balance: x.balance })), ...(b.date ? { date: b.date } : {}) };
 }
