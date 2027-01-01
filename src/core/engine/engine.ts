@@ -50,8 +50,6 @@ export function decisionsRequest(model: string, rows: Asked[], categories: strin
           r.receipt ? `Its receipt says: ${r.receipt} (this decides over the shop's name)` : "",
           r.item ? `What was bought, in the shop's words: ${r.item}` : "",
           `Amount: ${r.amountHome} in the person's home currency${paidIn(r)}`,
-          `Account: ${r.account}`,
-          `Date: ${r.date}`,
           h ? `Earlier rows from this merchant were filed as ${h.category ?? h.kind} (${h.count})` : "",
           "Which category is this payment?",
         ]
@@ -141,8 +139,6 @@ export async function askModel(ai: AskerOptions, rows: Asked[], categories: stri
       item: r.item ?? null,
       amountHome: r.amountHome,
       paid: r.origAmount != null && r.origCurrency ? `${r.origAmount} ${r.origCurrency}` : null,
-      account: r.account,
-      date: r.date,
       earlier: history.get(r.id) ? `${history.get(r.id)!.count} earlier rows from here were ${history.get(r.id)!.kind} / ${history.get(r.id)!.category ?? "-"}` : null,
     })),
   };

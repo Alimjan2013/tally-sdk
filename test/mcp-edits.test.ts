@@ -42,7 +42,6 @@ const books = async () => ({
   months: (await now().report()).months,
   people: (await now().places.list()).people.map((p) => [p.who, p.amount]),
   rules: (await now().rules.list()).map((r) => [r.merchant, r.kind, r.category]),
-  habits: await now().habits.list(),
   waiting: (await now().receipts.waiting()).length,
   categories: await now().categories.list(),
 });
@@ -351,19 +350,24 @@ describe("with people", () => {
 });
 
 describe("remembering", () => {
-  it("a rule and a habit: kept, given to the next AI, and undone", async () => {
+  it("a rule for a shop: kept, given to the next AI, and undone", async () => {
     const before = await books();
-    const r = await make("remember", { shop_rules: [{ like_payment: id("Corner Foods"), kind: "Spend", category: "Groceries" }], add_habits: ["Trip costs go in Travel"], why });
-    const setup = await ask("setup");
-    expect(setup.habits).toEqual(["Trip costs go in Travel"]);
-    expect(setup.rules_by_shop).toContainEqual({ shop: "corner foods", kind: "Spend", category: "Groceries" });
-    await make("remember", { add_habits: ["Rent is on the 1st"], why });
+    const r = await make("remember", { shop_rules: [{ like_payment: id("Corner Foods"), kind: "Spend", category: "Groceries" }], why });
+    expect((await ask("setup", { rules: true })).rules_by_shop).toContainEqual({ shop: "corner foods", kind: "Spend", category: "Groceries" });
+    await make("remember", { shop_rules: [{ shop: "Domainshop", kind: "Spend", category: "Other" }], why });
     await ask("undo", { change_id: r.change_id });
     // The one added later stays.
-    expect(await now().habits.list()).toEqual(["Rent is on the 1st"]);
-    expect((await now().rules.list()).length).toBe(before.rules.length);
-    expect((await api("PUT", "/ai/habits", { habits: ["Rent is on the 1st"] })).status).toBe(200);
-    expect(await now().habits.list()).toEqual(["Rent is on the 1st"]);
+    expect((await now().rules.list()).map((x) => x.merchant)).toEqual(["domainshop"]);
+    expect(before.rules).toEqual([]);
+  });
+  it("files a shop that glues an order number to its name", async () => {
+    await make("remember", { shop_rules: [{ shop: "Domainshop", kind: "Spend", category: "Other" }], why });
+    await now().import([line("dom", "2026-11-27", -14, { name: "DOMAINSHOP#4711", kind: undefined as any, category: undefined as any, needsReview: undefined as any })]);
+    await now().run({ steps: ["value", "rules"] });
+    expect((await now().rows.list()).find((x) => x.amountHome === -14)).toMatchObject({ kind: "Spend", category: "Other", needsReview: false });
+  });
+  it("wants a payment or a name, not both or neither", async () => {
+    expect((await make("remember", { shop_rules: [{ kind: "Spend", category: "Other" }], why })).error).toMatch(/one of the two/);
   });
 });
 

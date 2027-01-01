@@ -7,7 +7,7 @@ import { privateNames } from "../everyone";
 import type { Change } from "../store";
 import { judgeFields, type Loaded } from "../view";
 import { setRow } from "../row-change";
-import { bankText, isExpense, merchantKey, paidToPerson, sameMerchantKey, type Txn } from "../report";
+import { bankText, categoryTags, isExpense, merchantKey, paidToPerson, sameMerchantKey, type Txn } from "../report";
 import type { Document } from "../project";
 import type { Kind } from "../types";
 import type { StepContext } from "./context";
@@ -150,8 +150,11 @@ export async function modelStep(l: Loaded, ctx: Pick<StepContext, "id" | "today"
   if (toModel.length && ctx.ask) {
     const categories = [...new Set(past.filter((r) => isExpense(r) && r.category).map((r) => r.category!))].sort();
     const examples: Record<string, string[]> = {};
+    // Shops only: who you send money to says something about you, and nothing about what a shop sells.
+    const apart = new Set(categoryTags(l.things).apart);
+    const transfers = new Set(l.core.facts.filter((f) => /transfer/i.test(String(f.data.bankType ?? ""))).map((f) => f.id));
     for (const r of past)
-      if (isExpense(r) && r.category) {
+      if (isExpense(r) && r.category && isShopQuestion(r) && !paidToPerson(bankText(r)) && !transfers.has(r.id) && !apart.has(r.category)) {
         const k = merchantKey(bankText(r));
         const list = (examples[r.category] ??= []);
         if (k && !list.includes(k) && list.length < 6) list.push(k);

@@ -1,5 +1,18 @@
 # Upgrading
 
+# From 2.x to 3.0
+
+There is one set of rules. Habits in free text, which only connected AIs read while tally filed by its rules, are gone.
+
+| Gone or changed | Now |
+|---|---|
+| `tally.habits`, `PUT /api/ai/habits`, `habits` in `GET /api/ai` | make a rule for each shop a habit is about: `rules.save` |
+| `add_habits` and `remove_habits` of the MCP tool `remember`, `habits` in `setup` | `shop_rules`, which also takes a `shop` by name when it has no payment yet |
+| `setup` of the MCP server gave the shop rules and the notes of events; `all_rules` | rules only with `rules: true`, no event notes: tally has filed by them already |
+| `merchantKey("Domainshop#4711")` was empty | `domainshop`, so a shop that glues an order number to its name can have a rule |
+
+Saved habits stay in the store, unread. Turn them into rules before you upgrade, or read them with 2.x.
+
 # From 1.x to 2.0
 
 What you owe a bank is a balance now, and nobody is asked about a card at the end of a month.

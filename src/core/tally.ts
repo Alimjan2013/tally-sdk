@@ -311,9 +311,6 @@ export function createTally(o: TallyOptions) {
     /** What you told tally: people, rules, accounts, home currency, time zone. */
     know: settings.know,
 
-    /** How you want your books kept, in your own words, for an AI that helps you: "trip costs go in Travel". */
-    habits: { list: settings.habits, save: settings.saveHabits },
-
     /** The date it is where you live (`tell({ timeZone })`). */
     today: async () => (await ctx()).today,
 

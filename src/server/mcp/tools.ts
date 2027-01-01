@@ -442,21 +442,20 @@ export const READ_TOOLS: Tool[] = [
 
   tool({
     name: "setup",
-    title: "How the user keeps their books",
-    description: "The user's accounts, categories, rules by shop, habits in their own words, events (trips, or payments that belong together), home currency and time zone. Read it before you suggest a category or file a payment: their rules and habits are how they want it done.",
-    input: { all_rules: z.literal(true).optional().describe("Also the general rules tally files new bank lines by (long). Only when the user asks how their rules work.") },
-    async run(store, { all_rules }) {
-      const [settings, categories, { rules }, items, { trips }, know, habits, { accounts }] = await Promise.all([view(store, "settings"), store.categories.list(), view(store, "rules"), all_rules ? view(store, "rule-items") : null, view(store, "trips"), store.know(), store.habits.list(), view(store, "accounts")]);
+    title: "The names to use",
+    description: "The names and ids an answer or a search needs: accounts, categories, events (trips, or payments that belong together), home currency and time zone. tally has filed the payments by the user's rules already, so their rules are not in here: ask for them (rules) only when the user wants to know or change how something is filed.",
+    input: { rules: z.literal(true).optional().describe("Also every rule tally files new bank lines by (long): by shop, and the general ones.") },
+    async run(store, { rules }) {
+      const [settings, categories, shops, items, { trips }, know, { accounts }] = await Promise.all([view(store, "settings"), store.categories.list(), rules ? view(store, "rules") : null, rules ? view(store, "rule-items") : null, view(store, "trips"), store.know(), view(store, "accounts")]);
       return {
         today: await store.today(),
         ...settings,
-        ...(habits.length ? { habits } : {}),
         accounts: accounts.map((a) => ({ name: a.name, currency: a.currency, ...(a.joint ? { joint: true } : {}) })),
         categories,
         categories_kept_apart: know.tags?.apart ?? [],
-        rules_by_shop: rules.map((r) => ({ shop: r.merchant, kind: r.kind, category: r.category, ...(r.to ? { to: r.to } : {}), ...(r.share != null ? { share: r.share } : {}) })),
+        ...(shops ? { rules_by_shop: shops.rules.map((r) => ({ shop: r.merchant, kind: r.kind, category: r.category, ...(r.to ? { to: r.to } : {}), ...(r.share != null ? { share: r.share } : {}) })) } : {}),
         ...(items ? { other_rules: items.rules.filter((r) => r.on).map((r) => ({ when: r.when, then: r.then })) } : {}),
-        events: trips.map(({ id, name, start, end, notes }) => ({ id, name, start, end, ...(notes ? { notes } : {}) })),
+        events: trips.map(({ id, name, start, end }) => ({ id, name, start, end })),
       };
     },
   }),

@@ -109,6 +109,7 @@ describe("findRecurring", () => {
   it("normalises merchant names", () => {
     expect(merchantKey("SPOTIFY P2A9C1")).toBe(merchantKey("Spotify P77"));
     expect(merchantKey("Helen Oy")).toBe("helen");
+    expect(merchantKey("DOMAINSHOP#4711")).toBe("domainshop");
   });
 
   it("treats a payment processor prefix and a shorter name as the same shop", () => {
