@@ -224,6 +224,8 @@ describe("people are codes", () => {
       line("p1", "2026-11-22", -25, { name: "To SALANIMI VEIKKO", bankType: "TRANSFER", notes: "for Veikko's cake" }),
       line("p2", "2026-11-23", -14, { name: "Transfer to Tuula Uusi", bankType: "TRANSFER", kind: "Move", category: "Transfers", to: "person" }),
     ]);
+    await store.people.create({ name: "Kaveri", relation: "friend", aliases: ["zz"] });
+    await store.import([line("p3", "2026-11-24", -5, { name: "zz(欧阳娜娜)", bankType: "转账", kind: "Move", category: "Transfers", to: "person" })]);
     await store.trips.create({ name: "Cabin with Veikko", start: "2026-11-01", end: "2026-11-03" } as any);
     await store.accounts.save({ name: "Veikko pot", ledger: true, balance: true });
     await store.debts.split(ids.get("Corner Foods")!, { people: [{ personId: p.id, weight: 1 }], myWeight: 1 } as any);
@@ -233,7 +235,7 @@ describe("people are codes", () => {
     const all = [];
     for (const [name, args] of [["month_overview", { month: "2026-11", compare_to: "2026-10" }], ["people", {}], ["people", { person: WHO }], ["to_do", {}], ["accounts", {}], ["net_worth", { from: "2026-11-01" }], ["subscriptions", {}], ["setup", { rules: true }], ["find_payments", {}], ["history", { month: "2026-11", since: "2026-01-01" }], ["history", { payment_id: ids.get("Corner Foods") }], ["split_payments", { payment_ids: [ids.get("Shoe Shop")], with: [{ person: WHO, parts: 1 }], my_parts: 1, why: "Veikko said so" }]] as const) all.push(await ask(name, args));
     const text = JSON.stringify(all);
-    expect(text).not.toMatch(/veikko|salanimi|tuula|uusi/i);
+    expect(text).not.toMatch(/veikko|salanimi|tuula|uusi|欧阳/i);
     expect(text).toContain(`Cabin with ${code}`);
   });
 

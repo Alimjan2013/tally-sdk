@@ -154,6 +154,7 @@ describe("forOutsideAi: for a reader whose answer can't be put back", () => {
   const person = (n: number, name: string, relation: "me" | "friend" | "other" = "friend", aliases: string[] = []) => ({ id: id(n), name, relation, aliases });
   const people = codesFor([person(1, "Liisa Esimerkki", "friend", ["LIISA M ESIMERKKI"]), person(2, "Matti Esimerkki"), person(3, "Olli Omistaja", "me"), person(4, "Nordic Travel", "other"), person(5, "王小明")], ["Travel"]);
   const [liisa, matti, , nordic, ming] = [1, 2, 3, 4, 5].map((n) => personCode(id(n)));
+  const matti0 = personCode(id(1));
   const out = <T>(v: T) => forOutsideAi(v, people);
 
   it("keeps shops, dates, amounts and ids, and the end of a long number", () => {
@@ -170,6 +171,15 @@ describe("forOutsideAi: for a reader whose answer can't be put back", () => {
     expect(out(`To Liisa Esimerkki FI00 1111 1111 1111 11`)).toBe(`To ${liisa} …1111`);
     expect(out(out("Liisa"))).toBe(liisa);
     expect(out({ by_category: { "Gifts for Matti": 1 } })).toEqual({ by_category: { [`Gifts for ${matti}`]: 1 } });
+  });
+
+  it("however a bank spells it, and what it prints around it", () => {
+    const c = codesFor([person(1, "Matti", "friend", ["MATTI MAEKINEN"]), person(2, "Jörg Özil"), person(6, "Maya", "friend", ["Clean App", "李小明 DS."]), person(3, "Olli", "me", ["OLLI OMISTAJA"])], [], (n) => !/app/i.test(n));
+    const o = (s: string) => forOutsideAi(s, c);
+    for (const name of ["Matti Mäkinen", "MAKINEN", "Matti Juhani Mäkinen", "Matti M", "Matti M."]) expect(o(`To ${name} · rent`)).toBe(`To ${matti0} · rent`);
+    expect(o("JOERG OEZIL")).toBe(personCode(id(2)));
+    expect(o("App Store, 李小明")).toBe(`App Store, ${personCode(id(6))}`);
+    expect(o("发给Niki (nn) · 跨境-来自Ollimar OMISTAJA · 来自招商银行")).toBe("发给[person] · 跨境-来自[the user] · 来自招商银行");
   });
 
   it("the user, a name two people share, and one nobody knows", () => {

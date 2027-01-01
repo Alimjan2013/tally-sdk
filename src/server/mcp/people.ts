@@ -4,6 +4,7 @@
  */
 import { notAPerson } from "../../core/everyone";
 import { codesFor, forOutsideAi, PERSON_CODE, personCode, type Codes } from "../../core/mask";
+import { bankText } from "../../core/report";
 import type { LedgerStore } from "../../sqlite/ledger";
 import { view } from "../reads";
 import { shortIds, walk, WrongId } from "./ids";
@@ -23,9 +24,14 @@ export interface Pages {
 /** A company is no secret, and a shop by that name has to stay readable. */
 const everyone = async (store: LedgerStore) => (await store.people.list()).filter((p) => p.relation !== "other" || !notAPerson(p.name));
 
+/** WeChat prints a nickname with the real name behind it, "li(李小明)": a name of theirs nobody told tally. */
+const BEHIND = /^(.*?)[(（]([^)）]*\p{Script=Han}[^)）]*)[)）]/u;
+
 async function codes(store: LedgerStore): Promise<Codes> {
-  const [people, categories, { accounts }] = await Promise.all([everyone(store), store.categories.list(), view(store, "accounts")]);
-  return codesFor(people, [...categories, ...accounts.map((a) => a.name)]);
+  const [people, categories, { accounts }, places, rows] = await Promise.all([everyone(store), store.categories.list(), view(store, "accounts"), store.places.list(), store.rows.list()]);
+  const printed = new Map(rows.map((r) => [r.id, bankText(r)]));
+  const also = new Map(places.people.map((p) => [p.personId, [...new Set(p.entries.flatMap((e) => BEHIND.exec(printed.get(e.id) ?? "") ?? []))].filter((n) => /\p{Script=Han}/u.test(n))]));
+  return codesFor(people.map((p) => ({ ...p, aliases: [...p.aliases, ...(also.get(p.id) ?? [])] })), [...categories, ...accounts.map((a) => a.name)], (name) => !notAPerson(name));
 }
 
 /** More people than this and the AI makes the rest of the addresses itself, the same way. */
