@@ -1,5 +1,11 @@
 # @is-ali/tally-sdk
 
+## 1.3.2
+
+### Patch Changes
+
+- A receipt partly paid with points, a gift card or cash finds its payment: that part is a line of its own. ([#97](https://github.com/Alimjan2013/tally-sdk/pull/97))
+
 ## 1.3.1
 
 ### Patch Changes
