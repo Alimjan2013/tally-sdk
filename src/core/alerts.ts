@@ -8,7 +8,8 @@
  *   - bank_rows_off:    a connected bank account whose lines tally doesn't import (say where they go, or "Seen it")
  *   - money_unseen:     money converted into a currency that tally has no lines in on that account afterwards
  *   - bills_missing:    last month's bills aren't all in, for an account whose lines come only from files
- * The last three catch missing lines before a total is wrong: tally can't see what it isn't given.
+ *   - total_jumped:     a sync changed what a month came to by a lot, other than by adding new payments (jumps.ts)
+ * The three before it catch missing lines before a total is wrong: tally can't see what it isn't given.
  * The daily check (cron) opens what it finds and resolves what is gone. "Seen it" dismisses an
  * alert for good; the same problem (same kind, subject and ref) doesn't come back.
  */
@@ -17,9 +18,10 @@ import { DAY, r2, addDays, daysBetween } from "./util";
 import { cashNames, type AccountDef } from "./accounts";
 import { toBalanceAccounts, movements, type BalanceKey, type BalanceRow, type Snapshot } from "./balances";
 import { CONVERSION } from "./fx";
+import type { JumpDetail, Total } from "./jumps";
 import type { Fact } from "./project";
 
-export const ALERT_KINDS = ["balance_gap", "balance_negative", "balance_stale", "bank_expiring", "job_failed", "bank_rows_off", "money_unseen", "bills_missing"] as const;
+export const ALERT_KINDS = ["balance_gap", "balance_negative", "balance_stale", "bank_expiring", "job_failed", "bank_rows_off", "money_unseen", "bills_missing", "total_jumped"] as const;
 export type AlertKind = (typeof ALERT_KINDS)[number];
 
 /** Names of the scheduled jobs, as their alerts show them. */
@@ -234,6 +236,8 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 /** "2026-11-27" -> "27 Nov" */
 const day = (d: unknown) => (typeof d === "string" && /^\d{4}-\d{2}-\d{2}/.test(d) ? `${Number(d.slice(8, 10))} ${MONTHS[Number(d.slice(5, 7)) - 1]}` : String(d));
 
+const TOTAL: Record<Total, string> = { spent: "spending", income: "income", saved: "savings" };
+
 /** Title and one line for the app. */
 export function describe(a: Found): { title: string; text: string } {
   const d: any = a.detail;
@@ -270,6 +274,16 @@ export function describe(a: Found): { title: string; text: string } {
         title: `${a.subject}: bring in ${MONTHS[Number(d.month.slice(5)) - 1]}'s bills`,
         text: `Until they are in, ${MONTHS[Number(d.month.slice(5)) - 1]} looks cheaper than it was. Still missing: ${(d.bills as MissingBill[]).filter((b) => b.after).map((b) => `${b.label} (after ${day(b.after)})`).join("; ")}. Nothing paid that way? Press Seen it.`,
       };
+    case "total_jumped": {
+      const { month, currency, jumps } = d as JumpDetail;
+      const of = (total: Total) => `${MONTHS[Number(month.slice(5)) - 1]} ${month.slice(0, 4)}'s ${TOTAL[total]}`;
+      const counts = (n: number | null, none: string) => (n === null ? none : signed(n, currency));
+      const [first] = jumps;
+      return {
+        title: `${of(first!.total)} went from ${signed(first!.was, currency)} to ${signed(first!.now, currency)}`,
+        text: `A sync changed how these count: ${jumps.map((j) => `${j === first ? "" : `${of(j.total)} (${signed(j.was, currency)} to ${signed(j.now, currency)}): `}${j.rows.map((r) => `${r.name}, ${day(r.date)} (${counts(r.was, "new")} → ${counts(r.now, "gone")})`).join("; ")}${j.more ? `; and ${j.more} more` : ""}`).join(". ")}. If that is right, press Seen it.`,
+      };
+    }
     case "job_failed":
       return {
         title: d.expired ? `${a.subject.replace(/^Bank sync · /, "")} needs a new consent` : `${a.subject} failed`,

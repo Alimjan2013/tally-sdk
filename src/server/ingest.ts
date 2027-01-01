@@ -1,16 +1,18 @@
 /** Getting bank rows into tally: one path for CSV statements and for bank sync. */
-import { checkBalances, checkBankAccounts, checkBills, checkConnections, checkConversions } from "../core/alerts";
+import { checkBalances, checkBankAccounts, checkBills, checkConnections, checkConversions, JOB } from "../core/alerts";
 import { aiKey } from "../core/ai";
 import type { StatementBalance } from "../core/balances";
 import { ebClient } from "../core/bank/enable-banking";
 import { homeCurrency } from "../core/currency";
 import { aiAsker } from "../core/engine/engine";
+import { findJumps, jumpAlerts, jumpSettled } from "../core/jumps";
 import { runPipeline, type StepName } from "../core/pipeline";
+import type { Core } from "../core/project";
 import type { RawRow } from "../core/types";
 import { dayOf } from "../core/util";
 import { getSource } from "../sources";
 import { useAiCall, type AiUse } from "../sqlite/ai-calls";
-import { listAlerts, recordSteps, saveFound } from "../sqlite/alerts";
+import { listAlerts, recordJob, recordSteps, resolveAlerts, saveFound } from "../sqlite/alerts";
 import { listConnections } from "../sqlite/bank";
 import { ingest } from "./bank-rows";
 import { syncBanks } from "./bank-sync";
@@ -65,6 +67,28 @@ export async function syncNow(ctx: LedgerCtx) {
   });
 }
 
+/**
+ * After a sync: which months it changed by a lot since `before`, and by which payments (core/jumps.ts). Says so in the Inbox,
+ * and closes an earlier notice whose payments have been dealt with. Without `before` it only does that.
+ */
+export async function jumpsNow(ctx: LedgerCtx, before?: Core) {
+  const { db, store } = ctx.store;
+  const core = await store.load();
+  const settled = (await listAlerts(db)).filter((a) => a.kind === "total_jumped" && jumpSettled(core, a));
+  if (settled.length) await resolveAlerts(db, settled.map((a) => a.id));
+  return before ? await saveFound(db, ["total_jumped"], jumpAlerts(findJumps(before, core), new Date().toISOString()), []) : { found: 0 };
+}
+
+/** Runs what may decide about your payments by itself, and then looks at what it did to the months, also when it stopped halfway. */
+export async function watched<T>(ctx: LedgerCtx, run: () => Promise<T>): Promise<T> {
+  const before = await ctx.store.store.load();
+  try {
+    return await run();
+  } finally {
+    await recordJob(ctx.store.db, JOB.check, () => jumpsNow(ctx, before)).catch((e) => console.error("totals not checked", ctx.id, e));
+  }
+}
+
 /** Looks again at which of last month's bills are missing: once a day, and right after an import, so the notice goes when they are in. */
 export async function billsNow(ctx: LedgerCtx, now = new Date()) {
   const store = ctx.store;
@@ -76,9 +100,10 @@ export async function billsNow(ctx: LedgerCtx, now = new Date()) {
 /**
  * The daily check (after the morning bank sync): balances against the bank and the rows since,
  * accounts with no balance for weeks, bank connections that failed or are about to end.
+ * With `before`, the books from before a sync: also which months it changed by a lot.
  * What it finds shows at the top of the Inbox until it is fixed or you've seen it.
  */
-export async function checksNow(ctx: LedgerCtx, now = new Date()) {
+export async function checksNow(ctx: LedgerCtx, now = new Date(), before?: Core) {
   const { store } = ctx;
   const { db } = store;
   const today = dayOf(now, (await store.know()).timeZone);
@@ -97,5 +122,6 @@ export async function checksNow(ctx: LedgerCtx, now = new Date()) {
   const bankSubjects = [...new Set([...conns.map((c) => `Bank sync · ${c.bank}`)])];
   await saveFound(db, ["job_failed"], banks.filter((f) => f.kind === "job_failed"), bankSubjects);
   const bills = await billsNow(ctx, now);
-  return { balances: balances.length, banks: banks.length, missing: missing.length, bills, open: (await listAlerts(db)).length };
+  const jumps = (await jumpsNow(ctx, before)).found;
+  return { balances: balances.length, banks: banks.length, missing: missing.length, bills, jumps, open: (await listAlerts(db)).length };
 }
