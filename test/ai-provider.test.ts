@@ -5,7 +5,7 @@ import { aiAsker } from "../src/core/engine/engine";
 import { readReceipt } from "../src/core/receipts";
 import { chatReply } from "./helpers/openai";
 
-const read = { kind: "receipt", summary: "Groceries", incoming: false, store: "Corner Foods", date: "2026-11-02", currency: "EUR", total: 3, reference: null, dueDate: null, items: [] };
+const read = { kind: "receipt", summary: "Groceries", incoming: false, store: "Corner Foods", date: "2026-11-02", currency: "EUR", total: 3, reference: null, dueDate: null, paidOtherwise: [], items: [] };
 
 it("asks the provider at the address it is given", async () => {
   const urls: string[] = [];

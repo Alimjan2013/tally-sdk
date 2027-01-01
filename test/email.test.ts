@@ -63,7 +63,7 @@ describe("receipt email", () => {
     let body: any;
     const f = (async (_u: string, init: RequestInit) => {
       body = JSON.parse(String(init.body));
-      const receipt = { kind: "booking", summary: "Flights Oslo–Rome", incoming: false, store: "Norwegian", date: "2026-11-20", currency: "EUR", reference: "ABC123", dueDate: null, total: 412, items: [{ item: "Flights", original: "", price: 412, discount: false, subCategory: "Travel" }] };
+      const receipt = { kind: "booking", summary: "Flights Oslo–Rome", incoming: false, store: "Norwegian", date: "2026-11-20", currency: "EUR", reference: "ABC123", dueDate: null, paidOtherwise: [], total: 412, items: [{ item: "Flights", original: "", price: 412, discount: false, subCategory: "Travel" }] };
       return Response.json({ id: "x", object: "chat.completion", created: 1, model: "m", choices: [{ index: 0, message: { role: "assistant", content: JSON.stringify(receipt) }, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } });
     }) as unknown as typeof fetch;
     const r = await readReceipt({ apiKey: "k", fetch: f }, m.doc);
@@ -89,7 +89,7 @@ describe("an email that comes in", () => {
   afterEach(() => (vi.unstubAllGlobals(), vi.restoreAllMocks()));
   const mail = (from: string, text = raw) => ({ from, to: "receipts@tally.example", raw: new TextEncoder().encode(text).buffer as ArrayBuffer });
   const answer = (receipt: object) => async () => Response.json({ id: "x", object: "chat.completion", created: 1, model: "m", choices: [{ index: 0, message: { role: "assistant", content: JSON.stringify(receipt) }, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } });
-  const booking = { kind: "booking", summary: "Flights Oslo–Rome", incoming: false, store: "Norwegian", date: "2026-11-20", currency: "EUR", reference: "ABC123", dueDate: null, total: 1631, items: [{ item: "Flights", original: "", price: 1631, discount: false, subCategory: "Travel" }] };
+  const booking = { kind: "booking", summary: "Flights Oslo–Rome", incoming: false, store: "Norwegian", date: "2026-11-20", currency: "EUR", reference: "ABC123", dueDate: null, paidOtherwise: [], total: 1631, items: [{ item: "Flights", original: "", price: 1631, discount: false, subCategory: "Travel" }] };
   const known: Record<string, string> = { "robin@example.com": OWNER, "bea@example.com": ledgerOf("bea") };
   const start = async (files = memoryFiles()) => ({ files, app: await testApp({ files, settings: { AI_API_KEY: "k" }, ledgerOfSender: async (address) => known[address] ?? null }) });
 

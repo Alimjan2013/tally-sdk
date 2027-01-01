@@ -66,6 +66,50 @@ describe("tidy", () => {
     expect(r.items[1].discount).toBe(true);
   });
 
+  describe("partly paid with something no bank shows", () => {
+    const line = (item: string, price: number) => ({ item, original: item, price, discount: false, subCategory: "Other" as const });
+    const points = { item: "Paid with points", original: "MAKSETTU PISTEILLÄ", amount: 4 };
+    const shop = { kind: "receipt" as const, summary: "", incoming: false, store: "Corner Market", date: "2026-11-21", currency: "EUR", total: 10, items: [line("Rice", 7), line("Tea", 3)] };
+    const read = (r: object) => tidy({ ...shop, ...r });
+
+    it("is a line of its own, and the total is what the card paid", () => {
+      const r = read({ paidOtherwise: [points] });
+      expect(r.total).toBe(6);
+      expect(r.items.at(-1)).toMatchObject({ item: "Paid with points", price: -4, discount: true });
+      expect(itemsSum(r.items)).toBe(6);
+      expect(r).not.toHaveProperty("paidOtherwise");
+      expect(read({ paidOtherwise: [points, { item: "Paid with a gift card", original: "LAHJAKORTTI", amount: 1.5 }] }).total).toBe(4.5);
+      expect(tidy(r)).toEqual(r);
+    });
+
+    it("comes off once, also when the model took it off or listed it itself", () => {
+      const net = read({ total: 6, paidOtherwise: [points] });
+      expect([net.total, itemsSum(net.items)]).toEqual([6, 6]);
+      const listed = read({ total: 6, items: [...shop.items, line(points.original, -4)], paidOtherwise: [points] });
+      expect([listed.total, itemsSum(listed.items), listed.items.length]).toEqual([6, 6, 3]);
+    });
+
+    it("leaves the receipt as printed when no bank paid any of it", () => {
+      const r = read({ paidOtherwise: [{ item: "Paid in cash", original: "KÄTEINEN", amount: 10 }] });
+      expect([r.total, r.items.length]).toEqual([10, 2]);
+    });
+
+    it("works the other way round for a refund", () => {
+      const r = read({ total: -10, items: [line("Returned lamp", -10)], paidOtherwise: [points] });
+      expect([r.total, itemsSum(r.items)]).toEqual([-6, -6]);
+    });
+
+    it("finds its payment after the next bank import", async () => {
+      const store = await dbStore();
+      const r = read({ paidOtherwise: [points] });
+      await store.receipts.save({ date: r.date!, ledgerRow: null, items: r.items, store: r.store, total: r.total, docKind: r.kind });
+      await store.import([bankRow("other", "2026-11-21", -10), bankRow("card", "2026-11-21", -6, { name: "Corner Market" })]);
+      await runStep(store.store, "receipts", { fetch: store.fetch });
+      const rows = await store.rows.list({ from: "2026-11-01", to: "2026-11-30" });
+      expect(rows.filter((x) => x.receiptItems).map((x) => x.amountHome)).toEqual([-6]);
+    });
+  });
+
   it("the demo receipt adds up to its total", () => {
     const r = demoReceipt("2026-11-10");
     expect(itemsSum(r.items)).toBe(r.total);

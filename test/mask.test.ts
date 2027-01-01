@@ -140,7 +140,7 @@ describe("what the AI model gets", () => {
     const f = (async (_: string, init: any) => {
       sent = init.body;
       const ref = /Booking reference: (\S+)/.exec(JSON.parse(sent).messages[1].content[0]?.text ?? JSON.parse(sent).messages[1].content)![1];
-      return chatReply(JSON.stringify({ kind: "booking", summary: `Hotel for <PERSON_1>, ref ${ref}`, incoming: false, store: "Hotel Example", date: "2026-11-02", currency: "EUR", total: 90, reference: ref, dueDate: null, items: [{ item: "Hotel", original: "Hotel", price: 90, discount: false, subCategory: "Travel" }] }));
+      return chatReply(JSON.stringify({ kind: "booking", summary: `Hotel for <PERSON_1>, ref ${ref}`, incoming: false, store: "Hotel Example", date: "2026-11-02", currency: "EUR", total: 90, reference: ref, dueDate: null, paidOtherwise: [], items: [{ item: "Hotel", original: "Hotel", price: 90, discount: false, subCategory: "Travel" }] }));
     }) as unknown as typeof fetch;
     const res = await store.autoReceipt({ apiKey: "k", fetch: f }, "Hotel Example\nHi Liisa,\nBooking reference: AB12CD\n2026-11-02\nTotal 90.00 EUR");
     expect(sent).not.toMatch(/liisa|AB12CD/i);
