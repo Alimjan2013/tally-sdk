@@ -1,5 +1,18 @@
 # @is-ali/tally-sdk
 
+## 1.3.0
+
+### Minor Changes
+
+- Giving back money someone lent you is no longer spending: it takes off what you owe them. ([#93](https://github.com/Alimjan2013/tally-sdk/pull/93))
+- A refund of a cost you split also takes off what the others owe you for it. ([#93](https://github.com/Alimjan2013/tally-sdk/pull/93))
+- A refund (20 EUR up) with no payment to that shop on the same account is asked, and counts as nothing until then. ([#93](https://github.com/Alimjan2013/tally-sdk/pull/93))
+
+### Patch Changes
+
+- A joint payback whose line on your own bank comes over a week late no longer counts twice. ([#93](https://github.com/Alimjan2013/tally-sdk/pull/93))
+- A transfer of yours is no longer paired with an equal top-up your partner made to the joint account. ([#93](https://github.com/Alimjan2013/tally-sdk/pull/93))
+
 ## 1.2.0
 
 ### Minor Changes
