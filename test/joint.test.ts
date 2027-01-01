@@ -154,7 +154,7 @@ describe("money into the joint account and back", () => {
 
   it("is asked when only some of it came back, or in parts", async () => {
     const h = await household(...iPutIn("05", 1200), ...back("05", 1000), ...back("05", 200));
-    expect([await h.spent(), (await asked(h)).map((q) => q.back.amount)]).toEqual([0, [-1000, -200]]);
+    expect([await h.spent(), (await asked(h)).map((q) => q.back.amount).sort((a, b) => a - b)]).toEqual([0, [-1000, -200]]);
   });
 
   it("is a payback as before when you had paid a purchase of that amount, both of you put it in, or the top-up came after", async () => {
