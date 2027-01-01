@@ -1,5 +1,11 @@
 # @is-ali/tally-sdk
 
+## 2.1.0
+
+### Minor Changes
+
+- `balances.saveLoans` and `summary.loans`: a loan's set payments, what is repaid, put by, and still to save each month. ([#102](https://github.com/Alimjan2013/tally-sdk/pull/102))
+
 ## 2.0.0
 
 ### Major Changes
