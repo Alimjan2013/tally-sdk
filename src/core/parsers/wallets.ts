@@ -2,9 +2,9 @@
  * Alipay and WeChat Pay bills ("用于个人对账"), as text: Alipay's CSV, and WeChat's sheet saved as CSV. Both start
  * with a page of notes; the columns are found by name, so their order and the notes can change.
  *
- * Both go into one account. A bill says of each payment which card or balance paid it, so topping up a wallet,
- * moving money to a fund or paying off a credit card is money staying in the same place: those lines ("不计收支", "/")
- * are left out, and what was bought counts once, on the day it was bought.
+ * Both go into one account. A bill says of each payment which card or balance paid it, so topping up a wallet or
+ * moving money to a fund is money staying in the same place: those lines ("不计收支", "/") are left out. Paying off a
+ * card is kept as a move (REPAYMENT): what was bought counts once, on the day it was bought, and what you owe goes down.
  *
  * A bill tally can't read whole is refused, never half read: a missing column, a line without a date or an amount,
  * or a word for in and out it doesn't know throws and says which line.
@@ -113,7 +113,7 @@ const itemOf = (what: string | undefined, bankType: string): string | undefined 
 
 /**
  * Paying off a card or the app's own credit. What was bought with it is on these bills already, on the day it was
- * bought, so this is money staying in the same place, also where the bill calls it money out. Its fees and interest are spent.
+ * bought, so this is a move, also where the bill calls it money out. Its fees and interest are spent.
  * Another shop's credit (白条, 月付) is not here: what that bought is on neither bill, so paying it back is all there is to see.
  */
 const repays = (l: Read, ...columns: string[]) => {
@@ -140,11 +140,14 @@ export function parseAlipay(text: string): RawRow[] {
       const bought = lines.find((p) => p.state !== "退款成功" && isOf(l, p));
       add(1, named(REFUND, bought?.cell["交易分类"]).join("·"), bought);
     } else if (l.way === "支出") {
-      if (repays(l, "交易分类", "交易对方", "商品说明")) continue;
-      if (!/关闭|失败|撤销|等待付款/.test(l.state)) add(-1);
+      if (!/关闭|失败|撤销|等待付款/.test(l.state)) add(-1, repays(l, "交易分类", "交易对方", "商品说明") ? REPAYMENT : type);
     } else if (l.way === "收入") {
       if (!/关闭|失败|撤销/.test(l.state)) add(1);
     } else if (/^(不计收支|其他|\/)?$/.test(l.way)) {
+      if (repays(l, "交易分类", "交易对方", "商品说明")) {
+        if (!/关闭|失败|撤销|等待付款/.test(l.state)) add(-1, REPAYMENT);
+        continue;
+      }
       // Bought and given back in full: Alipay takes the purchase out of its sums but still lists the refund.
       if (/关闭/.test(l.state) && refunds.some((r) => isOf(r, l))) add(-1);
     } else throw unknown("支付宝", l.way);
@@ -160,15 +163,15 @@ export function parseWechat(text: string): RawRow[] {
     const name = named(l.cell["交易对方"], l.cell["商品"], l.type)[0] ?? "微信";
     const notes = named(l.cell["商品"], l.cell["备注"]).filter((x) => x !== name);
     if (l.way === "支出") {
-      if (repays(l, "交易类型", "交易对方", "商品")) continue;
       // Money the other person never took comes back; not every bill lists that as a line of its own.
       if (/退还/.test(l.cell["当前状态"]!) && !lines.some((r) => isRefund(r) && r.cents === l.cents && r.at >= l.at)) continue;
-      out.push(line("微信", `wechat|${l.id}|out`, l, -1, name, notes, l.type, payer(l.cell["支付方式"]), itemOf(l.cell["商品"], l.type)));
+      out.push(line("微信", `wechat|${l.id}|out`, l, -1, name, notes, repays(l, "交易类型", "交易对方", "商品") ? REPAYMENT : l.type, payer(l.cell["支付方式"]), itemOf(l.cell["商品"], l.type)));
     } else if (l.way === "收入") {
       // A refund keeps its purchase's number, and a purchase can be refunded in parts: the moment tells them apart.
       const bought = isRefund(l) ? lines.find((p) => p.way === "支出" && p.id === l.id) : undefined;
       out.push(line("微信", isRefund(l) ? `wechat|${l.id}|in|${l.at}` : `wechat|${l.id}|in`, l, 1, name, notes, isRefund(l) ? named(REFUND, bought?.type).join("·") : l.type, payer(bought?.cell["支付方式"]) || payer(l.cell["支付方式"])));
     } else if (!/^(\/|中性交易|不计收支)?$/.test(l.way)) throw unknown("微信", l.way);
+    else if (repays(l, "交易类型", "交易对方", "商品") && !/关闭|失败|撤销|退还/.test(l.cell["当前状态"]!)) out.push(line("微信", `wechat|${l.id}|out`, l, -1, name, notes, REPAYMENT, payer(l.cell["支付方式"])));
   }
   return out;
 }

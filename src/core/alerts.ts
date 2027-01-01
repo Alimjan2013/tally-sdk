@@ -71,7 +71,8 @@ export function checkBalances(snapsIn: Snapshot[], rows: BalanceRow[], today: st
   const out: Found[] = [];
   // Accounts that hold only cash can't go below zero.
   const cash = cashNames(defs);
-  for (const a of toBalanceAccounts(defs)) {
+  // What you owe, and what files feed with gaps, is checked when you like: nothing is wrong with an old number.
+  for (const a of toBalanceAccounts(defs.filter((d) => d.kind !== "owed" && d.countsFrom === undefined))) {
     const snaps = ordered(snapsIn.filter((s) => s.account === a.key));
     const moves = rows.flatMap((r) => movements(r, defs, rates).filter((m) => m.account === a.key).map((m) => ({ ...m, date: r.date })));
     const between = (from: string, to: string) => {

@@ -1,13 +1,14 @@
 /** Accounts and balance checks. */
 import { homeCurrency } from "../currency";
-import { accountData, accountWith, rowBalanceNames, type AccountDef, type AccountInput } from "../accounts";
-import { fetchRates, makeSnapshot, oldestBase, summarize, type BalanceRow, type Snapshot, type StatementBalance } from "../balances";
+import { acc, accountData, accountWith, rowBalanceNames, type AccountDef, type AccountInput } from "../accounts";
+import { arrivals, fetchRates, makeSnapshot, oldestBase, summarize, type BalanceRow, type Snapshot, type StatementBalance } from "../balances";
 import { accountsFrom, knowFrom } from "../know";
+import { creditLines, LENDER, withLenders, type CreditLine, type LenderSaid } from "../places/credit";
 import { bankText } from "../report";
 import { namedSavings } from "../rule-engine";
 import type { Ledger } from "../view";
 import { bankNotesOf, judge, thingInsert } from "../view";
-import { UUID } from "../util";
+import { addDays, fromCents, r2, UUID } from "../util";
 
 /** What an account held at the end of a day. Only the account and the balance are needed. */
 export interface BalanceReading extends Partial<Omit<Snapshot, "id" | "created">> {
@@ -15,7 +16,7 @@ export interface BalanceReading extends Partial<Omit<Snapshot, "id" | "created">
   balance: number;
 }
 
-export function balanceOps(io: Ledger, o: { fetch?: typeof fetch; today: () => Promise<string>; unknownAccounts?: "throw" | "keep" }) {
+export function balanceOps(io: Ledger, o: { fetch?: typeof fetch; today: () => Promise<string>; unknownAccounts?: "throw" | "keep"; spend: (r: { account: string; date: string; amount: number; currency: string; name: string; category: string }) => Promise<string> }) {
   async function listSnapshots(): Promise<Snapshot[]> {
     return [...(await io.load()).snapshots].sort((a, b) => a.date.localeCompare(b.date) || a.created.localeCompare(b.created));
   }
@@ -35,18 +36,31 @@ export function balanceOps(io: Ledger, o: { fetch?: typeof fetch; today: () => P
     return (await listAccounts()).find((x) => x.name === a.name)!;
   }
 
+  /** The lines that change what you owe, each with its bank where that is known or likely. */
+  async function owing(): Promise<CreditLine[]> {
+    const l = await io.load();
+    const owed = (await listAccounts()).filter((a) => a.kind === "owed" && a.balance && l.snapshots.some((s) => s.account === a.name)).map((a) => a.name);
+    // An account that waits to be started counts nowhere.
+    const waiting = new Set(accountsFrom(l.things).filter((a) => a.countsFrom === null).map((a) => a.name));
+    return withLenders(creditLines(l, l.rows.filter((t) => !t.account || !waiting.has(t.account)), homeCurrency(l.things)), owed, l.snapshots);
+  }
+
   async function listBalanceRows(from: string): Promise<BalanceRow[]> {
     const l = await io.load();
     const names = new Set(rowBalanceNames(await listAccounts()));
     const facts = new Map(l.core.facts.map((x) => [x.id, x]));
     const bankNotes = bankNotesOf(l);
     const know = knowFrom(l.things);
-    return l.rows
-      .filter((t) => t.date > from && t.account && names.has(t.account))
+    const owes = new Map((await owing()).map((x) => [x.id, x]));
+    // What arrived just after `from` may have left just before it.
+    const rows = l.rows
+      .filter((t) => t.date > addDays(from, -7) && t.account && (names.has(t.account) || owes.has(t.id)))
       .map((t) => {
         const x = facts.get(t.id)!;
-        return { date: t.date, account: t.account!, name: t.name, amount: x.data.origAmount ?? x.amount ?? t.amountHome ?? 0, currency: t.origCurrency ?? x.currency, fee: Number(x.data.fee ?? 0), importId: x.externalId ?? "", kind: t.kind, to: t.to ?? null, bankNotes: bankNotes(t.id), amountHome: t.amountHome, home: x.currency, names: namedSavings(bankText(t), know) };
+        const o = owes.get(t.id);
+        return { date: t.date, account: t.account!, name: t.name, amount: x.data.origAmount ?? x.amount ?? t.amountHome ?? 0, currency: t.origCurrency ?? x.currency, fee: Number(x.data.fee ?? 0), importId: x.externalId ?? "", kind: t.kind, to: t.to ?? null, bankNotes: bankNotes(t.id), amountHome: t.amountHome, home: x.currency, names: namedSavings(bankText(t), know), ...(o ? { owes: { to: o.lender, amount: fromCents(o.cents), moved: o.moved } } : {}) };
       }) as BalanceRow[];
+    return arrivals(rows, accountsFrom(l.things)).filter((r) => r.date > from);
   }
 
   /** Today's rates, for money moved into an account in another currency. */
@@ -61,6 +75,49 @@ export function balanceOps(io: Ledger, o: { fetch?: typeof fetch; today: () => P
     return (await io.load()).snapshots.find((x) => x.id === id)!;
   }
 
+  /**
+   * What an account really holds (read off the bank's app): from that day on its rows move the balance. What tally
+   * expected and the gap to it are worked out unless given. An account whose balance wasn't followed is from now on.
+   */
+  async function addSnapshot(r: BalanceReading): Promise<Snapshot> {
+    const date = r.date ?? (await o.today());
+    if (!Number.isFinite(r.balance)) throw new Error("balance must be a number.");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("date must be YYYY-MM-DD.");
+    const defs = await listAccounts();
+    const def = defs.find((a) => a.name === r.account);
+    if (!def && o.unknownAccounts !== "keep") throw new Error(`Unknown account "${r.account}": tell tally about it first (tell({ accounts }))`);
+    if (def && !def.balance) await saveAccount({ name: def.name, balance: true, source: def.source ?? "manual" });
+    const worked = async () => {
+      const snaps = await listSnapshots();
+      const from = oldestBase(snaps, date);
+      return makeSnapshot(snaps, from ? await listBalanceRows(from) : [], { account: r.account, date, balance: r.balance, note: "" }, "Manual", defs, await ratesFor(defs));
+    };
+    const base = r.expected === undefined || r.gap === undefined ? await worked() : { currency: def?.currency ?? "EUR", source: "Manual" as const, expected: null, gap: null };
+    return createSnapshot({ note: "", ...base, ...Object.fromEntries(Object.entries(r).filter(([, v]) => v !== undefined)), account: r.account, date, balance: r.balance });
+  }
+
+  /** What nobody has given a number for, and the repayments whose bank is a guess. */
+  async function notYet(snaps: Snapshot[], defs: AccountDef[]) {
+    const l = await io.load();
+    const has = (name: string) => snaps.some((s) => s.account === name);
+    const lines = await owing();
+    const banks = new Map(lines.flatMap((x) => (x.lender ? [[x.lender, x.currency] as const] : [])));
+    for (const a of defs) if (a.kind === "owed") banks.set(a.name, a.currency);
+    const names = new Map(l.rows.map((t) => [t.id, t.name]));
+    const first = defs.filter((a) => a.kind === "owed").flatMap((a) => snaps.filter((s) => s.account === a.name).map((s) => s.date)).sort()[0];
+    const since = (bank: string | null) => (bank ? snaps.filter((s) => s.account === bank).map((s) => s.date).sort().at(-1) : first) ?? "9999";
+    return {
+      unknown: [
+        ...defs.filter((a) => a.ledger && a.kind !== "owed" && a.countsFrom && !has(a.name)).map((a) => ({ name: a.name, currency: a.currency, owed: false })),
+        ...[...banks].filter(([b]) => !has(b)).map(([name, currency]) => ({ name, currency, owed: true })),
+      ],
+      unnamed: lines
+        .filter((x) => x.moved && x.cents < 0 && (x.said || x.guess) && x.date > since(x.lender))
+        .map((x) => ({ id: x.id, date: x.date, name: names.get(x.id)!, amount: fromCents(x.cents), currency: x.currency, to: x.lender, said: !!x.said }))
+        .sort((a, b) => b.date.localeCompare(a.date)),
+    };
+  }
+
   return {
     listAccounts,
     saveAccount,
@@ -70,28 +127,40 @@ export function balanceOps(io: Ledger, o: { fetch?: typeof fetch; today: () => P
       const from = oldestBase(snaps);
       const [rows, defs, l] = await Promise.all([from ? listBalanceRows(from) : Promise.resolve([]), listAccounts(), io.load()]);
       const rates = await fetchRates(homeCurrency(l.things), defs, fx ?? o.fetch);
-      return { snaps, rows, summary: summarize(snaps, rows, rates.rates, rates.date, today, defs) };
+      return { snaps, rows, summary: summarize(snaps, rows, rates.rates, rates.date, today, defs, await notYet(snaps, defs)) };
     },
     /**
-     * What an account really holds (read off the bank's app): from that day on its rows move the balance. What tally
-     * expected and the gap to it are worked out unless given. An account whose balance wasn't followed is from now on.
+     * What you still owe a bank in all: its cards with the instalments that aren't on a bill yet, and its loans. From
+     * then on what you buy and pay back moves it. `missed`: when you owe more than tally expected, books the difference
+     * as spent (interest, or things no bill showed), as a payment of its own with this name and category.
      */
-    async addSnapshot(r: BalanceReading): Promise<Snapshot> {
-      const date = r.date ?? (await o.today());
-      if (!Number.isFinite(r.balance)) throw new Error("balance must be a number.");
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("date must be YYYY-MM-DD.");
+    async owe(r: { bank: string; owed: number; currency?: string; date?: string; missed?: { name: string; category: string } }): Promise<{ snapshot: Snapshot; missed: string | null }> {
+      const bank = r.bank.trim();
+      if (!bank || bank.length > 60) throw new Error("bank must be 1 to 60 characters.");
+      if (!Number.isFinite(r.owed)) throw new Error("owed must be a number.");
       const defs = await listAccounts();
-      const def = defs.find((a) => a.name === r.account);
-      if (!def && o.unknownAccounts !== "keep") throw new Error(`Unknown account "${r.account}": tell tally about it first (tell({ accounts }))`);
-      if (def && !def.balance) await saveAccount({ name: def.name, balance: true, source: def.source ?? "manual" });
-      const worked = async () => {
-        const snaps = await listSnapshots();
-        const from = oldestBase(snaps, date);
-        return makeSnapshot(snaps, from ? await listBalanceRows(from) : [], { account: r.account, date, balance: r.balance, note: "" }, "Manual", defs, await ratesFor(defs));
-      };
-      const base = r.expected === undefined || r.gap === undefined ? await worked() : { currency: def?.currency ?? "EUR", source: "Manual" as const, expected: null, gap: null };
-      return createSnapshot({ note: "", ...base, ...Object.fromEntries(Object.entries(r).filter(([, v]) => v !== undefined)), account: r.account, date, balance: r.balance });
+      const cur = defs.find((a) => a.name === bank);
+      if (cur && cur.kind !== "owed") throw new Error(`"${bank}" is an account of yours, not a bank you owe.`);
+      if (!cur) {
+        const currency = r.currency ?? (await owing()).find((x) => x.lender === bank)?.currency ?? homeCurrency((await io.load()).things);
+        await saveAccount(acc({ name: bank, currency, kind: "owed", balance: true, source: "manual" }));
+      }
+      const snapshot = await addSnapshot({ account: bank, balance: -r.owed || 0, date: r.date });
+      const more = -(snapshot.gap ?? 0);
+      if (!r.missed || more < 0.005) return { snapshot, missed: null };
+      return { snapshot, missed: await o.spend({ account: bank, date: snapshot.date, amount: -r2(more), currency: snapshot.currency, ...r.missed }) };
     },
+    /** Says which bank these repayments paid; null: none, it was a transfer. `batch` undoes it. */
+    async paidTo(ids: string[], bank: string | null): Promise<{ batch: string }> {
+      const l = await io.load();
+      const known = new Set(l.rows.map((t) => t.id));
+      if (!ids.length || ids.some((id) => !known.has(id))) throw new Error("No such payment.");
+      if (bank !== null && !(await listAccounts()).some((a) => a.name === bank && a.kind === "owed")) throw new Error(`Say first what you owe ${bank}.`);
+      const batch = crypto.randomUUID();
+      await io.write(ids.map((id) => judge({ id, field: LENDER, value: { bank } satisfies LenderSaid, by: "you", batch })));
+      return { batch };
+    },
+    addSnapshot,
     async archiveSnapshot(id: string, archived: boolean): Promise<Snapshot> {
       const l = await io.load();
       if (!UUID.test(id) || !l.core.facts.some((x) => x.id === id && x.type === "balance")) throw new Error("that is not a balance snapshot");

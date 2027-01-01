@@ -1,6 +1,7 @@
 /** Money that is with other people: who has it, what is behind it, and the one question a month about what nothing explains. */
 import { about, homeCurrency } from "../currency";
 import { cancelled } from "../places/came-back";
+import { LENDER } from "../places/credit";
 import { debtJudgment } from "../debts";
 import { setRow } from "../row-change";
 import { evenPlan } from "../places/even";
@@ -53,11 +54,6 @@ export interface PersonMoney {
 
 export interface PlaceQuestion {
   who: string;
-  /**
-   * `who` is a card or shop credit you paid off by more than tally knows you bought with it. "mine": an older debt.
-   * "spent": things no bill shows; only `amount` counts, not the whole repayment.
-   */
-  card?: true;
   /** The difference nothing explains. Above 0: you gave more than you got. */
   amount: number;
   ids: string[];
@@ -101,11 +97,6 @@ export function placesOf(l: Loaded, today: string): PlacesView {
     const amount = fromCents(-list.reduce((s, x) => s + x.cents, 0));
     return Math.abs(amount) >= least ? [{ who, amount, ids: list.map((x) => x.id), from: list[0]!.date, to: list.at(-1)!.date }] : [];
   });
-  for (const lender of new Set(lines.flatMap((x) => x.unseen?.lender ?? []))) {
-    const list = lines.filter((x) => x.unseen?.lender === lender && due(x)).sort((a, b) => a.date.localeCompare(b.date));
-    const amount = fromCents(-list.reduce((s, x) => s + x.unseen!.cents, 0));
-    if (amount >= least) questions.push({ who: lender, card: true, amount, ids: list.map((x) => x.id), from: list[0]!.date, to: list.at(-1)!.date });
-  }
   questions.sort(byAmount);
   const same = sameNames(lines, least);
   // Two names that may be one person are one question: the answer to the bigger settles the other, or brings it up next.
@@ -191,9 +182,8 @@ export function placeOps(io: Ledger, today: () => Promise<string>) {
       if (ids.some((id) => evenAnswer(l, id))) throw new Error("You called it even; take that back first.");
       const batch = crypto.randomUUID();
       const thisMonth = (await today()).slice(0, 7);
-      const cards = new Set(a.as === "spent" ? readLines(l).filter((x) => x.unseen).map((x) => x.id) : []);
       const said = a.as === "later" ? null : saidOf(a);
-      const field = (id: string) => (a.as === "later" ? { field: LATER, value: thisMonth } : { field: PLACE, value: cards.has(id) ? { ...said, unseen: true } : said });
+      const field = (id: string) => (a.as === "later" ? { field: LATER, value: thisMonth } : { field: PLACE, value: said });
       // An answer settles a payment that waited for one.
       const settled = a.as === "later" || a.as === "unsaid" ? [] : ids.filter((id) => rows.get(id)!.needsReview);
       await io.write([...ids.map((id) => judge({ id, ...field(id), by: "you", batch })), ...settled.map((id) => judge({ id, field: "review", value: null, by: "you", batch }))]);
@@ -248,7 +238,7 @@ export function placeOps(io: Ledger, today: () => Promise<string>) {
     /** Takes an answer back. */
     async undo(batch: string) {
       const l = await io.load();
-      if (!l.core.judgments.some((j) => j.batch === batch && (j.field === PLACE || j.field === LATER || j.field === RETURNED || (j.field === "debt" && j.value?.kind === "forgiven")) && !j.undone)) throw new Error("No such answer.");
+      if (!l.core.judgments.some((j) => j.batch === batch && (j.field === PLACE || j.field === LATER || j.field === RETURNED || j.field === LENDER || (j.field === "debt" && j.value?.kind === "forgiven")) && !j.undone)) throw new Error("No such answer.");
       // Renaming its category wrote it down again.
       const again = l.core.facts.filter((f) => evenAnswer(l, f.id)?.batch === batch && l.current("fact", f.id, PLACE)!.batch !== batch);
       await io.write([undoBatch(batch), ...again.map((f) => judge({ id: f.id, field: PLACE, value: null, by: "you" }))]);

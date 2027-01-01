@@ -31,7 +31,7 @@ On the tally itself: `tell`, `import`, `run`, `report`, `undo`, `step` (one pipe
 | `tally.categories` | `list()`, `save(name, role)`, `rename(from, to)` |
 | `tally.rules` | `list()`, `save(rule)`, `delete(id)`, `items()`, `setItem(id, { on?, move? })`, `offer(rowId)`, `decline(merchant)` |
 | `tally.accounts` | `list()`, `save(account)`; for one you bring in later: `open(name, currency)`, `questions(name)`, `answer(name, answers)`, `previewStart(name)`, `start(name)`, `stop(name)`, `received(name, { source, from, to }, {})`, `nameFor(name, currency)` |
-| `tally.balances` | `summary(today?)`, `addSnapshot({ account, balance, date? })`, `archiveSnapshot(id, archived)`, `fromStatement(found)`, `history(from)` |
+| `tally.balances` | `summary(today?)`, `addSnapshot({ account, balance, date? })`, `owe({ bank, owed, date?, missed? })`, `paidTo(ids, bank)`, `archiveSnapshot(id, archived)`, `fromStatement(found)`, `history(from)` |
 | `tally.joint` | `questions()`, `answer(rowId, "me" \| "partner" \| "shared")` |
 | `tally.people` | `list()`, `create(input)`, `update(id, input)`, `joint(months?)`, `get(id)`, `names()`, `merge(id, into)`, `split(id)` |
 | `tally.places` | `list()`, `answer(ids, answer)`, `returned(id, was)` and `even(personId, { category })` (give `{ batch }`), `undo(batch)` |
@@ -125,6 +125,13 @@ Balances, net worth and receipt prices use that day's ECB rate (frankfurter.dev)
 ## Balances
 
 `balances.addSnapshot({ account: "Everyday", balance: 1240.5 })` says what the bank shows today. From then on imported rows move it, and `balances.summary()` gives each account's balance and your net worth. A later reading also keeps what tally `expected` and the `gap`, which shows a missing import.
+
+**What you owe a bank.** `balances.owe({ bank: "浦发银行", owed: 3000 })` says what you still owe it in all: its cards, the instalments not on a bill yet, and its loans. Buying with the card raises it, paying it off lowers it, and your net worth has it as a balance below 0. Only what you buy is spent, never the repayment.
+
+- `summary.unknown` lists the banks and accounts nobody gave a number for. They are left out of your net worth, not counted as 0.
+- Say it again later and `missed: { name: "Interest", category: "Fees" }` books what you owe beyond what tally expected as spent.
+- A repayment that doesn't name its bank goes to the likely one. `summary.unnamed` lists those, `paidTo(ids, bank)` puts one right, and `places.undo(batch)` takes that back.
+- Today the purchases and repayments are read from Alipay, WeChat and China Merchants Bank files.
 
 ## Subscriptions and monthly payments
 
