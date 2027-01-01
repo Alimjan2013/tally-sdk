@@ -130,7 +130,13 @@ export function createTally(o: TallyOptions) {
   const rowsOps = rowOps(io);
   const settings = settingsOps(io);
   const receipt = receiptOps(io, o.fetch, rowsOps);
-  const balance = balanceOps(io, { fetch: o.fetch, today: async () => (await ctx()).today, unknownAccounts: o.unknownAccounts });
+  const balance = balanceOps(io, { fetch: o.fetch, today: async () => (await ctx()).today, unknownAccounts: o.unknownAccounts,
+    async spend({ category, ...row }) {
+      const { id } = await addRow(row);
+      await rowsOps.updateTxn(id, { kind: "Spend", category, needsReview: false });
+      return id;
+    },
+  });
   const debt = debtOps(io);
   const decision = decisionOps(io, settings.listRules);
 
@@ -161,6 +167,14 @@ export function createTally(o: TallyOptions) {
     return { created: ids.length, skipped, errors, unread, ids };
   }
 
+  async function addRow({ importId, ...input }: { account: string; date: string; name: string; amount: number; currency?: string; notes?: string; bankType?: string; importId?: string }): Promise<Txn> {
+    const name = String(input.name ?? "").trim();
+    if (!name) throw new Error("Give the payment a name.");
+    const { ids, errors, unread } = await importRows([{ currency: "", fee: 0, bankType: "", ...input, name, importId: importId ?? `hand|${crypto.randomUUID()}` }]);
+    if (!ids[0]) throw new Error(errors[0] ?? unread[0] ?? "This payment is in tally already.");
+    return (await rowsOps.getTxn(ids[0]))!;
+  }
+
   return {
     store,
 
@@ -172,13 +186,7 @@ export function createTally(o: TallyOptions) {
        * When the bank's own line comes later (same account and amount, within days), it takes this one's place. `importId`:
        * the id the line will have on a bill, when you know it.
        */
-      async add({ importId, ...input }: { account: string; date: string; name: string; amount: number; currency?: string; notes?: string; bankType?: string; importId?: string }): Promise<Txn> {
-        const name = String(input.name ?? "").trim();
-        if (!name) throw new Error("Give the payment a name.");
-        const { ids, errors, unread } = await importRows([{ currency: "", fee: 0, bankType: "", ...input, name, importId: importId ?? `hand|${crypto.randomUUID()}` }]);
-        if (!ids[0]) throw new Error(errors[0] ?? unread[0] ?? "This payment is in tally already.");
-        return (await rowsOps.getTxn(ids[0]))!;
-      },
+      add: addRow,
     },
     /** Categories: the ones you made and the ones rows use; what each means to you; rename or merge one everywhere. */
     categories: { list: rowsOps.categoryOptions, save: settings.saveCategory, rename: settings.renameCategory },
@@ -238,7 +246,7 @@ export function createTally(o: TallyOptions) {
       },
     },
     /** Account balances: today's summary, snapshots you or a statement gave, and the history. */
-    balances: { summary: balance.loadBalances, addSnapshot: balance.addSnapshot, archiveSnapshot: balance.archiveSnapshot, fromStatement: balance.saveStatementBalances, history: balance.balanceHistory },
+    balances: { summary: balance.loadBalances, addSnapshot: balance.addSnapshot, archiveSnapshot: balance.archiveSnapshot, fromStatement: balance.saveStatementBalances, history: balance.balanceHistory, owe: balance.owe, paidTo: balance.paidTo },
     /** Everyone you share money with: who you told tally about and who the bank names. And the joint account split. */
     people: {
       list: () => listPeople(io),

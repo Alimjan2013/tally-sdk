@@ -17,7 +17,7 @@ export interface Part {
   cents: number;
   place: Place;
   /** What says so. A part with someone else that nothing explains yet has none. */
-  why?: "came-back" | "split" | "said" | "unseen" | "even";
+  why?: "came-back" | "split" | "said" | "even";
 }
 
 /** A line as the model needs it. `cents` is your part of the line: half of it on a joint account. */
@@ -30,8 +30,6 @@ export interface Line {
   parts: Part[];
   /** Who was at the other end, when that was a person: also when what you gave them counts as spent. */
   who?: string;
-  /** Paying off a card: what of it goes beyond the purchases tally knows (in cents of `cents`), while you haven't said what that was. */
-  unseen?: { cents: number; lender: string };
   /** It went somewhere and came back (returned.ts). "asked": why is still a question. */
   returned?: "asked" | "settled";
   /** You said where its money is. */

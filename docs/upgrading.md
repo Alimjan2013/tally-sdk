@@ -1,3 +1,19 @@
+# Upgrading
+
+# From 1.x to 2.0
+
+What you owe a bank is a balance now, and nobody is asked about a card at the end of a month.
+
+| Gone or changed | Now |
+|---|---|
+| `card` on a question of `places.list()` (`GET /api/places`) | no such questions. Show `summary.unknown` and let people give the number with `balances.owe` (`POST /api/balances/owed`) |
+| the answer `unseen` for a repayment | still read: the repayment is a move, as if you had answered `mine`. Use `missed` of `balances.owe` for what no bill showed |
+| `AccountKind` was `cash`, `savings`, `invested` | also `owed`: a bank you owe, below 0. Leave it out where you list money people have |
+| `summary.missing` | also names banks you owe and accounts fed by files that have no number yet; `summary.unknown` says which is which |
+| paying off a card on an Alipay or WeChat bill was left out | comes in as a move. It changes no spending |
+
+No stored data has to change.
+
 # From 0.x to 1.0
 
 1.0 keeps the books in SQLite, one database for each person, and runs anywhere. Postgres and the ready-made Worker are gone. The money code (`createTally`, rules, reports) and the answers of the JSON API are what they were in 0.31.

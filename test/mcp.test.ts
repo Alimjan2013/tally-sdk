@@ -205,3 +205,24 @@ describe("what it answers", () => {
     expect(payments[0]).toMatchObject({ id: ids.get(`To Liisa Esimerkki ${IBAN}`)!.slice(0, 8), date: "2026-11-21", amount: -55.5 });
   });
 });
+
+it("what is owed to a bank is told apart, and a bank nobody gave a number for is said to be left out", async () => {
+  await store.tell({ rules: [{ id: "out", when: { direction: "out" }, then: { kind: "Spend", category: "Other" } }] });
+  const bought = (importId: string, bank: string) => ({ importId, account: "Everyday", date: "2026-11-20", name: "Noodles", amount: -30, currency: "EUR", fee: 0, bankType: "", notes: `支付宝 · ${bank}信用卡(0000)` });
+  await store.import([bought("o1", "浦发银行"), bought("o2", "建设银行")]);
+  await store.run();
+  const post = async (path: string, body: unknown) => {
+    const res = await app.request(`https://tally.test/api${path}`, { method: "POST", headers: { authorization: "Bearer t", "content-type": "application/json" }, body: JSON.stringify(body) });
+    return { status: res.status, body: (await res.json()) as any };
+  };
+  expect((await post("/balances/owed", { banks: [{ bank: "浦发银行", owed: 300 }], date: "2026-11-30" })).body.saved).toMatchObject([{ snapshot: { account: "浦发银行", balance: -300 }, missed: null }]);
+  for (const bad of [{}, { banks: [] }, { banks: [{ bank: "浦发银行", owed: "300" }] }, { banks: [{ bank: "浦发银行", owed: 1 }], date: "2026-02-31" }]) expect((await post("/balances/owed", bad)).status).toBe(400);
+  const r = await ask("accounts");
+  expect(r.not_in_worth_yet).toEqual([{ name: "建设银行", currency: "EUR", owed_to_a_bank: true }]);
+  expect(r.accounts.find((a: any) => a.name === "浦发银行")).toMatchObject({ balance: -300, owed_to_a_bank: true });
+  const id = (await store.rows.list())[0]!.id;
+  const { body } = await post("/balances/paid-to", { ids: [id], bank: "浦发银行" });
+  expect((await app.request(`https://tally.test/api/places/${body.batch}`, { method: "DELETE", headers: { authorization: "Bearer t" } })).status).toBe(200);
+  expect((await post("/balances/paid-to", { ids: [id], bank: "nobody" })).status).toBeGreaterThanOrEqual(400);
+  expect((await post("/balances/paid-to", { ids: [], bank: null })).status).toBe(400);
+});

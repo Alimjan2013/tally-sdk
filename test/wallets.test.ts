@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { isAlipay, isWechat, parseAlipay, parseWechat, seemsForeignCard, walletPeriod } from "../src/core/parsers/wallets";
+import { REPAYMENT, isAlipay, isWechat, parseAlipay, parseWechat, seemsForeignCard, walletPeriod } from "../src/core/parsers/wallets";
 import { pdfWords } from "../src/core/parsers/cmb";
 import { bill } from "./cmb-card-bill";
 import { ingest } from "../src/server/bank-rows";
@@ -50,6 +50,7 @@ describe("the bills themselves", () => {
       ["2026-02-10", "衣服店", 390, "退款·服饰装扮"],
       ["2026-02-04", "鞋店", -200, "服饰装扮"],
       ["2026-02-05", "鞋店", 200, "退款·服饰装扮"],
+      ["2026-01-25", "招商银行", -1200, REPAYMENT],
       ["2026-01-15", "地铁", -7.8, "交通出行"],
       ["2026-01-04", "Robin Example", 780, "转账红包"],
     ]);
@@ -64,16 +65,17 @@ describe("the bills themselves", () => {
     expect(parseWechat(wechat([W.shop.replace("2026-01-06 18:00:00", "46028.75")]))[0]!.date).toBe("2026-01-06");
   });
 
-  it("a card's purchase counts once: paying the card off never does, whatever the bill calls it", () => {
+  it("a card's purchase counts once: paying the card off is kept as a repayment, whatever the bill calls it", () => {
     const pay = (n: number, type: string, who: string, what: string, way = "支出") => `2026-01-2${n} 09:00:00,${type},${who},/,${what},${way},100.00,余额宝,交易成功,2026012${n}900${n},,,`;
     const rows = parseAlipay(alipay([
       A.meal, pay(0, "信用借还", "招商银行", "信用卡还款"), pay(1, "信用借还", "花呗", "花呗主动还款-2026年01月账单"), pay(2, "转账红包", "某某银行", "信用卡还款"),
       // The fee is money spent, and so is paying back a credit whose purchases no bill here lists.
       pay(3, "信用借还", "花呗", "花呗分期手续费"), pay(4, "日用百货", "某商城", "白条还款"),
     ]));
-    expect(rows.map((r) => r.notes ? [r.name, r.amount] : r)).toEqual([["小面馆", -78], ["花呗", -100], ["某商城", -100]]);
+    expect(rows.filter((r) => r.bankType === REPAYMENT).map((r) => [r.name, r.amount])).toEqual([["招商银行", -100], ["花呗", -100], ["某某银行", -100]]);
+    expect(rows.filter((r) => r.bankType !== REPAYMENT).map((r) => [r.name, r.amount])).toEqual([["小面馆", -78], ["花呗", -100], ["某商城", -100]]);
     const w = (id: string, type: string, who: string, what: string) => `2026-01-12 18:00:00,${type},${who},${what},支出,¥100.00,零钱,支付成功,${id},/,/`;
-    expect(parseWechat(wechat([W.shop, w("5001", "信用卡还款", "招商银行", "/"), w("5002", "分付还款", "微信分付", "/")])).map((r) => r.amount)).toEqual([-156]);
+    expect(parseWechat(wechat([W.shop, w("5001", "信用卡还款", "招商银行", "/"), w("5002", "分付还款", "微信分付", "/")])).map((r) => [r.amount, r.bankType === REPAYMENT])).toEqual([[-156, false], [-100, true], [-100, true]]);
   });
 
   it("keep what was bought, without its numbers, and never a message between people", () => {
@@ -143,7 +145,7 @@ describe("bringing the account in", () => {
     const before = await months();
     expect(before["2026-01"]![0]).toBe(101);
     const preview = (await post("/import/preview", { files: [{ name: "a.csv", text: alipay(Object.values(A)) }, { name: "w.csv", text: wechat(Object.values(W)) }, { name: "bad.csv", text: alipay([A.coat.replace("支出", "神秘")]) }] })).body.files;
-    expect(preview[0]).toMatchObject({ bank: "alipay", waits: true, from: "2026-01-01", to: "2026-03-31", total: 6 });
+    expect(preview[0]).toMatchObject({ bank: "alipay", waits: true, from: "2026-01-01", to: "2026-03-31", total: 7 });
     expect(preview[0].cards.find((c: any) => c.name === "Visa(9999)")).toMatchObject({ elsewhere: true, lines: 1 });
     expect(preview[2].error).toMatch(/神秘/);
     expect(await months()).toEqual(before);
@@ -154,7 +156,7 @@ describe("bringing the account in", () => {
     expect(await months()).toEqual(before);
 
     const plan = await planned();
-    expect(plan).toMatchObject({ from: "2026-01-01", noValue: 0, lines: 8, transfers: [{ amountHome: -101 }] });
+    expect(plan).toMatchObject({ from: "2026-01-01", noValue: 0, lines: 9, transfers: [{ amountHome: -101 }] });
     // January: 101 sent is a move now; 78 + 156 - 15.60 yuan of shopping counts. February's purchases all came back.
     const jan = plan.months.find((m: any) => m.month === "2026-01");
     expect([jan.before.spending, jan.after.spending]).toEqual([101, 28]);
@@ -219,7 +221,7 @@ describe("bringing the account in", () => {
 
   it("a long bill goes in a month at a time, and covers the same days", async () => {
     const part = (from: string, to: string) => post("/import/statement", { name: "a.csv", text: alipay(Object.values(A)), bank: "alipay", days: { from, to } });
-    expect((await part("2026-01-01", "2026-01-31")).body).toMatchObject({ created: 2 });
+    expect((await part("2026-01-01", "2026-01-31")).body).toMatchObject({ created: 3 });
     expect((await part("2026-02-01", "2026-02-28")).body).toMatchObject({ created: 4 });
     expect((await part("2026-03-01", "2026-03-31")).body).toMatchObject({ created: 0, errors: [] });
     expect((await fresh().accounts.list()).find((a) => a.name === "China")!.covered).toEqual([{ source: "alipay", from: "2026-01-01", to: "2026-03-31" }]);

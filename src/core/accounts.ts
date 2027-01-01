@@ -4,7 +4,8 @@
  * "Revolut Joint")` checks around the code. A new user has none until they add them; the code knows no
  * account by name.
  */
-export type AccountKind = "cash" | "savings" | "invested";
+/** "owed": what you owe a bank on its cards and loans, as a balance below zero. */
+export type AccountKind = "cash" | "savings" | "invested" | "owed";
 export type BalanceSource = "manual" | "statement" | "deposits";
 
 export interface AccountDef {
@@ -108,7 +109,7 @@ export const accountWith = (a: AccountInput, cur: { name: string; data: Record<s
   ...(Object.fromEntries(Object.entries(a).filter(([, v]) => v !== undefined)) as AccountInput),
 });
 
-const KINDS_OF_ACCOUNT: AccountKind[] = ["cash", "savings", "invested"];
+const KINDS_OF_ACCOUNT: AccountKind[] = ["cash", "savings", "invested", "owed"];
 const SOURCES_OF_BALANCE: BalanceSource[] = ["statement", "deposits", "manual"];
 
 /**

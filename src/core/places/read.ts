@@ -11,12 +11,11 @@ import { bankText, isExchange, isExpense, isMove, isPayback, isSaving, isTransfe
 import { daysBetween, halfEven, toCents } from "../util";
 import { bankNotesOf, type Loaded } from "../view";
 import { cancelled } from "./came-back";
-import { creditLines, unseen } from "./credit";
 import { isPaybackByTransfer, roundsOf, type Round } from "./returned";
 import { partsTotal, type Line, type Part } from "./places";
 
 /** What you said about a line with a person (the judged field "place"). */
-export type Said = { in: "outside"; category: string; income?: boolean; /** Only the part of a card's repayment tally can't see. */ unseen?: true } | { in: "mine" } | { in: "with"; personId?: string } | Even;
+export type Said = { in: "outside"; category: string; income?: boolean; /** Saved by older versions about a card's repayment, which counts as nothing now. */ unseen?: true } | { in: "mine" } | { in: "with"; personId?: string } | Even;
 /**
  * You called it even with this person (even.ts). "mine": nobody has anything of this line any more. "with": it stays
  * theirs but for `left`. `left` (cents, with the line's sign) is what counts as spent or earned. `batch`: the whole of it.
@@ -116,9 +115,6 @@ function readNow(l: Loaded): { lines: Line[]; rounds: Round[] } {
   };
 
   const rows = l.rows.filter((t) => (t.account ? accountOf(t.account, know.accounts) : t.kind) && t.amountHome != null);
-  const hidden = unseen(creditLines(l, rows));
-  /** What of a card's repayment tally can't see, in cents of this line. */
-  const unseenIn = (t: Txn) => part(toCents(t.amountHome!), Math.min(1, (hidden.get(t.id)?.cents ?? 0) / Math.max(1, Math.abs(toCents(t.origAmount ?? t.amountHome!)))));
 
   const partsOf = (t: Txn, cents: number, joint: boolean): Part[] => {
     const whole = toCents(t.amountHome!);
@@ -129,10 +125,7 @@ function readNow(l: Loaded): { lines: Line[]; rounds: Round[] } {
         const rest: Part = { cents: cents - left, place: v.in === "mine" ? { in: "mine" } : { in: "with", who: nameOf.get(v.personId) ?? whoOf(t) }, why: "even" };
         return left ? [rest, { cents: left, place: { in: "outside", category: v.category ?? null, ...(left > 0 ? { income: true } : {}) }, why: "even" }] : [rest];
       }
-      if (v.in === "outside" && v.unseen) {
-        const extra = unseenIn(t);
-        return [...(extra ? [{ cents: extra, place: { in: "outside" as const, category: v.category }, why: "unseen" as const }] : []), { cents: cents - extra, place: { in: "mine" }, why: "said" }];
-      }
+      if (v.in === "outside" && v.unseen) return [{ cents, place: { in: "mine" }, why: "said" }];
       return [{ cents, place: v.in === "with" ? { in: "with", who: (v.personId && nameOf.get(v.personId)) || whoOf(t) } : v, ...(v.in === "with" && v.personId ? {} : { why: "said" as const }) }];
     }
     const guessed = (t.about?.startsWith("person") || isWithPerson(t)) && l.current("fact", t.id, "kind")?.by === "model" && !debts.has(t.id) && l.current("fact", t.id, "share")?.by !== "you";
@@ -179,9 +172,8 @@ function readNow(l: Loaded): { lines: Line[]; rounds: Round[] } {
     if (partsTotal(parts) !== cents) throw new Error(`The parts of ${t.id} don't add up to it.`);
     const person = t.about?.startsWith("person") || isWithPerson(t);
     const answer = answerOn(l, t.id);
-    const extra = answer || l.current("fact", t.id, "kind")?.by === "you" ? 0 : unseenIn(t);
     const evenWith = answer && "even" in answer && nameOf.get(answer.personId);
-    return { id: t.id, date: t.date, cents, ...(answer ? { answered: true as const } : {}), ...(extra ? { unseen: { cents: extra, lender: hidden.get(t.id)!.lender } } : {}), ...(evenWith ? { who: evenWith } : person ? { who: whoOf(t) } : {}), paid: { cents: toCents(t.origAmount ?? t.amountHome!), currency: t.origCurrency ?? know.currency }, parts };
+    return { id: t.id, date: t.date, cents, ...(answer ? { answered: true as const } : {}), ...(evenWith ? { who: evenWith } : person ? { who: whoOf(t) } : {}), paid: { cents: toCents(t.origAmount ?? t.amountHome!), currency: t.origCurrency ?? know.currency }, parts };
   });
   const rounds = roundsOf(l, whoOf);
   cameRound(l, lines, rounds);

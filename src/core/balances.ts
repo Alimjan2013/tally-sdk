@@ -12,6 +12,7 @@ import type { Kind } from "./types";
 
 import { isOtherRevolutProduct } from "./parsers/revolut";
 import { balanceAccounts, type AccountDef } from "./accounts";
+import { isMove } from "./report";
 
 /** Your accounts with a tracked balance. */
 export const toBalanceAccounts = (defs: AccountDef[]) =>
@@ -54,6 +55,8 @@ export interface BalanceRow {
   home?: string;
   /** The savings account the bank's text names (rule-engine.ts namedSavings). */
   names?: string | null;
+  /** It changes what you owe a bank (places/credit.ts), by `amount` in the row's currency: above 0 is more. `moved`: the row's own account moved too. */
+  owes?: { to: string | null; amount: number; moved: boolean };
 }
 
 
@@ -73,11 +76,16 @@ export interface Movement {
 export function movements(r: BalanceRow, accounts: AccountDef[], rates: Record<string, number>): Movement[] {
   const out: Movement[] = [];
   const own = accounts.find((a) => a.name === r.account);
+  // Bought with a card: only what you owe changes, until it is paid off.
+  if (r.owes && !r.owes.moved) return owed(r, accounts, rates);
+  // An account several files feed (a wallet and its bank) is one pot: money between its parts has often only one side there.
+  if (!r.owes && own?.countsFrom !== undefined && isMove(r) && (!r.to || r.to === r.account)) return out;
   // Only rows in the account's own currency, never another product of the statement (a pocket, a fund),
   // and never a fee line split from a conversion (it is already inside the conversion's amount).
   if (own && own.ledger && own.balance && own.source !== "deposits" && !r.importId.endsWith("|fee")) {
     if ((r.currency || own.currency) === own.currency && !isOtherRevolutProduct(r.bankNotes ?? "")) out.push({ account: own.name, amount: r.amount - (own.feeApart ? r.fee || 0 : 0) });
   }
+  if (r.owes) return [...out, ...owed(r, accounts, rates)];
   // Money that arrived in a pocket kept for someone else straight from your savings ("From <fund>"): the bank gives
   // no line for the savings side. A move between your own accounts isn't that: it is the fund's own line.
   const ofPocket = own?.pockets?.some((p) => (r.bankNotes ?? "").startsWith(`${own.name} ${p}`));
@@ -100,6 +108,16 @@ export function movements(r: BalanceRow, accounts: AccountDef[], rates: Record<s
     if (key && moved !== null) out.push({ account: key, amount: -moved, ...(converted ? { converted: true as const } : {}) });
   }
   return out;
+}
+
+/** The other side of a line that changes what you owe: the bank's balance, when you follow it. */
+function owed(r: BalanceRow, accounts: AccountDef[], rates: Record<string, number>): Movement[] {
+  const bank = accounts.find((a) => a.name === r.owes!.to && a.kind === "owed" && a.balance);
+  if (!bank) return [];
+  const amount = -r.owes!.amount;
+  if (r.currency === bank.currency) return [{ account: bank.name, amount }];
+  const home = Math.sign(amount) * Math.abs(r.amountHome ?? 0);
+  return rates[bank.currency] ? [{ account: bank.name, amount: r2(home * rates[bank.currency]!), converted: true }] : [];
 }
 
 /** Last snapshot on or before `date` (latest created wins on the same day). */
@@ -155,12 +173,16 @@ export interface BalanceSummary {
   netWorthHome: number;
   /** Accounts left out of the total because they have no snapshot or no exchange rate. */
   missing: string[];
+  /** What net worth can't hold yet because nobody said how much it is: an account files feed, and each bank you owe (`owed`). */
+  unknown: { name: string; currency: string; owed: boolean }[];
+  /** Repayments since the last check that don't say which bank they paid: the one tally took (`to`), or the one you said. */
+  unnamed: { id: string; date: string; name: string; amount: number; currency: string; to: string | null; said: boolean }[];
   /** Units of each currency per 1 of your home currency. */
   rates: Record<string, number>;
   ratesDate: string | null;
 }
 
-export function summarize(snaps: Snapshot[], rows: BalanceRow[], rates: Record<string, number>, ratesDate: string | null, today: string, defs: AccountDef[]): BalanceSummary {
+export function summarize(snaps: Snapshot[], rows: BalanceRow[], rates: Record<string, number>, ratesDate: string | null, today: string, defs: AccountDef[], more: Pick<BalanceSummary, "unknown" | "unnamed"> = { unknown: [], unnamed: [] }): BalanceSummary {
   const accounts: AccountBalance[] = toBalanceAccounts(defs).map((a) => {
     const now = expectedAt(snaps, rows, a.key, today, defs, rates);
     const rate = rates[a.currency];
@@ -187,7 +209,8 @@ export function summarize(snaps: Snapshot[], rows: BalanceRow[], rates: Record<s
     asOf: today,
     accounts,
     netWorthHome: r2(accounts.reduce((s, a) => s + (a.mineHome ?? 0), 0)),
-    missing: accounts.filter((a) => a.mineHome === null).map((a) => a.account),
+    missing: [...new Set([...accounts.filter((a) => a.mineHome === null).map((a) => a.account), ...more.unknown.map((u) => u.name)])],
+    ...more,
     rates,
     ratesDate,
   };

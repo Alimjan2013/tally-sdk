@@ -283,7 +283,7 @@ export const READ_TOOLS: Tool[] = [
           return { ...payment(r, events, open.summary.currency), ...(s ? { suggested: { kind: s.kind, category: s.category, to: s.to, person: s.personName, confidence: s.confidence, reason: s.reason } } : {}) };
         }),
         ...(left_out ? { payments_left_out: left_out } : {}),
-        money_with_people: places.questions.map((q) => ({ name: q.who, ...(q.card ? { is_a_card: true } : {}), unexplained: q.amount, payments: q.ids.map((id) => ((e) => ({ id, ...(e ? { date: e.date, amount: e.line, ...(e.message ? { message: e.message } : {}) } : {}) }))(between.get(id))) })),
+        money_with_people: places.questions.map((q) => ({ name: q.who, unexplained: q.amount, payments: q.ids.map((id) => ((e) => ({ id, ...(e ? { date: e.date, amount: e.line, ...(e.message ? { message: e.message } : {}) } : {}) }))(between.get(id))) })),
         joint_payments: inbox.joint,
         money_that_came_back: places.returned.map((q) => ({ payment_id: q.id, name: q.who, ...(q.joint ? { through_the_joint_account: true } : {}), went: q.first, came_back: q.back, likely: q.likely })),
         receipts_without_payment: inbox.documents.map((d) => ({ id: d.receiptId, date: d.date, shop: d.store, total: d.total, currency: d.currency, kind: d.kind, due: d.dueDate, fits: d.candidates.slice(0, 3).map((c) => ({ payment_id: c.id, date: c.date, name: c.name, amount: c.amountHome, ...(c.exact ? { same_amount: true } : {}) })) })),
@@ -310,7 +310,7 @@ export const READ_TOOLS: Tool[] = [
     name: "accounts",
     title: "Accounts, balances and bank syncs",
     description:
-      "Each account's balance and when its lines last came in. Use it when a payment is missing: a bank shows it only once it has posted it, and an account fed by files has nothing after its last file.",
+      "Each account's balance and when its lines last came in. Use it when a payment is missing: a bank shows it only once it has posted it, and an account fed by files has nothing after its last file. owed_to_a_bank: what the user still owes on that bank's cards and loans, below 0. not_in_worth_yet: nobody has said what is there or owed, so worth_in_all leaves it out; say so.",
     input: {},
     async run(store) {
       const [{ accounts }, balances, connections] = await Promise.all([view(store, "accounts"), view(store, "balances"), listConnections(store.db)]);
@@ -319,6 +319,7 @@ export const READ_TOOLS: Tool[] = [
       const names = [...new Set([...accounts.map((a) => a.name), ...balances.accounts.map((b) => b.account)])];
       return {
         worth_in_all: balances.netWorthHome,
+        ...(balances.unknown.length ? { not_in_worth_yet: balances.unknown.map((u) => ({ name: u.name, currency: u.currency, ...(u.owed ? { owed_to_a_bank: true } : {}) })) } : {}),
         accounts: names.map((name) => {
           const def = accounts.find((a) => a.name === name);
           const b = balances.accounts.find((x) => x.account === name);
@@ -327,6 +328,7 @@ export const READ_TOOLS: Tool[] = [
             name,
             currency: def?.currency ?? b?.currency,
             ...(def?.joint ? { joint: true } : {}),
+            ...(def?.kind === "owed" ? { owed_to_a_bank: true } : {}),
             ...(b ? { balance: b.balance, your_share: b.share, checked_against_bank: b.last?.date ?? null } : {}),
             last_payment: last.get(name) ?? null,
             ...(bank ? { bank_sync: { bank: bank.bank, last: bank.last, lines_until: bank.syncedUntil, bank_balance: bank.balance, bank_balance_at: bank.balanceAt, status: bank.status, error: bank.error } } : { bank_sync: null }),

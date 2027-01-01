@@ -362,10 +362,11 @@ export const EDIT_TOOLS: EditTool[] = [
     title: "Set a balance right",
     description:
       "What an account really holds, read off the bank's app by the user. A difference (`gap`) usually means a payment is missing or doubled, so look for that amount before you save the balance over it.",
-    input: { account: z.string().describe("Exact name, from the accounts tool."), balance: z.number().describe("In the account's currency."), date: DAY.optional().describe("Default: today.") },
+    input: { account: z.string().describe("Exact name, from the accounts tool."), balance: z.number().describe("In the account's currency. What is owed to a bank is below 0."), date: DAY.optional().describe("Default: today.") },
     async run(tally, q) {
       const accounts = await tally.accounts.list();
       if (!accounts.some((a) => a.name === q.account)) throw new Error(`There is no account "${q.account}". The user has: ${accounts.map((a) => a.name).join(", ")}.`);
+      if (accounts.find((a) => a.name === q.account)!.kind === "owed" && q.balance > 0) throw new Error(`${q.account} is a debt: give what is owed below 0.`);
       const s = await tally.balances.addSnapshot({ account: q.account, balance: q.balance, date: q.date });
       return { account: s.account, date: s.date, balance: s.balance, currency: s.currency, tally_expected: s.expected, gap: s.gap };
     },
