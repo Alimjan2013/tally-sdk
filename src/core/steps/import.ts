@@ -3,7 +3,7 @@
  * already has (same import id, or the same line from the bank sync) is left out. A line that already carries
  * a decision (demo data, tests) keeps it, made by "import". A line you took back (rows.remove) comes in as new.
  */
-import { alreadySynced, lineKey, writtenByHand } from "../dedupe";
+import { alreadySynced, lineKey, otherNumber, writtenByHand } from "../dedupe";
 import { currentOf, REMOVED, replacedId, type Core } from "../project";
 import type { Change } from "../store";
 import type { LedgerRow, RawRow } from "../types";
@@ -25,8 +25,9 @@ function known(core: Pick<Core, "facts" | "judgments">) {
 /** Import ids of these rows that tally already has (the same line, even if the bank changed its text since). */
 export function alreadyHave(core: Pick<Core, "facts" | "judgments">, rows: RawRow[]): Set<string> {
   const { here } = known(core);
-  const keys = new Set(here.filter((x) => x.externalId).map((x) => lineKey(x.externalId!)));
-  return new Set([...rows.filter((r) => keys.has(lineKey(r.importId))).map((r) => r.importId), ...alreadySynced(rows, here)]);
+  const ids = here.flatMap((x) => (x.externalId ? [x.externalId] : []));
+  const keys = new Set(ids.map(lineKey));
+  return new Set([...rows.filter((r) => keys.has(lineKey(r.importId))).map((r) => r.importId), ...otherNumber(rows.map((r) => r.importId), ids).keys(), ...alreadySynced(rows, here)]);
 }
 
 /** Why this line can't be kept, or null. A file or a form can hand over anything, whatever the types say. */

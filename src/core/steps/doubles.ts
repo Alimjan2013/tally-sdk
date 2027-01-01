@@ -6,7 +6,11 @@
  *
  * A credit card's bill (parsers/cmb-card.ts) works the same, by the card's last four digits; none of its lines are
  * left out before, so a payment the wallet's bill doesn't have still counts.
+ *
+ * The bank's own list can be there twice itself, under two ways to print the account's number (dedupe.ts otherNumber):
+ * an import leaves those lines out, and here the ones that came in before it did step back.
  */
+import { otherNumber } from "../dedupe";
 import { CARD_ID, CARD_PLAN, CARD_PURCHASE } from "../parsers/cmb-card";
 import { currentOf, REMOVED, type Core, type Fact } from "../project";
 import type { Change } from "../store";
@@ -34,12 +38,37 @@ const BANKS: Bank[] = [
   { lines: CARD_ID, paidWith: (notes, l) => notes.includes("招商银行") && notes.includes(`(${l.externalId!.split("|")[1]})`), days: (l) => (cents(l) > 0 ? [0, 1, 3, 7, 15] : [0, 1, 3]) },
 ];
 
+/** The lines that are there again under another number of the same account. The older one stays, unless only the newer has your answers. */
+function underTwoNumbers(core: Core, here: (f: Fact) => boolean): Map<string, Fact> {
+  const facts = core.facts.filter((f) => from(f, ["cmb|"]) && here(f)).sort((a, b) => a.created.localeCompare(b.created));
+  const numberOf = (f: Fact) => f.externalId!.split("|")[1]!;
+  const numbers = [...new Set(facts.map(numberOf))];
+  const out = new Map<string, Fact>();
+  if (numbers.length < 2) return out;
+  const answered = new Set(core.judgments.filter((j) => j.by === "you" && !j.undone).map((j) => j.subjectId));
+  const byId = new Map(facts.map((f) => [f.externalId!, f]));
+  const older: string[] = [];
+  for (const number of numbers) {
+    const lines = facts.filter((f) => numberOf(f) === number).map((f) => f.externalId!);
+    for (const [id, knownId] of otherNumber(lines, older)) {
+      const [f, known] = [byId.get(id)!, byId.get(knownId)!];
+      if (answered.has(f.id) && !answered.has(known.id)) out.set(known.id, f);
+      else out.set(f.id, known);
+    }
+    older.push(...lines);
+  }
+  return out;
+}
+
 export function doubles(core: Core, ctx: Pick<StepContext, "id">): Change[][] {
   const current = currentOf(core.judgments);
   const here = (f: Fact) => current("fact", f.id, "ignore")?.value !== REMOVED;
   const out: Change[][] = [];
+  const twice = underTwoNumbers(core, here);
+  for (const [id, f] of twice)
+    if (!current("fact", id, "ignore")) out.push([{ op: "judge", judgment: { of: id, field: "ignore", value: true, by: "rule", batch: ctx.id(), confidence: 1, reason: `The same line as on another statement of this account: ${f.data.bankText ?? ""}` } }]);
   for (const bank of BANKS) {
-    let left = core.facts.filter((f) => from(f, [bank.lines]) && here(f)).sort((a, b) => a.date.localeCompare(b.date));
+    let left = core.facts.filter((f) => from(f, [bank.lines]) && here(f) && !twice.has(f.id)).sort((a, b) => a.date.localeCompare(b.date));
     if (!left.length) continue;
     const wallet = core.facts.filter((f) => from(f, WALLETS) && here(f));
     // A purchase split afterwards is on the card's bill itself too.

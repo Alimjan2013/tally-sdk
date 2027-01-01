@@ -409,6 +409,30 @@ describe("bringing the account in", () => {
     expect(await after()).toEqual(want);
   });
 
+  it("the bank's next statement of the same account, its number printed in another way, adds only its new lines", async () => {
+    type Line = [string, string, string, string];
+    const statement = (number: string, start: number, lines: Line[]) => {
+      let balance = start;
+      return pdfWords([...at(20, ["招商银行交易流水"]), ...at(40, [`账号：${number}`]), ...at(60, ["记账日期", "货币", "交易金额", "联机余额", "交易摘要", "对手信息"]), ...lines.flatMap(([d, a, sum, who], i) => at(90 + i * 30, [d, "CNY", a, (balance = Math.round((balance + Number(a)) * 100) / 100).toFixed(2), sum, who]))]);
+    };
+    const first: Line[] = [["2026-01-04", "-10.00", "缴费", "某水务"], ["2026-01-06", "-23.40", "快捷支付", "保险店"], ["2026-01-20", "-300.00", "信用卡还款", "Robin Example"]];
+    await send(wechat(["2026-01-06 18:00:00,商户消费,保险店,/,支出,¥23.40,招商银行储蓄卡(1234),支付成功,7001,/,/"]), "wechat");
+    await send(statement("6200********1234", 1000, first), "cmb");
+    const next = statement("6200000000001234", 990, [...first.slice(1), ["2026-01-25", "-12.00", "缴费", "某水务"]]);
+    expect((await post("/import/preview", { files: [{ name: "b.pdf", text: next }] })).body.files[0]).toMatchObject({ total: 3, duplicates: 2 });
+    expect((await send(next, "cmb")).body).toMatchObject({ created: 1 });
+    // Statements printed either way in turn, then one over all of it: nothing comes in twice.
+    const more: Line[] = [["2026-02-03", "-1.00", "缴费", "某水务"], ["2026-02-04", "-2.00", "缴费", "某水务"], ["2026-02-05", "-3.00", "缴费", "某水务"]];
+    const last: Line = ["2026-03-03", "-4.00", "缴费", "某水务"];
+    const all: Line[] = [...first, ["2026-01-25", "-12.00", "缴费", "某水务"], ...more, last];
+    expect((await send(statement("6200********1234", 654.6, more), "cmb")).body).toMatchObject({ created: 3 });
+    expect((await send(statement("6200000000001234", 648.6, [last]), "cmb")).body).toMatchObject({ created: 1 });
+    expect((await send(statement("6200********1234", 1000, all), "cmb")).body).toMatchObject({ created: 0 });
+    // Another account of the same bank: a line that happens to look the same is its own.
+    const other = statement("6200000000009999", 966.6 + 10, [["2026-01-19", "-10.00", "缴费", "某水务"], ["2026-01-20", "-300.00", "信用卡还款", "Robin Example"], ["2026-01-22", "-5.00", "缴费", "某水务"]]);
+    expect((await send(other, "cmb")).body).toMatchObject({ created: 3 });
+  });
+
   it("a credit card's bill adds only what no wallet has, and its interest; the preview says which months are missing", async () => {
     await send(alipay([A.meal]), "alipay");
     const text = bill("2026-02-18", [["还款", ["", "01/20", "手机银行还款", "-300.00", "1234"], "分期", ["09/04", "02/04", "分期还款 本金 第6/12期", "500.00", "1234"], ["09/04", "02/04", "分期还款 分期利息 第6/12期", "7.80", "1234"], "消费", ["01/05", "01/20", "支付宝-小面馆", "78.00", "1234"], ["01/25", "01/26", "某商场", "156.00", "1234"]]], ["741.80", "300.00", "300.00", "741.80", "0.00", "0.00"]);

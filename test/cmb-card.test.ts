@@ -89,6 +89,38 @@ describe("the same payment on a wallet's bill", () => {
   });
 });
 
+describe("one account's lines under two numbers", () => {
+  const fact = (number: string, day: string, yuan: number, balance: number, created: string): Fact => {
+    const id = `cmb|${number}|2026-01-${day}|CNY|${yuan * 100}|${balance * 100}`;
+    return { id, type: "bank", source: "import", externalId: id, account: "China", date: `2026-01-${day}`, amount: null, currency: "EUR", data: { bankText: "x", origAmount: yuan, origCurrency: "CNY", bankType: "缴费", bankNotes: "缴费" }, created };
+  };
+  const list = (number: string, created: string) => [fact(number, "04", -10, 90, created), fact(number, "05", -20, 70, created), fact(number, "06", -30, 40, created)];
+  const [old, late] = [list("6200", "2026-02-01"), list("1234", "2026-03-01")];
+  const gone = (facts: Fact[], judgments: Partial<Core["judgments"][number]>[] = []) =>
+    doubles({ facts, judgments, things: [] } as unknown as Core, { id: () => "b" }).flat().flatMap((c) => (c.op === "judge" ? [c.judgment.of] : []));
+  const said = (of: Fact, field: string, value: unknown, by: string) => ({ id: `${of.id}${field}`, subjectType: "fact" as const, subjectId: of.id, field, value, by: by as "you", undone: null, created: "2026-03-02" });
+
+  it("the newer ones step back, in whatever order they are read, and once", () => {
+    expect(gone([...late, ...old]).sort()).toEqual(late.map((f) => f.id).sort());
+    expect(gone([...old, ...late], late.map((f) => said(f, "ignore", true, "rule")))).toEqual([]);
+  });
+
+  it("the one with your answer stays", () => {
+    expect(gone([...old, ...late], [said(late[0]!, "category", "Groceries", "you")]).sort()).toEqual([old[0]!.id, late[1]!.id, late[2]!.id].sort());
+    expect(gone([...old, ...late], [said(old[0]!, "category", "Groceries", "you"), said(late[0]!, "category", "Gifts", "you")]).sort()).toEqual(late.map((f) => f.id).sort());
+  });
+
+  it("one the wallet's bill has too stays away under both numbers", () => {
+    const wallet: Fact = { ...old[0]!, id: "wechat|1", externalId: "wechat|1", data: { ...old[0]!.data, bankNotes: "微信 · 招商银行储蓄卡(1234)" } };
+    expect(gone([...old, ...late, wallet]).sort()).toEqual([old[0]!.id, ...late.map((f) => f.id)].sort());
+  });
+
+  it("two accounts stay two, though a line of each looks the same", () => {
+    const other = [fact("9999", "04", -10, 90, "2026-03-01"), fact("9999", "05", -5, 85, "2026-03-01"), fact("9999", "06", -6, 79, "2026-03-01")];
+    expect(gone([...old, ...other])).toEqual([]);
+  });
+});
+
 it("says which months have no bill yet", () => {
   const covered = [{ source: "wechat", from: "2026-01-01", to: "2026-06-30" }, { source: "cmb-card", from: "2026-01-19", to: "2026-03-18" }];
   const files = [{ from: "2026-04-19", to: "2026-05-18" }];
