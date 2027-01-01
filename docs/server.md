@@ -47,7 +47,7 @@ for (const c of dbContract(() => myDb())) it(c.name, c.run);
 |---|---|
 | 04 and 16 | bank sync, the pipeline, and the checks behind the Inbox's notices (also when the sync changed a month's totals by a lot, and by which payments) |
 | 02 | a backup, when files are kept |
-| Monday 03 | the Notion copy, for the one ledger that has it |
+| the 1st, 03 | the Notion copy, for the one ledger that has it; what one run can't finish goes on the next day |
 
 A job that was cut off is tried again after half an hour, three times. One that failed is a notice in that person's Inbox until it works again.
 
@@ -97,7 +97,7 @@ What needs more than a text is an option:
 | `ledgerOfSender(address)` | receipts by email: whose ledger mail from this address goes to. Answer only for an address its owner proved is theirs |
 | `mayCall(who)` | how often one person's AIs may call: `false` answers 429. Cloudflare's [rate limiting binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) fits |
 | `mayCallAi(ledger)` | an allowance for AI calls over all ledgers together, which only you can count |
-| `mirror: { ledger, run }` | the weekly copy of one ledger to Notion: `run` calls `mirrorToNotion(target, store, options)` of the notion-mirror plugin. `POST /api/mirror` runs it now |
+| `mirror: { ledger, run }` | the monthly copy of one ledger to Notion: `run` calls `mirrorToNotion(target, store, options)` of the notion-mirror plugin. `POST /api/mirror` runs it now |
 | `mcpChangeView` | the card an AI's chat shows (below) |
 | `eventOfLink(token)` | share links from before 1.0 |
 
