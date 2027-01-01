@@ -1,5 +1,11 @@
 # @is-ali/tally-sdk
 
+## 1.2.0
+
+### Minor Changes
+
+- A sync that changes a month's totals a lot is a notice, `total_jumped`, that names the payments behind it. ([#91](https://github.com/Alimjan2013/tally-sdk/pull/91))
+
 ## 1.1.0
 
 ### Minor Changes
