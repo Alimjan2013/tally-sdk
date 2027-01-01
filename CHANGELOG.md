@@ -1,5 +1,15 @@
 # @is-ali/tally-sdk
 
+## 2.2.0
+
+### Minor Changes
+
+- `people.joint()` leaves out mistakes and costs of only one of you, and adds up to the balance; new `other`, `cards`. ([#104](https://github.com/Alimjan2013/tally-sdk/pull/104))
+
+### Patch Changes
+
+- A top-up card of the joint account is one person's: a same-day transfer of yours no longer makes it yours. ([#104](https://github.com/Alimjan2013/tally-sdk/pull/104))
+
 ## 2.1.0
 
 ### Minor Changes
