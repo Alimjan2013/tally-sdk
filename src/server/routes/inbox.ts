@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { checksNow, fileByReceipt, pipelineNow } from "../ingest";
+import { checksNow, fileByReceipt, pipelineNow, watched } from "../ingest";
 import { JOB } from "../../core/alerts";
 import { listAlerts, recordJob, setAlertStatus } from "../../sqlite/alerts";
 import { WHOSE, type Whose } from "../../core/joint";
@@ -67,4 +67,4 @@ route(inboxRoutes, "post", "/recurring", {
 }, async (c, { rowId, ...change }) => ({ ok: true, ...(await st(c).recurring.setFor(rowId, change)) }));
 
 /** POST /api/engine/run -> run the whole pipeline now (rules, transfers, receipts, settle-up, model, recurring). */
-route(inboxRoutes, "post", "/engine/run", { ids: [] }, (c) => pipelineNow(c.env));
+route(inboxRoutes, "post", "/engine/run", { ids: [] }, (c) => watched(c.env, () => pipelineNow(c.env)));
