@@ -160,11 +160,14 @@ describe("what it answers", () => {
     expect(found.spent_by_month).toEqual({ "2026-10": 40, "2026-11": 90 });
   });
 
-  it("setup names the accounts, and the general rules only when asked", async () => {
+  it("setup names the accounts, and the rules only when asked", async () => {
     const s = await ask("setup");
     expect(s.accounts).toContainEqual({ name: "Everyday", currency: "EUR" });
     expect(s).not.toHaveProperty("other_rules");
-    expect(await ask("setup", { all_rules: true })).toHaveProperty("other_rules");
+    expect(s).not.toHaveProperty("rules_by_shop");
+    const all = await ask("setup", { rules: true });
+    expect(all).toHaveProperty("other_rules");
+    expect(all).toHaveProperty("rules_by_shop");
   });
 
   it("tells what was changed, from what, and by whom", async () => {

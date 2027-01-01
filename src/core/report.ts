@@ -326,6 +326,7 @@ export function merchantKey(name: string) {
   }
   return main
     .split(/\s+/)
+    .map((w) => w.replace(/^(\p{L}{2,})#\S*\d\S*$/u, "$1")) // an order number glued to the name: "Domainshop#4711"
     .filter((w) => !/\d/.test(w)) // reference codes like P2A9C1
     .map((w) => w.replace(/[^\p{L}\p{M}]+/gu, ""))
     .filter((w) => w.length > 1 && !["oy", "ab", "ltd", "inc", "oyj"].includes(w))

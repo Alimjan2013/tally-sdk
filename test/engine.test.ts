@@ -444,3 +444,20 @@ describe("Decisions API", () => {
     expect(await store.decisions.suggestions()).toEqual({});
   });
 });
+
+it("gives the model shops as examples, never people or what is kept apart, and no account or date", async () => {
+  const ledger = storeOf(await testDb());
+  await ledger.tell({ categories: [{ name: "Home town", apart: true }] });
+  await ledger.import([
+    row("a", "2026-11-01", -5, "Corner Foods", { kind: "Spend", category: "Groceries" }),
+    row("b", "2026-11-02", -30, "Mob.pay*Maija Virtanen", { kind: "Spend", category: "Groceries" }),
+    row("c", "2026-11-03", -40, "Pekka Korhonen", { kind: "Spend", category: "Groceries", bankType: "TRANSFER" }),
+    row("d", "2026-11-04", -50, "Remit Service", { kind: "Spend", category: "Home town" }),
+    row("e", "2026-11-05", -7, "Mystery Hut", { needsReview: true }),
+  ]);
+  let given: Record<string, string[]> = {};
+  await runStep(ledger.store, "model", { ask: async (rows, _c, examples) => ((given = examples), { answers: [] }), today: "2026-11-30" });
+  expect(given).toEqual({ Groceries: ["corner foods"] });
+  const sent = JSON.stringify(decisionsRequest("m", [txn("e", "2026-11-05", -7, "Mystery Hut")], ["Groceries"], given, new Map()));
+  expect(sent).not.toMatch(/2026-11-05|Business/);
+});

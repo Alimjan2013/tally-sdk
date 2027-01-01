@@ -139,16 +139,15 @@ A write sent from any other origin is refused, a sibling subdomain included. For
 
 ## An AI that keeps your tally (MCP)
 
-Set `MCP_URL` to `/mcp` on your server's public address, e.g. `https://money.example/mcp`, and any MCP client can ask about a tally: compare months, find payments and subscriptions, follow net worth, see what is behind a person's balance, what waits for an answer, and why something was filed the way it was. Those tools are in `src/server/mcp/tools.ts` and only read. The ones in `src/server/mcp/edits.ts` change something: file payments, split bills, answer questions, settle a balance, remember a rule or a habit, add a payment or a receipt.
+Set `MCP_URL` to `/mcp` on your server's public address, e.g. `https://money.example/mcp`, and any MCP client can ask about a tally: compare months, find payments and subscriptions, follow net worth, see what is behind a person's balance, what waits for an answer, and why something was filed the way it was. Those tools are in `src/server/mcp/tools.ts` and only read. The ones in `src/server/mcp/edits.ts` change something: file payments, split bills, answer questions, settle a balance, remember a rule for a shop, add a payment or a receipt.
 
 **Reading is what an app gets.** Its user allows changes, or cuts it off, for each app, at any time:
 
 | Route | |
 |---|---|
-| `GET /api/ai` | the apps with their `access`, the last 50 changes, the habits |
+| `GET /api/ai` | the apps with their `access` and the last 50 changes |
 | `PUT /api/ai/access {client, access}` | `read`, `edit` or `off`; works at once, also for a token given out before |
 | `POST /api/ai/changes/:id/undo` | takes one change back, all of it |
-| `PUT /api/ai/habits {habits}` | what every AI is told about how the books are kept |
 
 **A file goes in through a link.** With `UPLOAD_PAGE` set to a page of your app, the `upload_link` tool gives the user `UPLOAD_PAGE#<secret>`: one import, for 30 minutes, without signing in. Your page keeps the secret in the fragment and sends it as `X-Upload-Token` to these routes. They bring files in and tell nothing but how many of their lines are new. Only a hash of the secret is stored; cutting the app off ends its links. The import is one change of that app, with one undo.
 
