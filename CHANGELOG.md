@@ -1,5 +1,11 @@
 # @is-ali/tally-sdk
 
+## 3.1.0
+
+### Minor Changes
+
+- AI apps get a code instead of a person's name, with a link to your page of them (`PERSON_PAGE`, `PAYMENT_PAGE`). ([#114](https://github.com/Alimjan2013/tally-sdk/pull/114))
+
 ## 3.0.0
 
 ### Major Changes
