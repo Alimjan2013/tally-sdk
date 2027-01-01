@@ -11,12 +11,12 @@
  */
 import { about, homeCurrency } from "./currency";
 import { accountsFrom } from "./know";
-import { isJoint, shareOf } from "./accounts";
+import { isJoint, shareOf, type AccountDef } from "./accounts";
 import { debtJudgment, entriesOn } from "./debts";
 import { undoOf, without } from "./undo";
 import { personIn } from "./names";
 import type { Person } from "./people";
-import { bankText, isExpense, isTransfer, type Txn } from "./report";
+import { bankText, isExpense, isTransfer, isWithPerson, type Txn } from "./report";
 import { setRow } from "./row-change";
 import { inSharedEvent } from "./steps/groups";
 import type { Change } from "./store";
@@ -46,28 +46,81 @@ const dayGap = (a: string, b: string) => Math.abs(Date.parse(`${a}T00:00:00Z`) -
 export type OwnOutflow = Pick<Txn, "id" | "date" | "amountHome">;
 
 /** Your own money on its way to another of your accounts: where a top-up of the joint account can come from. */
-export const ownOutflows = (l: Pick<Loaded, "rows" | "things">, from = ""): OwnOutflow[] => {
+export const ownOutflows = (l: Pick<Loaded, "rows" | "things" | "current">, from = ""): OwnOutflow[] => {
   const accounts = accountsFrom(l.things);
-  return l.rows.filter((t) => t.account && !isJoint(t.account, accounts) && isTransfer(t) && (t.amountHome ?? 0) < 0 && t.date >= from);
+  const own = l.rows.filter((t) => t.account && !isJoint(t.account, accounts));
+  const ids = new Set(own.map((t) => t.id));
+  // What arrived on another account of your own is not what arrived here.
+  const elsewhere = new Set(own.flatMap((t) => { const to = l.current("fact", t.id, "transfer")?.value as string | undefined; return to && ids.has(to) ? [t.id, to] : []; }));
+  return own.filter((t) => isTransfer(t) && !t.to && !elsewhere.has(t.id) && (t.amountHome ?? 0) < 0 && t.date >= from);
 };
 
+/** A card the bank names on top-ups, and whose it seems to be. */
+export interface TopUpCard {
+  /** As the bank prints it, e.g. "*4444": what goes into that person's bank names. */
+  card: string;
+  count: number;
+  amount: number;
+  /** How many of them left one of your own accounts. */
+  fromYou: number;
+  /** Whose you said it is. */
+  said: "me" | "partner" | null;
+  likely: "me" | "partner" | null;
+}
+
+/** Money one of you put into the joint account, also when it was for a cost of the other. */
+export const topUpsOf = (rows: Txn[], accounts: AccountDef[]): Txn[] => rows.filter((t) => isJoint(t.account, accounts) && (t.amountHome ?? 0) > 0 && (isTransfer(t) || isWithPerson(t)));
+
+const cardOn = (t: Txn) => /\*\d{4}\b/.exec(bankText(t))?.[0];
+/** A card payment reaches the bank's list up to so many days later, a transfer within a day. */
+const CARD_DAYS = 5;
+/** So many top-ups by a card, mostly out of your accounts, say it is yours whatever its name says. */
+const SURE = 3;
+
 /**
- * Who put money into the joint account, per top-up: from the bank text; one nobody is named for is yours when the
- * same amount left one of your own accounts within a day (each payment out counts once).
+ * Who put money into the joint account, per top-up: whoever the bank text names. One nobody is named for is yours when
+ * the same amount left one of your own accounts then; each payment out counts once, a named top-up's first. A card is
+ * one person's, so all its top-ups are judged together. `cards`: the ones you haven't said, or where your accounts say otherwise.
  */
-export function topUpsBy(topUps: Txn[], people: Pick<Person, "relation" | "aliases">[], ownOut: OwnOutflow[]): Map<string, "me" | "partner" | null> {
+export function whoPutIn(topUps: Txn[], people: Pick<Person, "relation" | "aliases">[], ownOut: OwnOutflow[]): { by: Map<string, "me" | "partner" | null>; cards: TopUpCard[] } {
   const unused = [...ownOut];
-  const named = (t: Txn, relation: string) => people.some((p) => p.relation === relation && personIn(bankText(t), p));
-  return new Map(
-    topUps.map((t) => {
-      if (named(t, "me")) return [t.id, "me"];
-      if (named(t, "partner")) return [t.id, "partner"];
-      const i = unused.findIndex((o) => o.amountHome != null && cents(-o.amountHome) === cents(t.amountHome!) && dayGap(o.date, t.date) <= 1);
-      if (i < 0) return [t.id, null];
-      unused.splice(i, 1);
-      return [t.id, "me"];
-    }),
-  );
+  const named = (t: Txn) => (["me", "partner"] as const).find((relation) => people.some((p) => p.relation === relation && personIn(bankText(t), p))) ?? null;
+  /** Takes the payment out a top-up came from, the nearest day first. */
+  const take = (t: Txn, days: number, from = unused): boolean => {
+    const fits = from.filter((o) => o.amountHome != null && cents(-o.amountHome) === cents(t.amountHome!) && dayGap(o.date, t.date) <= (o.date < t.date ? 1 : days));
+    const nearest = fits.sort((a, b) => dayGap(a.date, t.date) - dayGap(b.date, t.date))[0];
+    if (nearest) from.splice(from.indexOf(nearest), 1);
+    return !!nearest;
+  };
+  const sorted = [...topUps].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  const by = new Map<string, "me" | "partner" | null>();
+  const byCard = new Map<string, Txn[]>();
+  const nameless: Txn[] = [];
+  for (const t of sorted) {
+    const card = cardOn(t);
+    const who = named(t);
+    by.set(t.id, who);
+    if (card) byCard.set(card, [...(byCard.get(card) ?? []), t]);
+    else if (who === "me") take(t, 1);
+    else if (!who) nameless.push(t);
+  }
+  // Before your own accounts begin, nothing can be said from them.
+  const first = addDays(ownOut.reduce((d, o) => (o.date < d ? o.date : d), "9999-01-01"), -CARD_DAYS);
+  const cards = [...byCard].map(([card, list]) => {
+    const pool = [...unused];
+    const here = list.filter((t) => t.date >= first);
+    const fromYou = here.filter((t) => take(t, CARD_DAYS, pool)).length;
+    return { card, list, fromYou, mostly: fromYou > 0 && fromYou * 2 >= here.length, hardly: here.length > 0 && fromYou * 4 <= here.length };
+  });
+  const out: TopUpCard[] = [];
+  for (const { card, list, fromYou, mostly, hardly } of cards.sort((a, b) => b.fromYou / b.list.length - a.fromYou / a.list.length || a.card.localeCompare(b.card))) {
+    const said = by.get(list[0]!.id) ?? null;
+    if (said === "me" || (!said && mostly)) for (const t of list) by.set(t.id, "me"), take(t, CARD_DAYS);
+    const wrong = said === "partner" && mostly && fromYou >= SURE;
+    if ((!said && !mostly) || wrong) out.push({ card, count: list.length, amount: r2(list.reduce((s, t) => s + t.amountHome!, 0)), fromYou, said, likely: wrong ? "me" : hardly ? "partner" : null });
+  }
+  for (const t of nameless) if (take(t, 1)) by.set(t.id, "me");
+  return { by, cards: out.sort((a, b) => b.amount - a.amount || a.card.localeCompare(b.card)) };
 }
 
 /** What you said a joint payment was, if you did. */
@@ -101,7 +154,7 @@ export function jointQuestions(l: Loaded, today: string, days = 60): JointQuesti
   const from = addDays(today, -days);
   const joint = l.rows.filter((t) => isJoint(t.account, accounts) && t.amountHome && t.date >= addDays(from, -BEFORE));
   const topUps = joint.filter((t) => t.amountHome! > 0 && isTransfer(t)).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
-  const by = topUpsBy(topUps, l.people, ownOutflows(l, addDays(from, -BEFORE - 1)));
+  const { by } = whoPutIn(topUpsOf(l.rows, accounts), l.people, ownOutflows(l));
   // Both of you putting in the same is how the account is filled, not one of you paying something back.
   const alone = topUps.filter((t) => by.get(t.id) && !topUps.some((o) => by.get(o.id) !== by.get(t.id) && cents(o.amountHome!) === cents(t.amountHome!) && dayGap(o.date, t.date) <= 2));
   const asked = new Set(l.core.judgments.filter((j) => j.subjectType === "fact" && !j.undone && (j.field === "whose" || (j.field === "share" && j.by === "you"))).map((j) => j.subjectId));

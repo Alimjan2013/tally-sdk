@@ -167,6 +167,7 @@ What it pays is half yours (its `share`).
 
 - Sometimes it only fronted a cost for one of you, who then puts the money back. `joint.questions()` lists those payments with the likeliest answer in `by`; `joint.answer(rowId, whose)` settles one.
 - A shared cost you paid yourself counts half once the joint account pays you back.
+- `people.joint(months?)` says who keeps it going: what `you` and your `partner` put in for the two of you, what it `spent` on you both, and what came in from elsewhere (`unknown`, `other`). Money sent by mistake, and a cost of only one of you, is in none of them; in minus `spent` is what the balance changed by. `cards` lists top-up cards it can't place, or that your accounts say are yours: put the card in that person's `aliases`.
 - When you split a joint payment with friends, `myWeight` is the two of you together: 2 when you were both there.
 
 ### Split a group's costs

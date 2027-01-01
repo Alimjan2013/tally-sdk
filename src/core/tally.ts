@@ -23,6 +23,7 @@ import { importStep, lineProblem, type ImportRow } from "./steps/import";
 import { runPipeline, runStep, type StepName } from "./pipeline";
 import { undoOf } from "./undo";
 import { jointOps } from "./joint";
+import { jointSplit } from "./places/joint-split";
 import { viewOf, type Ledger, type Loaded } from "./view";
 import { rowOps } from "./ops/rows";
 import { receiptOps } from "./ops/receipts";
@@ -33,7 +34,7 @@ import { debtOps } from "./ops/debts";
 import { decisionOps } from "./ops/decisions";
 import { historyOps } from "./ops/history";
 import { privateNames, withPeople } from "./everyone";
-import { createPerson, listPeople, loadJoint, mergePeople, splitPerson, updatePerson, type Person, type PersonInput } from "./people";
+import { createPerson, listPeople, mergePeople, splitPerson, updatePerson, type Person, type PersonInput } from "./people";
 import { createTrip, deleteTrip, listTrips, tagRows, updateTrip, type TripInput } from "./trips";
 import { balances, type Debt } from "./debts";
 import { summarizeSubscriptions } from "./subscriptions";
@@ -259,7 +260,7 @@ export function createTally(o: TallyOptions) {
       get: async (id: string) => (await withPeople(io, [id])).people.find((p) => p.id === id) ?? null,
       /** Every name to keep out of what a model reads. */
       names: async () => privateNames(await io.load()),
-      joint: (months?: number) => loadJoint(io, months),
+      joint: async (months?: number) => jointSplit(await io.load(), months),
     },
     /**
      * Joint payments one of you put back: whose cost was it? `questions()` lists the open ones with the likeliest answer

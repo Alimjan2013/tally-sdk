@@ -53,12 +53,19 @@ export function answerOn(l: Pick<Loaded, "current">, id: string): Said | null {
   return said?.value && !(kind?.by === "you" && kind.created > said.created) ? (said.value as Said) : null;
 }
 
-const read = new WeakMap<Loaded, { lines: Line[]; rounds: Round[] }>();
+/** `lines`, and what they were read with: the cases of money that went and came back (`rounds`), and on the joint account the
+ * transfers to you for a shared purchase you had paid (`paidYouBack`) and your money put in for its other owner (`forPartner`). */
+export interface Read {
+  lines: Line[];
+  rounds: Round[];
+  paidYouBack: Set<string>;
+  forPartner: Set<string>;
+}
+const read = new WeakMap<Loaded, Read>();
 
 export const readLines = (l: Loaded): Line[] => readAll(l).lines;
 
-/** The lines, and the cases of money that went and came back that they were read with. */
-export function readAll(l: Loaded): { lines: Line[]; rounds: Round[] } {
+export function readAll(l: Loaded): Read {
   const known = read.get(l);
   if (known) return known;
   const now = readNow(l);
@@ -66,7 +73,7 @@ export function readAll(l: Loaded): { lines: Line[]; rounds: Round[] } {
   return now;
 }
 
-function readNow(l: Loaded): { lines: Line[]; rounds: Round[] } {
+function readNow(l: Loaded): Read {
   const know = knowFrom(l.things);
   const notesOf = bankNotesOf(l);
   const facts = new Map(l.core.facts.map((f) => [f.id, f]));
@@ -178,7 +185,8 @@ function readNow(l: Loaded): { lines: Line[]; rounds: Round[] } {
   const rounds = roundsOf(l, whoOf);
   cameRound(l, lines, rounds);
   settle(lines);
-  return { lines, rounds };
+  const putInFor = rows.filter((t) => isJoint(t.account, know.accounts) && t.amountHome! > 0 && forPartner.has(`${t.date} ${-toCents(t.amountHome!)}`));
+  return { lines, rounds, paidYouBack: usedUp, forPartner: new Set(putInFor.map((t) => t.id)) };
 }
 
 /** Puts money that went and came back where it was all along: yours after a mistake, with them while it was lent. */

@@ -253,3 +253,31 @@ describe("a cost split with a friend", () => {
       expect([await sums(h.tally), (await h.tally.debts.balances())[0]!.owes]).toEqual([{ spent, earned: 0, saved: 0, withOthers: 0, waiting: 0 }, 0]);
     })));
 });
+
+describe("who keeps the joint account going", () => {
+  const split = async (lines: Line[]) => {
+    const h = await after(lines);
+    const { you, partner, unknown, other, spent, months } = await h.tally.people.joint();
+    return { you, partner, unknown, other, spent, months };
+  };
+  const change = (x: { you: number; partner: number; unknown: number; other: number; spent: number }) => Math.round((x.you + x.partner + x.unknown + x.other - x.spent) * 100) + 0;
+  const nameless = fc.record({ account: fc.constant<Account>("Joint"), date: day, name: fc.constantFrom("Card top-up by *4444", "Card top-up by *5555", "Interest", `From ${FRIEND}`), amount });
+  const toPartner = fc.record({ account: fc.constant<Account>("Joint"), date: day, name: fc.constant(`To ${PARTNER}`), amount: amount.map((a) => -a) });
+  const shared = fc.array(fc.oneof(bought, topUp, fromPartner, nameless, toPartner, paidBack), { maxLength: 14 }).map((x) => numbered("life-", x.flat()));
+
+  always("what went in less what went out is what its balance changed by, every month", () =>
+    check(fc.asyncProperty(shared, async (lines) => {
+      const got = await split(lines);
+      const joint = lines.filter((l) => l.account === "Joint");
+      const moved = (month: string) => joint.filter((l) => l.date.startsWith(month)).reduce((s, l) => s + Math.round(l.amount * 100), 0) + 0;
+      expect(change(got)).toBe(moved(""));
+      expect(got.months.map((m) => [m.month, change(m)])).toEqual(got.months.map((m) => [m.month, moved(m.month)]));
+    })));
+
+  always("money sent there by mistake changes none of it", () =>
+    check(fc.asyncProperty(shared, day, fc.integer({ min: 1000, max: 9000 }), fc.boolean(), async (lines, date, a, mine) => {
+      const round = mine ? [...between("Main", "Joint", date, a), ...between("Joint", "Main", date, a)] : [{ account: "Joint" as const, date, name: `From ${PARTNER}`, amount: a }, { account: "Joint" as const, date, name: `To ${PARTNER}`, amount: -a }];
+      const [was, is] = [await split(lines), await split([...lines, ...numbered("round-", round)])];
+      expect({ ...is, months: is.months.filter((m) => was.months.some((w) => w.month === m.month)) }).toEqual(was);
+    })));
+});

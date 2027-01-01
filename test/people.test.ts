@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { runStep } from "../src/core/pipeline";
-import { DEMO_ACCOUNTS } from "../src/core/demo";
-import { jointSplit, type Person } from "../src/core/people";
+import type { Person } from "../src/core/people";
 import { aliasHit } from "../src/core/names";
 import { summarizeTrip, validateTrip } from "../src/core/trips";
 import { balances, matchMoneyIn, splitParts, type Debt } from "../src/core/debts";
@@ -369,36 +368,6 @@ describe("the ledger on Postgres", () => {
     const row = await insertTxn("2026-11-15", 380, "Payment from MAIJA VIRTANEN", { kind: "Spend", category: "Trip" });
     expect((await runStep(storeOf(db).store, "settle", { today: "2026-12-01" })).settled).toBe(1);
     expect((await storeOf(db).debts.list()).find((d) => d.txnId === row && d.kind === "repaid")?.personId).toBe(b.id);
-  });
-});
-
-describe("joint account", () => {
-  it("splits top-ups between you, your partner and unknown", () => {
-    const people = [person("me", "Robin", ["Robin Example"], "me"), person("p", "Partner", ["Sam Example"], "partner")];
-    const rows = [
-      txn("1", "2026-11-04", 50, "Transfer from EXAMPLE ROBIN", { account: "Our Home", kind: "Move" }),
-      txn("2", "2026-11-04", 50, "Transfer from SAM EXAMPLE", { account: "Our Home", kind: "Move" }),
-      txn("3", "2026-11-10", 800, "Google Pay deposit by *4444", { account: "Our Home", kind: "Move" }),
-      txn("4", "2026-11-11", -80, "Greengrocer", { account: "Our Home", kind: "Spend" }),
-      txn("5", "2026-10-20", 100, "Transfer from SAM EXAMPLE", { account: "Our Home", kind: "Move" }),
-    ];
-    const j = jointSplit(rows, people, [], DEMO_ACCOUNTS);
-    expect(j.months).toEqual([
-      { month: "2026-11", you: 50, partner: 50, unknown: 800, spent: 80 },
-      { month: "2026-10", you: 0, partner: 100, unknown: 0, spent: 0 },
-    ]);
-    expect([j.you, j.partner, j.unknown]).toEqual([50, 150, 800]);
-    expect(j.unknownRows.map((r) => r.id)).toEqual(["3"]);
-  });
-
-  it("counts a nameless top-up as yours when the same amount left your own account within a day, once", () => {
-    const rows = [
-      txn("1", "2026-10-15", 640, "Open banking deposit", { account: "Our Home", kind: "Move" }),
-      txn("2", "2026-10-15", 640, "Open banking deposit", { account: "Our Home", kind: "Move" }),
-      txn("3", "2026-10-20", 640, "Open banking deposit", { account: "Our Home", kind: "Move" }),
-    ];
-    const j = jointSplit(rows, [], [{ id: "o", date: "2026-10-14", amountHome: -640 }], DEMO_ACCOUNTS);
-    expect([j.you, j.unknown]).toEqual([640, 1280]);
   });
 });
 

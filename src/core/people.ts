@@ -1,17 +1,11 @@
 /**
- * People (you, partner, friends, family), the bank names that mean them, and who put money into the joint account.
+ * People (you, partner, friends, family), the bank names that mean them.
  * What people owe you is its own ledger (debts.ts).
  */
-import { addMonth, daysBefore, r2 } from "./util";
-import { todayOf } from "./time-zone";
 import { defineEntity, f } from "./entity";
 import { bankPeople, notAPerson, withPeople } from "./everyone";
 import { thingUpdate, type Ledger } from "./view";
-import { isTransfer, type Txn } from "./report";
-import { isJoint, type AccountDef } from "./accounts";
-import { accountsFrom } from "./know";
 import { peopleOf, toPerson } from "./merged";
-import { ownOutflows, topUpsBy, type OwnOutflow } from "./joint";
 
 /** "other": a landlord, a company, anyone you only lay money out for (a deposit, an advance) and get it back from. */
 export const RELATIONS = ["me", "partner", "friend", "family", "other"] as const;
@@ -133,69 +127,4 @@ const ORDER = ["me", "partner", "family", "friend", "other"];
 export async function listPeople(io: Ledger): Promise<Person[]> {
   const l = await io.load();
   return [...l.people, ...bankPeople(l).filter((p) => !notAPerson(p.name))].sort((a, b) => +a.archived - +b.archived || ORDER.indexOf(a.relation) - ORDER.indexOf(b.relation) || a.name.localeCompare(b.name));
-}
-
-// ---------- the joint account ----------
-
-export interface JointMonth {
-  month: string;
-  you: number;
-  partner: number;
-  /** Top-ups tally can't tell who made (add the name or card to someone's bank names). */
-  unknown: number;
-  /** All spending from the joint account that month (your half counts in your totals). */
-  spent: number;
-}
-
-export interface JointSplit {
-  months: JointMonth[];
-  you: number;
-  partner: number;
-  unknown: number;
-  spent: number;
-  unknownRows: { id: string; date: string; name: string; amountHome: number }[];
-}
-
-/**
- * Who topped up the joint account: you, your partner, or not known. From the bank text of each
- * top-up; a top-up nobody is named for is yours when the same amount left one of your own
- * accounts within a day (each payment out counts once).
- */
-export function jointSplit(rows: Txn[], people: Person[], ownOut: OwnOutflow[], accounts: AccountDef[]): JointSplit {
-  const by = topUpsBy(rows.filter((t) => isJoint(t.account, accounts) && (t.amountHome ?? 0) > 0 && isTransfer(t)), people, ownOut);
-  const months = new Map<string, JointMonth>();
-  const out: JointSplit = { months: [], you: 0, partner: 0, unknown: 0, spent: 0, unknownRows: [] };
-  for (const t of rows) {
-    if (!isJoint(t.account, accounts) || t.amountHome == null) continue;
-    const m = months.get(t.date.slice(0, 7)) ?? months.set(t.date.slice(0, 7), { month: t.date.slice(0, 7), you: 0, partner: 0, unknown: 0, spent: 0 }).get(t.date.slice(0, 7))!;
-    if (t.amountHome < 0) {
-      if (t.kind === "Spend") m.spent -= t.amountHome;
-      continue;
-    }
-    if (!isTransfer(t)) continue;
-    const who = by.get(t.id);
-    if (who === "me") m.you += t.amountHome;
-    else if (who === "partner") m.partner += t.amountHome;
-    else {
-      m.unknown += t.amountHome;
-      out.unknownRows.push({ id: t.id, date: t.date, name: t.name, amountHome: t.amountHome });
-    }
-  }
-  out.months = [...months.values()].sort((a, b) => b.month.localeCompare(a.month)).map((m) => ({ ...m, you: r2(m.you), partner: r2(m.partner), unknown: r2(m.unknown), spent: r2(m.spent) }));
-  for (const m of out.months) (out.you += m.you), (out.partner += m.partner), (out.unknown += m.unknown), (out.spent += m.spent);
-  out.you = r2(out.you);
-  out.partner = r2(out.partner);
-  out.unknown = r2(out.unknown);
-  out.spent = r2(out.spent);
-  out.unknownRows.sort((a, b) => b.date.localeCompare(a.date));
-  return out;
-}
-
-export async function loadJoint(io: Ledger, months = 12): Promise<JointSplit> {
-  const l = await io.load();
-  const from = `${addMonth(todayOf(l.things), 1 - months).slice(0, 7)}-01`;
-  const accounts = accountsFrom(l.things);
-  const joint = (a: string | null) => isJoint(a, accounts);
-  const rows = l.rows.filter((t) => joint(t.account) && t.date >= from);
-  return jointSplit(rows, await listPeople(io), ownOutflows(l, daysBefore(from, 1)), accounts);
 }
