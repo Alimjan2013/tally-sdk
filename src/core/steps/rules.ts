@@ -6,6 +6,8 @@
  *
  * A line in another currency with no value in yours yet would count as 0, so it waits for review with a note
  * saying so. Once its value is known (core/fx.ts, or you give it), your rules decide it like any other.
+ *
+ * Money back from a shop you never paid from that account waits too (steps/refunds.ts).
  */
 import { knowFrom } from "../know";
 import { merchantRulesOf } from "../merchant-rules";
@@ -16,6 +18,7 @@ import { isExchange, isTransfer, merchantKey } from "../report";
 import type { Change } from "../store";
 import type { StepContext } from "./context";
 import { decidedRow } from "./decided-row";
+import { refundCheck } from "./refunds";
 
 export function rulesStep(core: Core, ctx: Pick<StepContext, "id">) {
   const current = currentOf(core.judgments);
@@ -30,17 +33,19 @@ export function rulesStep(core: Core, ctx: Pick<StepContext, "id">) {
   const waiting = (id: string) =>
     !!current("fact", id, "review")?.value && ["kind", "review"].every((x) => current("fact", id, x)!.by === "rule") && ["category", "to", "share", "shared"].every((x) => (current("fact", id, x)?.by ?? "rule") === "rule");
   const open = core.facts.filter((f) => f.type === "bank" && !current("fact", f.id, "ignore") && (!current("fact", f.id, "kind") || waiting(f.id)));
+  const eurOf = (id: string) => current("fact", id, "eur")?.value as number | null | undefined;
+  const checked = refundCheck(core, core.facts.filter((f) => f.type === "bank" && !current("fact", f.id, "ignore")), eurOf);
   const summary = { decided: 0, skipped: 0, byRules: 0, needsReview: 0 };
   const changes: Change[][] = [];
   for (const f of open) {
-    const d = decideBankRow(rawOf(f, current("fact", f.id, "eur")?.value), know, merchant);
+    const d = decideBankRow(rawOf(f, eurOf(f.id)), know, merchant);
     if ("skip" in d) {
       summary.skipped++;
       changes.push([{ op: "judge", judgment: { of: f.id, field: "ignore", value: true, by: "rule", batch: ctx.id(), confidence: 1, reason: d.reason } }]);
       continue;
     }
     const again = !!current("fact", f.id, "kind");
-    const r = d.row;
+    const r = d.sign === 1 ? checked(f, d.row) : d.row;
     if (r.amountHome === null && !isTransfer(r) && !isExchange(r)) {
       r.needsReview = true;
       r.notes = [r.notes, `No ${home} value for this ${r.currency} line: give its ${home} amount to count it`].filter(Boolean).join(" · ");

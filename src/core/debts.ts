@@ -13,7 +13,7 @@
  *
  * Settle-up (an engine step): money in that names a person who owes you about that much becomes their
  * repayment. Undo puts the row back as it was. An equal amount with no name, or far more than they owe, is
- * only suggested.
+ * only suggested. Money out to a person you owe is you paying it back in the same way, up to what you owe.
  */
 import { addDays, toCents as cents, r2 } from "./util";
 import { judge, judgeFields, type Loaded } from "./view";
@@ -21,7 +21,7 @@ import { setRow } from "./row-change";
 import type { Change } from "./store";
 import type { StepContext } from "./steps/context";
 import type { Maker } from "./project";
-import { bankText, myAmount, type Txn } from "./report";
+import { bankText, isExpense, myAmount, type Txn } from "./report";
 import { PERSON } from "./types";
 import { namedOn } from "./names";
 import type { Person } from "./people";
@@ -186,6 +186,17 @@ export function matchMoneyIn(row: Pick<Txn, "date" | "amountHome" | "name" | "ba
   return parts.length > 1 ? { ambiguous: true } : null;
 }
 
+/**
+ * Whom you pay back with this money out: the one person it names, when you owe them that much. People round up, so a little
+ * more is still that; much more is something else too, and yours to say.
+ */
+function matchMoneyOut(row: Pick<Txn, "date" | "amountHome" | "name" | "bankName">, people: Pick<Person, "id" | "name" | "aliases">[], bals: Balance[], bankNotes: string): Match {
+  const named = namedOn(bankText(row), bankNotes, people);
+  const b = named.length === 1 ? bals.find((x) => x.personId === named[0]!.id && x.owes < 0) : undefined;
+  if (!b || -row.amountHome! > -b.owes * 1.1 || !b.entries.some((d) => d.amount < 0 && d.date <= row.date)) return null;
+  return { personId: b.personId, personName: b.name, confidence: 0.97, reason: `The bank names ${b.name}, whom you owe ${(-b.owes).toFixed(2)}` };
+}
+
 /** A debt entry: a judgment about a person (field "debt"). */
 export const debtJudgment = (personId: string, value: Record<string, unknown>, by: Maker, batch?: string, o: { confidence?: number | null; reason?: string; proposed?: boolean } = {}) =>
   judge({ subject: "person", id: personId, field: "debt", value, by, batch: batch ?? null, ...o });
@@ -206,15 +217,16 @@ export interface SettleResult {
  * The engine's settle-up step. Money in from the last five months, still open or filed as a
  * payback, that pays back someone who owes you becomes a Move with them, against their balance.
  * Income a rule filed counts only when it names them and is exactly what they owe, or one thing they owe (a company
- * paying back a cost next to your salary). Never the joint account; a row you or an undo decided is left alone.
+ * paying back a cost next to your salary). Money out to a person that waits for an answer pays back what you owe them.
+ * Never the joint account; a row you or an undo decided is left alone.
  */
-export function settleStep(l: Loaded, ctx: Pick<StepContext, "id" | "today">): { summary: SettleResult; changes: Change[][] } {
+export function settleStep(l: Loaded, ctx: Pick<StepContext, "id" | "today">, skip: ReadonlySet<string> = new Set()): { summary: SettleResult; changes: Change[][] } {
   const out: SettleResult = { checked: 0, settled: 0, suggested: 0, ambiguous: 0 };
   const changes: Change[][] = [];
   if (!l.debts.length) return { summary: out, changes };
   const bals = balances(l.people, l.debts);
-  if (!bals.some((b) => b.owes > 0)) return { summary: out, changes };
-  const touched = new Set<string>();
+  if (!bals.some((b) => b.owes)) return { summary: out, changes };
+  const touched = new Set<string>(skip);
   const yours = new Set<string>();
   for (const j of l.core.judgments) {
     if (j.subjectType === "person" && j.field === "debt" && !j.undone && j.value?.txn) touched.add(j.value.txn);
@@ -227,14 +239,16 @@ export function settleStep(l: Loaded, ctx: Pick<StepContext, "id" | "today">): {
   const accounts = accountsFrom(l.things);
   const home = homeCurrency(l.things);
   const rows = l.rows
-    .filter((t) => t.date >= since && (t.amountHome ?? 0) > 0 && !isJoint(t.account, accounts) && !touched.has(t.id) && !t.matched)
+    .filter((t) => t.date >= since && !!t.amountHome && !isJoint(t.account, accounts) && !touched.has(t.id) && !t.matched)
+    .filter((t) => t.amountHome! > 0 || (t.needsReview && isExpense(t) && t.share === 1))
     .filter((t) => t.needsReview || t.kind === "Spend" || t.kind === "Earn" || (t.kind === "Move" && t.to === PERSON))
     .filter((t) => (t.kind === "Move" && t.to === PERSON) || !yours.has(t.id))
     .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
   const bankNotes = new Map(l.core.facts.map((f) => [f.id, f.data.bankNotes]));
   for (const t of rows) {
     out.checked++;
-    const m = matchMoneyIn(t, l.people, bals, bankNotes.get(t.id) ?? "", home);
+    const note = bankNotes.get(t.id) ?? "";
+    const m = t.amountHome! > 0 ? matchMoneyIn(t, l.people, bals, note, home) : matchMoneyOut(t, l.people, bals, note);
     if (!m) continue;
     // An employer's rule files all its money as income: only a payment of exactly what it owes you is an expense paid back, not pay.
     if (t.kind === "Earn" && !t.needsReview && !("personId" in m && m.confidence >= SETTLE_SURE && owesExactly(bals.find((b) => b.personId === m.personId)!, t.amountHome!))) continue;

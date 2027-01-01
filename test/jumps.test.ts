@@ -102,10 +102,11 @@ describe("what is not", () => {
   });
 
   it("a small refund, or the same one against a large month", async () => {
-    expect(await (await books()).arrive(["r", "Main", "2026-11-20", "Refund Lamp shop", 190])).toEqual([]);
-    const large = await books(["car", "Main", "2026-11-05", "Car repair", -3000]);
+    const lamp: Line = ["lamp", "Main", "2026-10-10", "Refund Lamp shop", -300];
+    expect(await (await books(lamp)).arrive(["r", "Main", "2026-11-20", "Refund Lamp shop", 190])).toEqual([]);
+    const large = await books(lamp, ["car", "Main", "2026-11-05", "Car repair", -3000]);
     expect(await large.arrive(["r", "Main", "2026-11-20", "Refund Lamp shop", 300])).toEqual([]);
-    expect(await (await books()).arrive(["r", "Main", "2026-11-20", "Refund Lamp shop", 300])).toHaveLength(1);
+    expect(await (await books(lamp)).arrive(["r", "Main", "2026-11-20", "Refund Lamp shop", 300])).toHaveLength(1);
   });
 
   it("the joint account paying you back for a shared purchase: half of it is the change, not all", async () => {

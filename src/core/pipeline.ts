@@ -7,7 +7,7 @@
  *   transfers  money that came back whole; the two sides of a move between your accounts; savings and settlements with no other side
  *   receipts   waiting receipts, invoices and bookings onto their bank line
  *   groups     shared events: claims onto bank rows, your part of the event on your rows (core/steps/groups.ts)
- *   settle     money in that pays back someone who owes you
+ *   settle     refunds of a cost you split; money in from someone who owes you, or out to someone you owe
  *   model      rows still open: your earlier rows first, then the model (only with an AI key)
  *   recurring  subscriptions and fixed costs
  *
@@ -19,6 +19,7 @@
 import { daysBefore } from "./util";
 import { stepContext, type StepContext } from "./steps/context";
 import { rulesStep } from "./steps/rules";
+import { splitRefunds } from "./steps/refunds";
 import { receiptsStep } from "./steps/receipts";
 import { settleStep } from "./debts";
 import { valueStep } from "./fx";
@@ -78,7 +79,11 @@ export const PIPELINE = {
     const r = groupsStep(l, groups, ctx);
     return { summary: r.summary, changes: r.changes, after: r.links.length || r.created.length ? () => io!.save(r.links, r.created) : undefined };
   },
-  settle: settleStep,
+  settle(l, ctx) {
+    const back = splitRefunds(l, ctx);
+    const r = settleStep(l, ctx, back.ids);
+    return { summary: { ...r.summary, refunds: back.ids.size }, changes: [...back.changes, ...r.changes] };
+  },
   // Waiting accounts too, so the answers are there on the day they count; not before you said what their kinds of line are.
   model: (l, ctx) => modelStep(withWaiting(l, true), ctx),
   recurring: recurringStep,
