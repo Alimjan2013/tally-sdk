@@ -1,5 +1,12 @@
 # @is-ali/tally-sdk
 
+## 2.4.0
+
+### Minor Changes
+
+- Once you took a copy, a `copy_due` notice asks for the next one from the 1st of each month. ([#108](https://github.com/Alimjan2013/tally-sdk/pull/108))
+- `GET /api/copy` is all of someone's tally as one zip, photos too; `restoreCopy` in `./node` opens it on any computer. ([#108](https://github.com/Alimjan2013/tally-sdk/pull/108))
+
 ## 2.3.0
 
 ### Minor Changes
