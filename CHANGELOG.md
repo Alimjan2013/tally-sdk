@@ -1,5 +1,11 @@
 # @is-ali/tally-sdk
 
+## 3.2.0
+
+### Minor Changes
+
+- The Notion copy runs every day instead of every Monday. ([#120](https://github.com/Alimjan2013/tally-sdk/pull/120))
+
 ## 3.1.1
 
 ### Patch Changes
