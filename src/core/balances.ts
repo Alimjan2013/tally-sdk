@@ -12,6 +12,7 @@ import type { Kind } from "./types";
 
 import { isOtherRevolutProduct } from "./parsers/revolut";
 import { balanceAccounts, type AccountDef } from "./accounts";
+import type { LoanProgress } from "./loans";
 import { isMove } from "./report";
 
 /** Your accounts with a tracked balance. */
@@ -197,12 +198,14 @@ export interface BalanceSummary {
   unknown: { name: string; currency: string; owed: boolean }[];
   /** Repayments since the last check that don't say which bank they paid: the one tally took (`to`), or the one you said. */
   unnamed: { id: string; date: string; name: string; amount: number; currency: string; to: string | null; said: boolean }[];
+  /** Your loans with set payments (loans.ts). They are in no balance and not in netWorthHome. */
+  loans: LoanProgress[];
   /** Units of each currency per 1 of your home currency. */
   rates: Record<string, number>;
   ratesDate: string | null;
 }
 
-export function summarize(snaps: Snapshot[], rows: BalanceRow[], rates: Record<string, number>, ratesDate: string | null, today: string, defs: AccountDef[], more: Pick<BalanceSummary, "unknown" | "unnamed"> = { unknown: [], unnamed: [] }): BalanceSummary {
+export function summarize(snaps: Snapshot[], rows: BalanceRow[], rates: Record<string, number>, ratesDate: string | null, today: string, defs: AccountDef[], more: Pick<BalanceSummary, "unknown" | "unnamed"> = { unknown: [], unnamed: [] }): Omit<BalanceSummary, "loans"> {
   const accounts: AccountBalance[] = toBalanceAccounts(defs).map((a) => {
     const now = expectedAt(snaps, rows, a.key, today, defs, rates);
     const rate = rates[a.currency];

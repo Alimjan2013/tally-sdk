@@ -246,7 +246,7 @@ export function createTally(o: TallyOptions) {
       },
     },
     /** Account balances: today's summary, snapshots you or a statement gave, and the history. */
-    balances: { summary: balance.loadBalances, addSnapshot: balance.addSnapshot, archiveSnapshot: balance.archiveSnapshot, fromStatement: balance.saveStatementBalances, history: balance.balanceHistory, owe: balance.owe, paidTo: balance.paidTo },
+    balances: { summary: balance.loadBalances, addSnapshot: balance.addSnapshot, archiveSnapshot: balance.archiveSnapshot, fromStatement: balance.saveStatementBalances, history: balance.balanceHistory, owe: balance.owe, paidTo: balance.paidTo, saveLoans: balance.saveLoans },
     /** Everyone you share money with: who you told tally about and who the bank names. And the joint account split. */
     people: {
       list: () => listPeople(io),

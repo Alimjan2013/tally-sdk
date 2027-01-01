@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { expectedAt, makeSnapshot, validateCalibrate, type Snapshot } from "../../core/balances";
+import { validateLoans } from "../../core/loans";
 import { addDays, isDay } from "../../core/util";
 import { st, type AppType } from "../context";
 import { route } from "../route";
@@ -66,6 +67,9 @@ route(balancesRoutes, "post", "/balances/owed/undo", { body: readSaved }, async 
 route(balancesRoutes, "post", "/balances/paid-to", {
   body: (b) => (Array.isArray(b?.ids) && b.ids.length && b.ids.every((x: unknown) => typeof x === "string") && (b.bank === null || typeof b.bank === "string") ? { ids: b.ids as string[], bank: b.bank as string | null } : "body must be { ids, bank }"),
 }, async (c, { ids, bank }) => st(c).balances.paidTo(ids, bank));
+
+/** PUT /api/loans  body: { loans: [{ name, payments: [{ month, amount }], repaid?, savedIn?: [{ account, upTo? }] }] }: all your loans with set payments. How far they are is in GET /api/balances. */
+route(balancesRoutes, "put", "/loans", { body: (b) => validateLoans(b?.loans) }, async (c, loans) => ({ loans: await st(c).balances.saveLoans(loans) }));
 
 function readSaved(b: any): { snapshots: string[]; missed: string[] } | string {
   const ok = Array.isArray(b?.saved) && b.saved.length && b.saved.length <= 100 && b.saved.every((x: any) => typeof x?.snapshot?.id === "string" && (x.missed === null || typeof x.missed === "string"));
