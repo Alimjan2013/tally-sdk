@@ -1,5 +1,5 @@
 /**
- * Monthly read-only copy of tally in Notion (tally is the data; Notion is only a mirror).
+ * Daily read-only copy of tally in Notion (tally is the data; Notion is only a mirror).
  *
  * For each table (groups, transactions, receipt items, balances, rules):
  *   - a tally row with a notion_id: its Notion page is updated where a field differs;
