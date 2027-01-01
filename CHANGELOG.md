@@ -1,5 +1,15 @@
 # @is-ali/tally-sdk
 
+## 2.0.0
+
+### Major Changes
+
+- Breaking: what you owe each bank is a balance (`balances.owe`) in your net worth; the monthly card question is gone. ([#99](https://github.com/Alimjan2013/tally-sdk/pull/99))
+
+### Patch Changes
+
+- `POST /api/balances/owed` also takes what accounts without a balance hold, all in one save. ([#101](https://github.com/Alimjan2013/tally-sdk/pull/101))
+
 ## 1.3.2
 
 ### Patch Changes
