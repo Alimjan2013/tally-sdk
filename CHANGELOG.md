@@ -1,5 +1,11 @@
 # @is-ali/tally-sdk
 
+## 1.3.1
+
+### Patch Changes
+
+- A China Merchants Bank account printed under two numbers counts once; lines already there twice step back. ([#95](https://github.com/Alimjan2013/tally-sdk/pull/95))
+
 ## 1.3.0
 
 ### Minor Changes
