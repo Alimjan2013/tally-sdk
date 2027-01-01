@@ -140,7 +140,7 @@ See [`examples/split-bill.ts`](../examples/split-bill.ts): a dinner shared three
 
 1. `people.create({ name, aliases })`. `aliases` are how their name shows in your bank text.
 2. `run()`, then `debts.split(rowId, { people: [{ personId, weight: 1 }], myWeight: 1 })`. The row now costs you only your part.
-3. `run()` again whenever new money is in. It books a repayment when the bank text names the person and the amount is about what they owe. An equal amount with no name, or far more than they owe, is only suggested (`decisions.suggestions()`): it can be a shop's refund.
+3. `run()` again whenever new money is in. It books a repayment when the bank text names the person and the amount is about what they owe. An equal amount with no name, or far more than they owe, is only suggested (`decisions.suggestions()`): it can be a shop's refund. Money out to a person you owe is booked as paying them back in the same way, and a refund of a cost you split is split like that cost.
 
 `debts.balances()` gives what each person owes, with the entries behind it. `debts.assign(rowId, personId)` books a repayment by hand, `debts.add(personId, amount, note)` writes down an IOU with no bank row, and `debts.remove(id)` takes an entry back.
 

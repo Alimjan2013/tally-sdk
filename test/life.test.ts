@@ -18,6 +18,8 @@ interface Situation {
   comes: Sums;
   /** What you say about the first payment, before the later ones arrive. */
   say?: (h: Home, id: string) => Promise<unknown>;
+  /** What you say about the last payment, at the end. */
+  then?: (h: Home, id: string) => Promise<unknown>;
   /** What the friend owes in the end (below 0: you owe them). */
   owes?: number;
   /** How often tally asks why money came back. */
@@ -67,8 +69,9 @@ const LIFE: Record<string, Situation[]> = {
   ],
   "money a friend lent you": [
     { what: "isn't earned", lines: [fromFriend(3, 400)], say: withFriend, comes: { withOthers: -400 }, owes: -400 },
-    { what: "isn't spent when you give it back", lines: [fromFriend(3, 400), toFriend(20, 400)], say: withFriend, comes: {}, owes: 0, gap: true },
-    { what: "isn't spent when you give part of it back", lines: [fromFriend(3, 400), toFriend(20, 150)], say: withFriend, comes: { withOthers: -250 }, owes: -250, gap: true },
+    { what: "isn't spent when you give it back", lines: [fromFriend(3, 400), toFriend(20, 400)], say: withFriend, comes: {}, owes: 0 },
+    { what: "isn't spent when you give part of it back", lines: [fromFriend(3, 400), toFriend(20, 150)], say: withFriend, comes: { withOthers: -250 }, owes: -250 },
+    { what: "much more than you owe is something else too: yours to say", lines: [fromFriend(3, 40), toFriend(20, 150)], say: withFriend, comes: { spent: 150, withOthers: -40 }, owes: -40 },
   ],
   "a deposit": [
     { what: "comes back whole", lines: [on("Main", 3, "Landlord deposit", -900), on("Main", 28, "Landlord deposit", 900)], comes: {} },
@@ -79,7 +82,29 @@ const LIFE: Record<string, Situation[]> = {
     { what: "of a part", lines: [on("Main", 3, "Chair shop", -80), on("Main", 12, "Chair shop", 30)], comes: { spent: 50 } },
     { what: "of one of two equal charges", lines: [on("Main", 3, "Chair shop", -80), { ...on("Main", 3, "Chair shop", -80) }, on("Main", 6, "Chair shop", 80)], comes: { spent: 80 } },
     { what: "on the joint account", lines: [on("Joint", 3, "Chair shop", -80), on("Joint", 12, "Chair shop", 30)], comes: { spent: 25 } },
-    { what: "of a cost you split: your friend's half is theirs again", lines: [on("Main", 3, "Side cafe", -80), on("Main", 12, "Side cafe", 80)], say: halves, comes: {}, owes: 0, gap: true },
+    { what: "of a cost you split: your friend's half is theirs again", lines: [on("Main", 3, "Side cafe", -80), on("Main", 12, "Side cafe", 80)], say: halves, comes: {}, owes: 0 },
+    { what: "of a part of a cost you split", lines: [on("Main", 3, "Side cafe", -80), on("Main", 12, "Side cafe", 30)], say: halves, comes: { spent: 25, withOthers: 25 }, owes: 25 },
+    { what: "of a cost you split, after your friend paid: their half is theirs to get", lines: [on("Main", 3, "Side cafe", -80), fromFriend(5, 40), on("Main", 12, "Side cafe", 80)], say: halves, comes: { withOthers: -40 }, owes: -40 },
+    { what: "that could be of a cost you split or of another one: as before", lines: [on("Main", 3, "Side cafe", -80), on("Main", 4, "Side cafe", -60), on("Main", 12, "Side cafe", 30)], say: halves, comes: { spent: 70, withOthers: 40 }, owes: 40 },
+    { what: "with no payment to that shop anywhere: waits for you", lines: [on("Main", 12, "Chair shop", 80)], comes: { waiting: 80 } },
+    { what: "of more than you paid there: waits for you", lines: [on("Main", 3, "Chair shop", -10), on("Main", 12, "Chair shop", 80)], comes: { spent: 10, waiting: 80 } },
+    { what: "of two purchases at once", lines: [on("Main", 3, "Chair shop", -50), on("Main", 4, "Chair shop", -40), on("Main", 12, "Chair shop", 80)], comes: { spent: 10 } },
+    { what: "onto another account of yours: waits for you", lines: [on("Main", 3, "Chair shop", -80), on("Spare", 12, "Chair shop", 80)], comes: { spent: 80, waiting: 80 } },
+    { what: "onto your card, of something the joint account paid: waits for you", lines: [on("Joint", 3, "Chair shop", -80), on("Main", 12, "Chair shop", 80)], comes: { spent: 40, waiting: 80 } },
+    { what: "into the joint account, of something you paid: waits for you", lines: [on("Main", 3, "Chair shop", -80), on("Joint", 12, "Chair shop", 80)], comes: { spent: 80, waiting: 80 } },
+    { what: "of small change isn't worth a question", lines: [on("Main", 12, "Chair shop", 5)], comes: { spent: -5 } },
+  ],
+  "a card you top up and can only spend in one place": [
+    { what: "is spent when you top it up", lines: [on("Main", 3, "Side cafe card", -50)], comes: { spent: 50 } },
+    { what: "what you get back of it takes off what you spent", lines: [on("Main", 3, "Side cafe card", -50), on("Main", 20, "Side cafe card", 30)], comes: { spent: 20 } },
+  ],
+  "paid in parts": [
+    { what: "each part is spent when you pay it", lines: [on("Main", 3, "Chair shop", -40), on("Main", 13, "Chair shop", -40), on("Main", 23, "Chair shop", -40)], comes: { spent: 120 } },
+    { what: "and sent back halfway: what you paid comes back", lines: [on("Main", 3, "Chair shop", -40), on("Main", 13, "Chair shop", -40), on("Main", 20, "Chair shop", 80)], comes: {} },
+  ],
+  "collecting money for someone else": [
+    { what: "isn't earned while it waits with you", lines: [fromFriend(3, 100)], say: withFriend, comes: { withOthers: -100 }, owes: -100 },
+    { what: "isn't spent when you pass it on, once you said whose it was", lines: [fromFriend(3, 100), on("Main", 5, "To Kim Third", -100)], say: withFriend, then: withFriend, comes: {}, owes: 0 },
   ],
   "cash": [
     { what: "is spent when you take it out", lines: [on("Main", 3, "ATM withdrawal", -60)], comes: { spent: 60 } },
@@ -100,7 +125,7 @@ const LIFE: Record<string, Situation[]> = {
 const NOTHING = { spent: 0, earned: 0, saved: 0, withOthers: 0, waiting: 0 };
 const END = "2026-12-31";
 
-async function live({ lines, say, answer }: Situation, bitByBit: boolean) {
+async function live({ lines, say, then, answer }: Situation, bitByBit: boolean) {
   const h = await home(bitByBit ? lines[0]!.date : END);
   const all = importable(lines);
   const days = bitByBit ? [...new Set(all.map((l) => l.date))] : [];
@@ -112,6 +137,7 @@ async function live({ lines, say, answer }: Situation, bitByBit: boolean) {
   }
   for (const d of days) await h.sync(all.filter((l) => l.date === d), d);
   await h.sync(all, END);
+  if (then) await then(h, (await h.tally.rows.list()).find((r) => r.date === lines.at(-1)!.date)!.id);
   if (answer) for (const q of (await h.tally.places.list()).returned) await h.tally.places.returned(q.id, answer);
   const asks = (await h.tally.places.list()).returned.length;
   const owes = (await h.tally.debts.balances()).find((b) => b.personId === h.friend)?.owes ?? 0;

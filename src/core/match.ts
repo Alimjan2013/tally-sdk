@@ -50,7 +50,8 @@ export interface MatchResult {
   /**
    * Incoming ids that pair with a joint-account settlement: you paid a shared
    * purchase personally and took the money back from the joint account. The joint side
-   * is already a 50% expense, so this side is a payback (Spend, money in), not a transfer.
+   * is already a 50% expense, so this side is a payback (Spend, money in), not a transfer. Not when the joint side only
+   * moved money: then the purchase itself is down as shared.
    */
   paybacks: string[];
 }
@@ -95,6 +96,8 @@ export function matchTransfers(rows: MatchRow[], know?: Pick<Know, "unpaired" | 
     for (const i of ins) {
       if (o.account === i.account) continue;
       if (!sameMoney(o, i)) continue;
+      // Put into the joint account by your partner: never the other side of a transfer of yours.
+      if (know && isJoint(i.account, know.accounts) && know.partner.test(i.name) && !know.me.test(i.name)) continue;
       const gap = days(o.date, i.date);
       if (gap <= windowDays) candidates.push({ o, i, gap });
     }
@@ -108,7 +111,7 @@ export function matchTransfers(rows: MatchRow[], know?: Pick<Know, "unpaired" | 
     used.add(o.id);
     used.add(i.id);
     pairs.push([o.id, i.id]);
-    if (o.settlement && !i.said && isTransfer(i)) paybacks.push(i.id);
+    if (o.settlement && !isTransfer(o) && !i.said && isTransfer(i)) paybacks.push(i.id);
   }
 
   // No other side found: your "unpaired" rules say where unimported own money went.
@@ -156,7 +159,7 @@ export function planMatch(rows: MatchCandidate[], know?: Know) {
   const toFlag = unmatched.filter((id) => !open.find((r) => r.id === id)!.reviewed);
   // Settlements linked earlier whose other side is still counted as a plain transfer.
   for (const r of rows)
-    if (r.settlement)
+    if (r.settlement && !isTransfer(r))
       for (const to of r.linkedTo) {
         const other = rows.find((x) => x.id === to);
         if (other && !other.said && isTransfer(other) && !paybacks.includes(other.id)) paybacks.push(other.id);

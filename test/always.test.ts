@@ -3,8 +3,6 @@
  * A failure prints the smallest case it could find, and a seed. To look for more than CI does:
  *
  *   ALWAYS_RUNS=2000 ALWAYS_SEED=$RANDOM bunx vitest run --project sdk test/always.test.ts
- *
- * `gap`: a rule tally breaks today. Such a test fails once the rule holds: turn it into `always` then.
  */
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
@@ -15,7 +13,6 @@ import { FRIEND, home, importable, ME, PARTNER, sums, US, type Account, type Lin
 const RUNS = Number(process.env.ALWAYS_RUNS ?? 40);
 const SEED = Number(process.env.ALWAYS_SEED ?? 20260101);
 const always = (name: string, fn: () => Promise<void>) => it(name, fn, 60_000 + RUNS * 200);
-const gap = (name: string, fn: () => Promise<void>) => it.fails(`GAP: ${name}`, fn, 60_000);
 const check = <T>(p: fc.Property<T>) => fc.assert(p, { numRuns: RUNS, seed: SEED });
 
 const FIRST = "2026-09-01";
@@ -101,23 +98,52 @@ describe("money that goes round and ends where it began costs nothing", () => {
     })));
 });
 
+describe("what a shop gives back", () => {
+  const cost = amount.filter((a) => a >= 20);
+  const part = fc.integer({ min: 1, max: 100 });
+
+  always("on a cost you split takes off your part and your friend's, together just what came back", () =>
+    check(fc.asyncProperty(day, cost, part, fc.integer({ min: 1, max: 4 }), fc.boolean(), async (date, a, percent, parts, joint) => {
+      const back = Math.max(1, Math.round(a * percent)) / 100;
+      const account = joint ? "Joint" : "Main";
+      const lines = numbered("life-", [{ account, date, name: "Side cafe", amount: -a }, { account, date: addDays(date, 9), name: "Side cafe", amount: back }]);
+      const h = await after(lines.slice(0, 1));
+      await h.tally.debts.split(await idOf(h.tally, "life-0"), { people: [{ personId: h.friend, weight: parts }], myWeight: joint ? 2 : 1 });
+      await h.sync(importable(lines));
+      const { spent } = await sums(h.tally);
+      const owed = (await h.tally.debts.balances())[0]?.owes ?? 0;
+      const mine = joint ? 0.5 : 1;
+      expect(Math.abs(spent / mine + owed - (a - back))).toBeLessThan(0.03);
+      const theirs = ((a - back) * parts) / (parts + (joint ? 2 : 1));
+      expect(Math.abs(owed - theirs)).toBeLessThan(0.02);
+    })));
+
+  always("without a payment to that shop on the same account changes no total until you answer", () =>
+    check(fc.asyncProperty(simple, day, large, own, async (lines, date, a, account) => {
+      const got = numbered("back-", [{ account, date, name: "Nowhere shop", amount: a }]);
+      const { waiting: _, ...with_ } = await sums((await after([...lines, ...got])).tally);
+      const { waiting: __, ...without } = await sums((await after(lines)).tally);
+      expect(with_).toEqual(without);
+    })));
+});
+
 describe("when and how often tally syncs doesn't matter", () => {
   always("each line in any sync, in any order, or all at once", () =>
     check(fc.asyncProperty(noPaybacks, fc.array(fc.integer({ min: 0, max: 3 }), { minLength: 40, maxLength: 40 }), async (lines, when) => {
       const syncs = [0, 1, 2, 3].map((n) => lines.filter((_, i) => when[i % when.length] === n));
       const [bits, once] = [(await after(...syncs)).tally, (await after(lines)).tally];
-      // Which two lines are one transfer can differ: the gap below.
+      // Which of two equal lines is the other side can differ.
       const filed = async (t: Tally) => Object.entries(await rows(t)).map(([id, { kind, category, to, share }]) => [id, kind, category, to, share]);
       expect({ months: await months(bits), filed: await filed(bits) }).toEqual({ months: await months(once), filed: await filed(once) });
     })));
 
-  gap("a transfer isn't paired with your partner's top-up because its own other side comes a sync later", () =>
+  always("a transfer isn't paired with your partner's top-up because its own other side comes a sync later", () =>
     check(fc.asyncProperty(day, amount, async (date, a) => {
       const lines = numbered("life-", [{ account: "Joint", date, name: `From ${PARTNER}`, amount: a }, ...between("Main", "Spare", addDays(date, 1), a)]);
       expect(await rows((await after(lines.slice(0, 2), lines.slice(2))).tally)).toEqual(await rows((await after(lines)).tally));
     })));
 
-  gap("what the joint account paid back counts once, also when your own bank is more than a week behind", () =>
+  always("what the joint account paid back counts once, also when your own bank is more than a week behind", () =>
     check(fc.asyncProperty(day, amount, async (date, a) => {
       const lines = numbered("life-", [{ account: "Main", date, name: "Chair shop", amount: -a }, ...between("Joint", "Main", date, a)]);
       expect(await months((await after(lines.slice(0, 2), lines.slice(2))).tally)).toEqual(await months((await after(lines)).tally));
