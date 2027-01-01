@@ -55,6 +55,11 @@ route(rulesRoutes, "patch", "/rule-items/:id", { body: validateRuleItem }, async
   return rule ? { rule } : c.json({ error: "no such rule" }, 404);
 });
 
+/** POST /api/rule-items/:id/move-word {word, category} -> gives one word of a category rule another category. `made` is the rule it stands in now. */
+route(rulesRoutes, "post", "/rule-items/:id/move-word", {
+  body: (b: any) => (typeof b?.word === "string" && b.word.length <= 200 && typeof b.category === "string" && b.category.trim() && b.category.length <= 100 && !b.category.includes(",") ? { word: b.word as string, category: b.category as string } : "Choose a category."),
+}, async (c, { word, category }, id) => (await st(c).rules.moveWord(id, word, category)) ?? c.json({ error: "no such rule" }, 404));
+
 const ANSWERS = ["gift", "gift-in", "refund", "payback", "move", "other-spend"] as const;
 function validateCategory(b: any): { name: string; set: CategoryRole } | string {
   const name = typeof b?.name === "string" ? b.name.trim() : "";

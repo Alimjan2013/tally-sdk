@@ -192,7 +192,7 @@ export function createTally(o: TallyOptions) {
     /** Categories: the ones you made and the ones rows use; what each means to you; rename or merge one everywhere. */
     categories: { list: rowsOps.categoryOptions, save: settings.saveCategory, rename: settings.renameCategory },
     /** Rules that decide new rows, the merchant rules ("items") under them, and the rule worth asking about after an answer (`offer` saves nothing). */
-    rules: { list: settings.listRules, save: settings.saveRule, delete: settings.deleteRule, items: settings.listRuleItems, setItem: settings.setRuleItem, offer: decision.offerRule, decline: settings.declineRule },
+    rules: { list: settings.listRules, save: settings.saveRule, delete: settings.deleteRule, items: settings.listRuleItems, setItem: settings.setRuleItem, moveWord: settings.moveWord, offer: decision.offerRule, decline: settings.declineRule },
     /** Receipts, invoices and other documents attached to rows; `waiting` lists the ones with no row yet. */
     receipts: {
       save: receipt.saveReceipt,

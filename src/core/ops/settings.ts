@@ -144,6 +144,36 @@ export function settingsOps(io: Ledger) {
       await io.write(stmts);
       return ruleItems((await io.load()).things).find((r) => r.id === id)!;
     },
+    /**
+     * Gives one word of a category rule another category. It gets a rule of its own beside the one it was in, so it
+     * stands where it stood against every other rule; before it only where a word left there would catch its lines.
+     * Returns the new rule's id, or null when there is no such rule or word. To undo: give the old rule its `words`
+     * back and turn the new one off.
+     */
+    async moveWord(id: string, word: string, category: string): Promise<{ made: string } | null> {
+      const things = (await io.load()).things;
+      const list = ruleItems(things).filter((r) => r.list === "category");
+      const cur = list.find((r) => r.id === id);
+      const to = category.trim();
+      if (!to) throw new Error("Choose a category.");
+      if (!cur?.words!.includes(word)) return null;
+      if (cur.into === to) return { made: id };
+      const left = cur.words!.filter((w) => w !== word);
+      const text = word.replace(/\\b|\^|\$/g, "").replace(/\\(.)/g, "$1");
+      const first = left.some((w) => new RegExp(w, "i").test(text));
+      const made = crypto.randomUUID();
+      const at = list.indexOf(cur) + (first ? 0 : 1);
+      const order = new Map([...list.slice(0, at).map((r) => r.id), made, ...list.slice(at).map((r) => r.id)].map((x, n) => [x, n]));
+      await io.write([
+        ...list.map((r) => {
+          const data = { ...things.find((t) => t.id === r.id)!.data, order: order.get(r.id)! };
+          if (r !== cur) return thingUpdate(r.id, { data });
+          return left.length ? thingUpdate(r.id, { data: { ...data, pattern: left.join("|") } }) : thingUpdate(r.id, { data, archived: true });
+        }),
+        thingInsert({ id: made, type: "rule", key: `category:${made}`, name: word, data: { list: "category", order: order.get(made)!, pattern: word, category: to } }),
+      ]);
+      return { made };
+    },
     /** Adds the rule for a shop, or replaces the one it had. `batch` is for `undo`, which brings the old one back. */
     async saveRule(rule: Omit<MerchantRule, "id">): Promise<MerchantRule & { batch: string }> {
       const batch = crypto.randomUUID();

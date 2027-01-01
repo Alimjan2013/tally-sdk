@@ -145,6 +145,41 @@ describe("the words of a category rule", () => {
   });
 });
 
+describe("a word moved to another category", () => {
+  const setUp = async () => {
+    const tally = createTally({ store: memoryStore(), today: () => "2026-11-30" });
+    await tally.tell({
+      accounts: [{ name: "Main" }],
+      categoryRules: [{ pattern: "ride eats|diner", category: "Eating out" }, { pattern: "ride|cloud|cloud store", category: "Travel" }, { pattern: "garden", category: "Home" }],
+      rules: [{ id: "shop", when: {}, then: { kind: "Spend", category: "@merchant", review: "noCategory" } }],
+    });
+    const of = async (name: string) => classify(raw(name, -5), await tally.know()).category;
+    const ruleWith = async (w: string) => (await tally.rules.items()).find((r) => r.on && r.words?.includes(w))!;
+    return { tally, of, ruleWith };
+  };
+
+  it("takes its lines along and leaves every other word as it was", async () => {
+    const { tally, of, ruleWith } = await setUp();
+    await tally.rules.moveWord((await ruleWith("ride")).id, "ride", "Work");
+    expect([await of("Ride"), await of("Ride Eats"), await of("Cloud"), await of("Garden")]).toEqual(["Work", "Eating out", "Travel", "Home"]);
+    // "cloud" stays behind and would catch it: then the moved word goes first.
+    await tally.rules.moveWord((await ruleWith("cloud store")).id, "cloud store", "Shopping");
+    expect([await of("Cloud Store"), await of("Cloud")]).toEqual(["Shopping", "Travel"]);
+  });
+
+  it("can be undone, also when it was the only word", async () => {
+    const { tally, of, ruleWith } = await setUp();
+    const was = await ruleWith("garden");
+    const { made } = (await tally.rules.moveWord(was.id, "garden", "Hobby"))!;
+    expect(await of("Garden")).toBe("Hobby");
+    await tally.rules.setItem(was.id, { words: was.words!, on: true });
+    await tally.rules.setItem(made, { on: false });
+    expect(await of("Garden")).toBe("Home");
+    expect(await tally.rules.moveWord(was.id, "nothing", "Hobby")).toBeNull();
+    await expect(tally.rules.moveWord(was.id, "garden", " ")).rejects.toThrow("Choose a category");
+  });
+});
+
 describe("telling tally your rules again", () => {
   it("replaces your list, and leaves the rules and answers of an account a bill brought", async () => {
     const tally = createTally({ store: memoryStore(), today: () => "2026-11-30" });
