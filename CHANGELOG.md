@@ -1,5 +1,11 @@
 # @is-ali/tally-sdk
 
+## 2.3.0
+
+### Minor Changes
+
+- `rules.items` gives each rule's parts (`rule`, `words`, `into`), and `rules.setItem` can change a rule's `words`. ([#106](https://github.com/Alimjan2013/tally-sdk/pull/106))
+
 ## 2.2.0
 
 ### Minor Changes
