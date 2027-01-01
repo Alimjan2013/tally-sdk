@@ -3,6 +3,7 @@ import { homeCurrency } from "../currency";
 import { acc, accountData, accountWith, rowBalanceNames, type AccountDef, type AccountInput } from "../accounts";
 import { arrivals, fetchRates, makeSnapshot, oldestBase, summarize, type BalanceRow, type Snapshot, type StatementBalance } from "../balances";
 import { accountsFrom, knowFrom } from "../know";
+import { loanProgress, LOANS, loansOf, validateLoans, type Loan } from "../loans";
 import { creditLines, LENDER, withLenders, type CreditLine, type LenderSaid } from "../places/credit";
 import { bankText } from "../report";
 import { namedSavings } from "../rule-engine";
@@ -127,7 +128,18 @@ export function balanceOps(io: Ledger, o: { fetch?: typeof fetch; today: () => P
       const from = oldestBase(snaps);
       const [rows, defs, l] = await Promise.all([from ? listBalanceRows(from) : Promise.resolve([]), listAccounts(), io.load()]);
       const rates = await fetchRates(homeCurrency(l.things), defs, fx ?? o.fetch);
-      return { snaps, rows, summary: summarize(snaps, rows, rates.rates, rates.date, today, defs, await notYet(snaps, defs)) };
+      const summary = summarize(snaps, rows, rates.rates, rates.date, today, defs, await notYet(snaps, defs));
+      return { snaps, rows, summary: { ...summary, loans: loanProgress(loansOf(l.things), summary.accounts, today) } };
+    },
+    /** Your loans with set payments, all of them: one left out is gone. `summary().summary.loans` says how far each is. */
+    async saveLoans(list: Loan[]): Promise<Loan[]> {
+      const value = validateLoans(list);
+      if (typeof value === "string") throw new Error(value);
+      const has = new Set((await listAccounts()).filter((a) => a.balance && a.kind !== "owed").map((a) => a.name));
+      const wrong = value.flatMap((x) => x.savedIn).find((s) => !has.has(s.account));
+      if (wrong) throw new Error(`"${wrong.account}" is no account of yours with a balance.`);
+      await io.write([thingInsert({ type: "setting", key: LOANS, name: "Loans", data: { value } })]);
+      return value;
     },
     /**
      * What you still owe a bank in all: its cards with the instalments that aren't on a bill yet, and its loans. From

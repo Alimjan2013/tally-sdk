@@ -31,7 +31,7 @@ On the tally itself: `tell`, `import`, `run`, `report`, `undo`, `step` (one pipe
 | `tally.categories` | `list()`, `save(name, role)`, `rename(from, to)` |
 | `tally.rules` | `list()`, `save(rule)`, `delete(id)`, `items()`, `setItem(id, { on?, move? })`, `offer(rowId)`, `decline(merchant)` |
 | `tally.accounts` | `list()`, `save(account)`; for one you bring in later: `open(name, currency)`, `questions(name)`, `answer(name, answers)`, `previewStart(name)`, `start(name)`, `stop(name)`, `received(name, { source, from, to }, {})`, `nameFor(name, currency)` |
-| `tally.balances` | `summary(today?)`, `addSnapshot({ account, balance, date? })`, `owe({ bank, owed, date?, missed? })`, `paidTo(ids, bank)`, `archiveSnapshot(id, archived)`, `fromStatement(found)`, `history(from)` |
+| `tally.balances` | `summary(today?)`, `addSnapshot({ account, balance, date? })`, `owe({ bank, owed, date?, missed? })`, `paidTo(ids, bank)`, `saveLoans(loans)`, `archiveSnapshot(id, archived)`, `fromStatement(found)`, `history(from)` |
 | `tally.joint` | `questions()`, `answer(rowId, "me" \| "partner" \| "shared")` |
 | `tally.people` | `list()`, `create(input)`, `update(id, input)`, `joint(months?)`, `get(id)`, `names()`, `merge(id, into)`, `split(id)` |
 | `tally.places` | `list()`, `answer(ids, answer)`, `returned(id, was)` and `even(personId, { category })` (give `{ batch }`), `undo(batch)` |
@@ -132,6 +132,8 @@ Balances, net worth and receipt prices use that day's ECB rate (frankfurter.dev)
 - Say it again later and `missed: { name: "Interest", category: "Fees" }` books what you owe beyond what tally expected as spent.
 - A repayment that doesn't name its bank goes to the likely one. `summary.unnamed` lists those, `paidTo(ids, bank)` puts one right, and `places.undo(batch)` takes that back.
 - Today the purchases and repayments are read from Alipay, WeChat and China Merchants Bank files.
+
+**A loan with set payments.** `balances.saveLoans([{ name: "Van", payments: [{ month: "2027-06", amount: 4500 }], repaid: 0, savedIn: [{ account: "Rainy Day", upTo: 3000 }] }])` keeps the plan. `summary.loans` then says what is repaid, what is put by (the balance of those accounts, all of it or up to an amount), and what to put by each month to have every payment ready. It is a plan only: no balance, spending or net worth changes, and `repaid` is yours to say.
 
 ## Subscriptions and monthly payments
 

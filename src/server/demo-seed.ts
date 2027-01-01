@@ -43,6 +43,7 @@ export async function seedDemo(store: LedgerStore) {
 
   const match = await store.step("transfers", { from: "2026-01-01" });
   for (const s of demoSnapshots()) await store.balances.addSnapshot({ account: s.account, date: s.date, balance: s.balance, currency: s.currency, source: s.source, expected: s.expected, gap: s.gap, note: s.note });
+  await store.balances.saveLoans([{ name: "Camper van", payments: [{ month: "2026-06", amount: 1500 }, { month: "2027-06", amount: 4500 }, { month: "2028-06", amount: 6000 }], repaid: 1500, savedIn: [{ account: "Rainy Day", upTo: 5000 }] }]);
   await store.rules.save({ merchant: "greengrocer", kind: "Spend", category: "Groceries", share: null });
 
   // One linked receipt (Corner Foods) and one still waiting for its bank row.

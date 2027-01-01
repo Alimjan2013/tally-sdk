@@ -310,7 +310,7 @@ export const READ_TOOLS: Tool[] = [
     name: "accounts",
     title: "Accounts, balances and bank syncs",
     description:
-      "Each account's balance and when its lines last came in. Use it when a payment is missing: a bank shows it only once it has posted it, and an account fed by files has nothing after its last file. owed_to_a_bank: what the user still owes on that bank's cards and loans, below 0. not_in_worth_yet: nobody has said what is there or owed, so worth_in_all leaves it out; say so.",
+      "Each account's balance and when its lines last came in. Use it when a payment is missing: a bank shows it only once it has posted it, and an account fed by files has nothing after its last file. owed_to_a_bank: what the user still owes on that bank's cards and loans, below 0. not_in_worth_yet: nobody has said what is there or owed, so worth_in_all leaves it out; say so. loans: loans with set payments, what is repaid and put by for each, and what to put by a month to have every payment ready; worth_in_all leaves them out too.",
     input: {},
     async run(store) {
       const [{ accounts }, balances, connections] = await Promise.all([view(store, "accounts"), view(store, "balances"), listConnections(store.db)]);
@@ -320,6 +320,7 @@ export const READ_TOOLS: Tool[] = [
       return {
         worth_in_all: balances.netWorthHome,
         ...(balances.unknown.length ? { not_in_worth_yet: balances.unknown.map((u) => ({ name: u.name, currency: u.currency, ...(u.owed ? { owed_to_a_bank: true } : {}) })) } : {}),
+        ...(balances.loans.length ? { loans: balances.loans.map(({ open, monthly, savedIn, ...l }) => ({ ...l, not_covered: open, put_by_monthly: monthly, put_by_in: savedIn })) } : {}),
         accounts: names.map((name) => {
           const def = accounts.find((a) => a.name === name);
           const b = balances.accounts.find((x) => x.account === name);
