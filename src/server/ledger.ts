@@ -13,6 +13,7 @@ import { migrate, stepsIn } from "../sqlite/migrate";
 import { ledgerStore } from "../sqlite/ledger";
 import { LEDGER } from "../sqlite/schema";
 import { emptied } from "../sqlite/empty";
+import { copyOf } from "./copy";
 import { callerOf, st, type AppType, type Caller, type LedgerCtx } from "./context";
 import { seedDemo } from "./demo-seed";
 import { trySaveFiles } from "./files";
@@ -58,6 +59,12 @@ api.get("/backups/:day", async (c) => {
   const file = copy && (await c.env.files!.get(copy.key));
   if (!file) return c.json({ error: "not found" }, 404);
   return new Response(file.body, { headers: { "Content-Type": "application/x-ndjson", "Content-Disposition": `attachment; filename="tally-${copy.day}.ndjson"` } });
+});
+
+/** GET /api/copy -> all of it as one zip, with the photos and PDFs, to keep somewhere else (copy.ts). */
+api.get("/copy", async (c) => {
+  const { name, body } = await copyOf(c.env);
+  return new Response(body, { headers: { "Content-Type": "application/zip", "Cache-Control": "no-store", "Content-Disposition": `attachment; filename="${name}"` } });
 });
 
 /**

@@ -5,6 +5,7 @@ import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "c
 import { describe, expect, it } from "vitest";
 import { objectOf, r2Files, type Bindings } from "../../../src/cloudflare";
 import { newToken } from "../../../src/core/tokens";
+import { unzip } from "../../../src/server/zip";
 import { ledgerOf, OWNER } from "./accounts";
 import worker from "./worker";
 
@@ -47,6 +48,14 @@ describe("tally on Cloudflare", () => {
     expect((await call(as("ann"), "/api/backups")).body.files).toHaveLength(1);
     expect((await r2Files(env.FILES).list(`backups/${id}/`))).toHaveLength(1);
     expect(await alarmOf(ledger(id))).toBeGreaterThan(Date.now());
+  });
+
+  it("hands over a copy of everything, with the photos from R2", async () => {
+    await call(as("ann"), "/api/me");
+    const key = `documents/${ledgerOf("ann")}/2026-12-01/0b8a5b2e-55d9-4f43-9a3c-7d7f1f6f9e10/1.jpg`;
+    await r2Files(env.FILES).put(key, new Uint8Array(3_000_000).buffer, "image/jpeg");
+    const r = (await (exports as any).default.fetch("https://tally.test/api/copy", { headers: as("ann") })) as Response;
+    expect(unzip(new Uint8Array(await r.arrayBuffer())).map((f) => [f.name, f.data.length])).toEqual([["ledger.ndjson", expect.any(Number)], [key, 3_000_000]]);
   });
 
   it("shares an event through an object of its own, which a friend's link opens and nothing else", async () => {

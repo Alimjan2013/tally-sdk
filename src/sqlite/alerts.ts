@@ -56,6 +56,20 @@ export async function recordSteps<T extends Record<string, unknown>>(db: Db, out
   return out;
 }
 
+/** You downloaded a copy of everything: this month is done, and next month asks for the next one. */
+export const copyTaken = (db: Db, day: string) =>
+  db.query(
+    `insert into alerts (id, kind, subject, ref, detail, status, first_seen, last_seen) values (?, 'copy_due', 'copy', ?, ?, 'dismissed', ?, ?)
+     on conflict (kind, subject, ref) do update set detail = excluded.detail, status = 'dismissed', last_seen = excluded.last_seen`,
+    [crypto.randomUUID(), day.slice(0, 7), json({ last: day }), now(), now()],
+  );
+
+/** From the 1st: this month's copy, for someone who took one before. Nobody else is asked. */
+export async function copyDue(db: Db, today: string) {
+  const [before] = await db.query<{ last: string }>("select detail ->> 'last' as last from alerts where kind = 'copy_due' order by last desc limit 1");
+  return saveFound(db, ["copy_due"], before ? [{ kind: "copy_due", subject: "copy", ref: today.slice(0, 7), detail: { last: before.last } }] : []);
+}
+
 /** One alert per bank line that can't be read, so a payment never just goes missing. It stays until you've seen it. */
 export async function recordUnread(db: Db, unread: string[]) {
   if (!unread.length) return;

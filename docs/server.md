@@ -51,7 +51,19 @@ for (const c of dbContract(() => myDb())) it(c.name, c.run);
 
 A job that was cut off is tried again after half an hour, three times. One that failed is a notice in that person's Inbox until it works again.
 
-**Backups.** Every night each ledger and each shared event is written to `backups/<id>/<day>.ndjson`: all of it, one row a line. Kept are the last five weeks, and the first one of each month before that. A person lists their own with `GET /api/backups`, takes one with `GET /api/backups/<day>`, and makes one now with `POST /api/backups`. `loadBackup` from `./sqlite` puts one into a new database, and refuses a file that was cut off. Originals (photos, PDFs, emails) are not in it. A backup in the same account as the data is lost with that account: keep a copy somewhere else.
+**Backups.** Every night each ledger and each shared event is written to `backups/<id>/<day>.ndjson`: all of it, one row a line. Kept are the last five weeks, and the first one of each month before that. A person lists their own with `GET /api/backups`, takes one with `GET /api/backups/<day>`, and makes one now with `POST /api/backups`. `loadBackup` from `./sqlite` puts one into a new database, and refuses a file that was cut off. Originals (photos, PDFs, emails) are not in it. A backup in the same account as the data is lost with that account, so keep a copy somewhere else:
+
+**A copy to keep.** `GET /api/copy` is everything a person has as one zip: the ledger as it is now, their shared events as of last night, and the originals. `restoreCopy` makes a working tally of it on any computer, without the server it came from:
+
+```ts
+import { readFileSync } from "node:fs";
+import { openServer, restoreCopy } from "@is-ali/tally-sdk/node";
+
+const { id } = await restoreCopy("./my-money", readFileSync("tally-2027-01-01.zip"));
+const server = openServer("./my-money", { settings: { API_TOKEN: "a long secret" }, owner: id });
+```
+
+It never writes over a ledger that is there. Once someone has taken a copy, the daily check opens a `copy_due` notice in `GET /api/inbox` from the 1st of each month, until they take the next one or dismiss it.
 
 **Imports that overlap.** `POST /api/import/preview` says what a file would do before it does it. `paidWith` lists the cards that paid a wallet's bill, so lines that are also on a card's own statement can be left out; `leftOut` counts lines not read, and `missing` lists months with no bill yet.
 

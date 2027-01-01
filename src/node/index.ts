@@ -12,4 +12,5 @@
 export { nodeDb } from "./db";
 export { folderFiles } from "./files";
 export { openFolder, type Folder, type Kind, type MakeUnit } from "./folder";
+export { restoreCopy } from "./restore";
 export { openServer, type Server } from "./server";

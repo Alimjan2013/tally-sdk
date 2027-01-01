@@ -8,6 +8,7 @@
  *   - bank_rows_off:    a connected bank account whose lines tally doesn't import (say where they go, or "Seen it")
  *   - money_unseen:     money converted into a currency that tally has no lines in on that account afterwards
  *   - bills_missing:    last month's bills aren't all in, for an account whose lines come only from files
+ *   - copy_due:         a new month, and the copy you keep somewhere else is from an earlier one (only once you took one)
  *   - total_jumped:     a sync changed what a month came to by a lot, other than by adding new payments (jumps.ts)
  * The three before it catch missing lines before a total is wrong: tally can't see what it isn't given.
  * The daily check (cron) opens what it finds and resolves what is gone. "Seen it" dismisses an
@@ -21,7 +22,7 @@ import { CONVERSION } from "./fx";
 import type { JumpDetail, Total } from "./jumps";
 import type { Fact } from "./project";
 
-export const ALERT_KINDS = ["balance_gap", "balance_negative", "balance_stale", "bank_expiring", "job_failed", "bank_rows_off", "money_unseen", "bills_missing", "total_jumped"] as const;
+export const ALERT_KINDS = ["balance_gap", "balance_negative", "balance_stale", "bank_expiring", "job_failed", "bank_rows_off", "money_unseen", "bills_missing", "copy_due", "total_jumped"] as const;
 export type AlertKind = (typeof ALERT_KINDS)[number];
 
 /** Names of the scheduled jobs, as their alerts show them. */
@@ -270,6 +271,8 @@ export function describe(a: Found): { title: string; text: string } {
         title: `${money(d.eur, d.home)} went into ${d.currency} on ${d.account}, and tally can't see where it went`,
         text: `${d.count === 1 ? `On ${day(d.first)}` : `${d.count} times since ${day(d.first)}`} ${d.home ?? DEFAULT_CURRENCY} was converted to ${d.currency}, but tally has no ${d.currency} lines from ${d.account} after that, so what the money paid for isn't in your totals. Connect the ${d.account} ${d.currency} account on the Accounts page (or import its statement).`,
       };
+    case "copy_due":
+      return { title: "Download this month's copy of tally", text: `The last one is from ${day(d.last)}. Keep it somewhere that isn't where tally runs.` };
     case "bills_missing":
       return {
         title: `${a.subject}: bring in ${MONTHS[Number(d.month.slice(5)) - 1]}'s bills`,
