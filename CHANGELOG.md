@@ -1,5 +1,11 @@
 # @is-ali/tally-sdk
 
+## 3.3.0
+
+### Minor Changes
+
+- A balance check counts your transfers that only the other account shows so far, and names them (`detail.known`). ([#123](https://github.com/Alimjan2013/tally-sdk/pull/123))
+
 ## 3.2.1
 
 ### Patch Changes
