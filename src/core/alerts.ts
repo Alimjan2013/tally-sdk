@@ -17,8 +17,9 @@
 import { DEFAULT_CURRENCY, formatMoney } from "./currency";
 import { DAY, r2, addDays, daysBetween } from "./util";
 import { cashNames, type AccountDef } from "./accounts";
-import { toBalanceAccounts, movements, type BalanceKey, type BalanceRow, type Snapshot } from "./balances";
+import { toBalanceAccounts, type BalanceKey, type BalanceRow, type Snapshot } from "./balances";
 import { CONVERSION } from "./fx";
+import { gapsOf, linesOf, ordered, type Gap, type KnownMove } from "./gaps";
 import type { JumpDetail, Total } from "./jumps";
 import type { Fact } from "./project";
 
@@ -58,55 +59,47 @@ export function tolerance(account: BalanceKey, reported: number, defs: AccountDe
   return src === "deposits" ? Math.max(25, Math.abs(reported) * 0.02) : 1;
 }
 
-/** How far the rate on the day of a move can be from today's. */
-const RATE_DRIFT = 0.03;
-
-const ordered = (snaps: Snapshot[]) => [...snaps].sort((a, b) => a.date.localeCompare(b.date) || a.created.localeCompare(b.created));
-
 /**
  * Balance problems, worked out again from today's rows (so a row that arrived late fixes an earlier gap).
  * Each statement balance (from the bank or an imported CSV) is checked against the balance before it
- * plus the rows in between.
+ * plus the rows in between, and your transfers that only the other account shows yet (gaps.ts).
  */
 export function checkBalances(snapsIn: Snapshot[], rows: BalanceRow[], today: string, defs: AccountDef[], rates: Record<string, number>): Found[] {
   const out: Found[] = [];
   // Accounts that hold only cash can't go below zero.
   const cash = cashNames(defs);
+  const lines = linesOf(rows, defs, rates);
+  // A balance read part-way through a day can miss rows that were booked later that day (transfers
+  // still on their way, card payments pending). Then the balance after it looks off too, when
+  // measured from the early one. So a gap is not real if this balance adds up from an earlier balance,
+  // or if a later balance adds up from the same starting point: the rows were fine, a balance was just early.
+  const settled = (g: Gap) => {
+    const { account } = g.snap;
+    const snaps = ordered(snapsIn.filter((s) => s.account === account));
+    const i = snaps.findIndex((s) => s.id === g.snap.id);
+    const adds = (from: Snapshot, to: Snapshot) => {
+      const m = lines(account)(from.date, to.date);
+      return Math.abs(r2(to.balance - r2(from.balance + m.sum))) < tolerance(account, to.balance, defs) + m.off;
+    };
+    return snaps.slice(0, i - 1).some((p) => adds(p, g.snap)) || snaps.slice(i + 1).some((t) => t.source === "Statement" && adds(g.prev, t));
+  };
+  const beyond = (g: Gap) => Math.abs(g.gap) >= tolerance(g.snap.account, g.snap.balance, defs) + g.off;
+  const gaps = gapsOf(snapsIn, rows, defs, rates, (g) => beyond(g) && !settled(g));
   // What you owe, and what files feed with gaps, is checked when you like: nothing is wrong with an old number.
   for (const a of toBalanceAccounts(defs.filter((d) => d.kind !== "owed" && d.countsFrom === undefined))) {
     const snaps = ordered(snapsIn.filter((s) => s.account === a.key));
-    const moves = rows.flatMap((r) => movements(r, defs, rates).filter((m) => m.account === a.key).map((m) => ({ ...m, date: r.date })));
-    const between = (from: string, to: string) => {
-      let sum = 0;
-      let n = 0;
-      let off = 0;
-      for (const m of moves) if (m.date > from && m.date <= to) (sum += m.amount), n++, (off += m.converted ? Math.abs(m.amount) * RATE_DRIFT : 0);
-      return { sum: r2(sum), n, off };
-    };
+    const between = lines(a.key);
     // Gaps
     for (let i = 1; i < snaps.length; i++) {
       const s = snaps[i];
       if (s.source !== "Statement" || s.date > addDays(today, -SETTLE_DAYS) || s.date < addDays(today, -GAP_WINDOW_DAYS)) continue;
-      const prev = snaps[i - 1];
-      const mv = between(prev.date, s.date);
-      const expected = r2(prev.balance + mv.sum);
-      const gap = r2(s.balance - expected);
-      if (Math.abs(gap) < tolerance(a.key, s.balance, defs) + mv.off) continue;
-      // A balance read part-way through a day can miss rows that were booked later that day (transfers
-      // still on their way, card payments pending). Then the balance after it looks off too, when
-      // measured from the early one. So a gap is not real if this balance adds up from an earlier balance,
-      // or if a later balance adds up from the same starting point: the rows were fine, a balance was just early.
-      const adds = (from: Snapshot, to: Snapshot) => {
-        const m = between(from.date, to.date);
-        return Math.abs(r2(to.balance - r2(from.balance + m.sum))) < tolerance(a.key, to.balance, defs) + m.off;
-      };
-      const settled = snaps.slice(0, i - 1).some((p) => adds(p, s)) || snaps.slice(i + 1).some((t) => t.source === "Statement" && adds(prev, t));
-      if (settled) continue;
+      const g = gaps.get(s.id)!;
+      if (!beyond(g) || settled(g)) continue;
       out.push({
         kind: "balance_gap",
         subject: a.key,
         ref: s.id,
-        detail: { date: s.date, from: prev.date, fromBalance: prev.balance, rows: mv.n, expected, reported: s.balance, gap, currency: a.currency },
+        detail: { date: s.date, from: g.prev.date, fromBalance: g.prev.balance, rows: g.rows, expected: g.expected, reported: s.balance, gap: g.gap, currency: a.currency, ...(g.known.length ? { known: g.known } : {}) },
       });
     }
     const last = snaps.at(-1);
@@ -247,7 +240,7 @@ export function describe(a: Found): { title: string; text: string } {
     case "balance_gap":
       return {
         title: `${a.subject} is off by ${d.gap > 0 ? "+" : "−"}${money(d.gap, d.currency)}`,
-        text: `On ${day(d.date)} the bank said ${signed(d.reported, d.currency)}, but ${signed(d.fromBalance, d.currency)} on ${day(d.from)} plus ${d.rows} ${d.rows === 1 ? "row" : "rows"} since makes ${signed(d.expected, d.currency)}. ${d.gap > 0 ? "Money came in that tally doesn't have" : "A payment is missing"} (or a row is counted twice).`,
+        text: `On ${day(d.date)} the bank said ${signed(d.reported, d.currency)}, but ${signed(d.fromBalance, d.currency)} on ${day(d.from)} plus ${d.rows} ${d.rows === 1 ? "row" : "rows"} since${((d.known ?? []) as KnownMove[]).map((k) => ` and ${money(k.amount, d.currency)} ${k.amount > 0 ? "from" : "to"} ${k.account} on ${day(k.date)}, not in its own rows yet,`).join("")} makes ${signed(d.expected, d.currency)}. ${d.gap > 0 ? "Money came in that tally doesn't have" : "A payment is missing"} (or a row is counted twice).`,
       };
     case "balance_negative":
       return {

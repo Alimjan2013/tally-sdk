@@ -2,10 +2,11 @@
 import { homeCurrency } from "../currency";
 import { acc, accountData, accountWith, rowBalanceNames, type AccountDef, type AccountInput } from "../accounts";
 import { arrivals, fetchRates, makeSnapshot, oldestBase, summarize, type BalanceRow, type Snapshot, type StatementBalance } from "../balances";
+import { gapsOf } from "../gaps";
 import { accountsFrom, knowFrom } from "../know";
 import { loanProgress, LOANS, loansOf, validateLoans, type Loan } from "../loans";
 import { creditLines, LENDER, withLenders, type CreditLine, type LenderSaid } from "../places/credit";
-import { bankText } from "../report";
+import { bankText, isMove, type Txn } from "../report";
 import { namedSavings } from "../rule-engine";
 import type { Ledger } from "../view";
 import { bankNotesOf, judge, thingInsert } from "../view";
@@ -52,6 +53,19 @@ export function balanceOps(io: Ledger, o: { fetch?: typeof fetch; today: () => P
     const facts = new Map(l.core.facts.map((x) => [x.id, x]));
     const bankNotes = bankNotesOf(l);
     const know = knowFrom(l.things);
+    const accountNames = new Set(accountsFrom(l.things).map((a) => a.name));
+    const dayOf = new Map(l.rows.map((t) => [t.id, t.date]));
+    const otherDay = new Map<string, string>();
+    for (const t of l.rows) {
+      const other = l.current("fact", t.id, "transfer")?.value;
+      if (other && dayOf.has(other)) otherDay.set(t.id, dayOf.get(other)!).set(other, t.date);
+    }
+    /** A transfer to yourself whose other side isn't here: to which account, when the bank said so. */
+    const open = (t: Txn): BalanceRow["open"] => {
+      if (!isMove(t) || t.to || t.matched) return undefined;
+      if (t.otherAccount && accountNames.has(t.otherAccount)) return t.otherAccount;
+      return know.me.test(bankText(t)) || undefined;
+    };
     const owes = new Map((await owing()).map((x) => [x.id, x]));
     // What arrived just after `from` may have left just before it.
     const rows = l.rows
@@ -59,7 +73,7 @@ export function balanceOps(io: Ledger, o: { fetch?: typeof fetch; today: () => P
       .map((t) => {
         const x = facts.get(t.id)!;
         const o = owes.get(t.id);
-        return { date: t.date, account: t.account!, name: t.name, amount: x.data.origAmount ?? x.amount ?? t.amountHome ?? 0, currency: t.origCurrency ?? x.currency, fee: Number(x.data.fee ?? 0), importId: x.externalId ?? "", kind: t.kind, to: t.to ?? null, bankNotes: bankNotes(t.id), amountHome: t.amountHome, home: x.currency, names: namedSavings(bankText(t), know), ...(o ? { owes: { to: o.lender, amount: fromCents(o.cents), moved: o.moved } } : {}) };
+        return { date: t.date, account: t.account!, name: t.name, amount: x.data.origAmount ?? x.amount ?? t.amountHome ?? 0, currency: t.origCurrency ?? x.currency, fee: Number(x.data.fee ?? 0), importId: x.externalId ?? "", kind: t.kind, to: t.to ?? null, bankNotes: bankNotes(t.id), amountHome: t.amountHome, home: x.currency, names: namedSavings(bankText(t), know), open: open(t), otherDay: otherDay.get(t.id), ...(o ? { owes: { to: o.lender, amount: fromCents(o.cents), moved: o.moved } } : {}) };
       }) as BalanceRow[];
     return arrivals(rows, accountsFrom(l.things)).filter((r) => r.date > from);
   }
@@ -129,6 +143,10 @@ export function balanceOps(io: Ledger, o: { fetch?: typeof fetch; today: () => P
       const [rows, defs, l] = await Promise.all([from ? listBalanceRows(from) : Promise.resolve([]), listAccounts(), io.load()]);
       const rates = await fetchRates(homeCurrency(l.things), defs, fx ?? o.fetch);
       const summary = summarize(snaps, rows, rates.rates, rates.date, today, defs, await notYet(snaps, defs));
+      // What each balance was off by was saved with it: lines that came later, or the other side of a transfer, may explain it now.
+      const gaps = gapsOf(snaps, rows, defs, rates.rates);
+      const now = (s: Snapshot): Snapshot => (gaps.has(s.id) ? { ...s, expected: gaps.get(s.id)!.expected, gap: gaps.get(s.id)!.gap } : s);
+      for (const a of summary.accounts) Object.assign(a, { last: a.last && now(a.last), history: a.history.map(now) });
       return { snaps, rows, summary: { ...summary, loans: loanProgress(loansOf(l.things), summary.accounts, today) } };
     },
     /** Your loans with set payments, all of them: one left out is gone. `summary().summary.loans` says how far each is. */
