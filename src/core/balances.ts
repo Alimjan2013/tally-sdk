@@ -58,6 +58,10 @@ export interface BalanceRow {
   names?: string | null;
   /** It changes what you owe a bank (places/credit.ts), by `amount` in the row's currency: above 0 is more. `moved`: the row's own account moved too. */
   owes?: { to: string | null; amount: number; moved: boolean };
+  /** A transfer to or from another account of yours, its other side not seen: that account's name when the bank gave it. */
+  open?: true | string;
+  /** The day the other side of this transfer was booked. */
+  otherDay?: string;
   /** On an account that files feed: money from an account of yours outside it (arrivals). */
   arrived?: true;
 }
