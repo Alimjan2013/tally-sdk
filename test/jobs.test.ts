@@ -81,6 +81,14 @@ it("a part that fails is an alert, and the rest still runs", async () => {
   expect((await app.db("ledger", ledgerOf("bea")).query("select name from jobs order by name")).map((j) => j.name)).toEqual(["backup", "books"]);
 });
 
+it("a copy that couldn't write some pages is an alert too", async () => {
+  app = await testApp({ files, now, mirror: { ledger: OWNER, run: async () => ({ writes: 2, done: true, tables: { rules: { errors: ["No access.", "No access."] } } }) } });
+  await get("/api/me");
+  clock = new Date((await jobs()).mirror.due_at);
+  await app.unit("ledger", OWNER).wake();
+  expect((await listAlerts(app.db("ledger", OWNER))).filter((a) => a.kind === "job_failed").map((a) => a.text)).toEqual(["No access. (and 1 more)"]);
+});
+
 it("a job that runs more often since this version comes forward", async () => {
   const mirror: Mirror = { ledger: OWNER, run: async () => ({ writes: 0, done: true, tables: {} }) };
   app = await testApp({ files, now, mirror });
