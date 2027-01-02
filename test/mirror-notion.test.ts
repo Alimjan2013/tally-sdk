@@ -185,6 +185,22 @@ describe("mirror tally to Notion", () => {
     expect((await factOf(store, "r-1")).data.items).toMatchObject([{ price: 99, notionId: expect.any(String) }, { price: 4, notionId: expect.any(String) }]);
   });
 
+  it("keeps each page's id, also once two people were merged", async () => {
+    const store = storeOf(await testDb());
+    const notion = fakeNotion();
+    const [a, b] = [crypto.randomUUID(), crypto.randomUUID()];
+    await store.store.apply([
+      { op: "putThing", thing: { id: a, type: "person", name: "Ann", data: {} } },
+      { op: "putThing", thing: { id: b, type: "person", name: "Annie", data: { into: a } } },
+      { op: "putThing", thing: { type: "event", name: "Rome", data: { kind: "trip" } } },
+      doc("r-1", [{ id: "it-1", item: "Milk", price: 3 }]),
+    ]);
+    const env = { token: "x", ledger: L, groups: G, receipts: R, fetch: notion.f };
+    const one = await mirrorToNotion(env, store.store, { delayMs: 0 });
+    expect(Object.values(one.tables).flatMap((x) => x!.errors)).toEqual([]);
+    expect((await mirrorToNotion(env, store.store, { delayMs: 0 })).writes).toBe(0);
+  });
+
   it("refuses to trash most of the database", async () => {
     const store = storeOf(await testDb());
     const notion = fakeNotion();

@@ -354,8 +354,9 @@ export async function mirrorToNotion(env: MirrorEnv, store: Store, opts: MirrorO
     const note = (s: string) => r.examples.length < 15 && r.examples.push(s);
     try {
       const [schema, pages] = await Promise.all([call(`/databases/${t.databaseId}`, "GET"), allPages(t.databaseId)]);
-      let l = viewOf(await store.load());
-      let seen: Core | Version = l.core;
+      // What was loaded, not the view's core: that is another one once two people were merged, and the store doesn't know it.
+      let seen: Core | Version = await store.load();
+      let l = viewOf(seen);
       changedData.clear();
       const rows = t.rows(l);
       r.pages = pages.length;
@@ -389,8 +390,8 @@ export async function mirrorToNotion(env: MirrorEnv, store: Store, opts: MirrorO
             return;
           } catch (e) {
             if (!(e instanceof Changed) || tries === 3) throw e;
-            l = viewOf(await store.load());
-            seen = l.core;
+            seen = await store.load();
+            l = viewOf(seen);
             changedData.clear();
           }
       };

@@ -58,7 +58,14 @@ const JOBS: Record<string, Job> = {
     at: [{ hour: 3 }],
     has: (ctx) => ctx.options.mirror?.ledger === ctx.id,
     // What doesn't fit in one run is for the next day.
-    run: (ctx) => part(ctx, JOB.mirror, () => ctx.options.mirror!.run(ctx.store.store, { maxWrites: 700 })),
+    run: (ctx) =>
+      part(ctx, JOB.mirror, async () => {
+        const r = await ctx.options.mirror!.run(ctx.store.store, { maxWrites: 700 });
+        // It goes on past a page that fails, so what failed has to be said here.
+        const errors = Object.values(r.tables).flatMap((t) => (t?.errors as string[] | undefined) ?? []);
+        if (errors.length) throw new Error(errors.length > 1 ? `${errors[0]} (and ${errors.length - 1} more)` : errors[0]);
+        return r;
+      }),
   },
   demo: { at: [{ hour: 4 }], has: (ctx) => ctx.id === DEMO, run: (ctx) => ctx.resetDemo() },
 };
