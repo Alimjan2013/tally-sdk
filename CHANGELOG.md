@@ -1,5 +1,11 @@
 # @is-ali/tally-sdk
 
+## 3.2.1
+
+### Patch Changes
+
+- The Notion copy no longer makes the same pages again after two people were merged, and says when a page failed. ([#121](https://github.com/Alimjan2013/tally-sdk/pull/121))
+
 ## 3.2.0
 
 ### Minor Changes
